@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api, post, patch, ApiError, clearTokens, setTokens, getToken, API, type User, type ModuleSummary } from './api';
 import AdLab from './AdLab';
+import TagLab from './TagLab';
+import Ga4Lab from './Ga4Lab';
+import MailLab from './MailLab';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -33,6 +36,9 @@ export default function App() {
         <nav>
           <button className={page === 'dashboard' ? 'active' : ''} onClick={() => setPage('dashboard')}>Dashboard</button>
           <button className={page === 'simulator' ? 'active' : ''} onClick={() => setPage('simulator')}>AdLab Simulator</button>
+          <button className={page === 'taglab' ? 'active' : ''} onClick={() => setPage('taglab')}>TagLab Simulator</button>
+          <button className={page === 'ga4lab' ? 'active' : ''} onClick={() => setPage('ga4lab')}>GA4 Lab Simulator</button>
+          <button className={page === 'maillab' ? 'active' : ''} onClick={() => setPage('maillab')}>MailLab Simulator</button>
           <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>Leaderboard</button>
           {isStaff && <button className={page === 'staff' ? 'active' : ''} onClick={() => setPage('staff')}>Staff Review Queue</button>}
         </nav>
@@ -47,6 +53,9 @@ export default function App() {
         {page === 'module' && <ModulePage n={moduleNo} onAssess={() => setPage('assessment')} onBack={() => setPage('dashboard')} />}
         {page === 'assessment' && <AssessmentPage n={moduleNo} onBack={() => setPage('dashboard')} />}
         {page === 'simulator' && <AdLab />}
+        {page === 'taglab' && <TagLab />}
+        {page === 'ga4lab' && <Ga4Lab />}
+        {page === 'maillab' && <MailLab />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>

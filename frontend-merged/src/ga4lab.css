@@ -1,0 +1,203 @@
+/* GA4 Lab — Analytics Simulator. Light console, own teal/amber branding.
+   All rules scoped under .ga4lab so other pages are untouched. */
+.ga4lab{
+  --gl-teal:#0f766e; --gl-teal-dark:#115e59; --gl-orange:#e8710a; --gl-ink:#1f2937;
+  --gl-muted:#5f6b7a; --gl-border:#d9e2ec; --gl-bg:#f4f7f9; --gl-green:#137333;
+  --gl-red:#b3261e; --gl-amber:#b06000; --gl-purple:#7c3aed;
+  width:min(1280px,calc(100vw - 292px)); min-width:0; margin:-6px 0 0 -6px;
+  background:var(--gl-bg); color:var(--gl-ink); border:1px solid var(--gl-border);
+  border-radius:14px; overflow:hidden; font-size:14px; line-height:1.45;
+  box-shadow:0 10px 34px rgba(0,0,0,.35);
+}
+.ga4lab *{box-sizing:border-box}
+.ga4lab h2{font-size:21px;margin:0;font-weight:650}
+.ga4lab h3{font-size:15px;margin:18px 0 8px;font-weight:650}
+.ga4lab .gl-h3{margin:4px 0 10px}
+.ga4lab p{margin:6px 0}
+.ga4lab button{font:inherit;cursor:pointer}
+.ga4lab code{background:#eef2f7;border-radius:5px;padding:1px 6px;font-size:12.5px;word-break:break-all}
+.ga4lab input,.ga4lab select,.ga4lab textarea{
+  width:100%;margin-top:5px;padding:9px 11px;border:1px solid #b8c4d0;border-radius:8px;
+  background:#fff;color:var(--gl-ink);font:inherit;
+}
+.ga4lab input:focus,.ga4lab select:focus,.ga4lab textarea:focus{outline:2px solid #99d5cf;border-color:var(--gl-teal)}
+.ga4lab input[type=checkbox]{width:auto;margin:0;accent-color:var(--gl-teal)}
+.ga4lab label{display:block;margin:12px 0;font-weight:550}
+
+/* top bar + controls */
+.gl-topbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
+  background:#fff;border-bottom:1px solid var(--gl-border);padding:10px 16px}
+.gl-brand{display:flex;align-items:center;gap:11px;min-width:0;flex-wrap:wrap}
+.gl-logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--gl-teal),var(--gl-orange));
+  color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;flex-shrink:0}
+.gl-brand strong{display:block;font-size:16px}
+.gl-brand small{color:var(--gl-muted);display:block}
+.gl-sim-pill{background:#fef7e0;color:var(--gl-amber);border:1px solid #f9ab78;border-radius:99px;
+  padding:3px 10px;font-size:11px;font-weight:700;letter-spacing:.04em;white-space:nowrap}
+.gl-topbar-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.gl-xp{background:#ecfdf5;border:1px solid #a7d7c5;color:var(--gl-teal-dark);border-radius:99px;
+  padding:5px 13px;font-weight:700;font-size:13px;white-space:nowrap}
+.gl-controls{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:#fff;
+  border-bottom:1px solid var(--gl-border);padding:8px 16px}
+.gl-check{display:flex!important;align-items:center;gap:7px;margin:0!important;font-weight:550;cursor:pointer}
+.gl-seglabel{display:flex!important;align-items:center;gap:8px;margin:0!important}
+.gl-seglabel select{width:auto;margin:0;padding:6px 9px}
+
+.gl-btn{background:#fff;border:1px solid #b8c4d0;color:var(--gl-teal-dark);border-radius:99px;
+  padding:8px 16px;font-weight:650}
+.gl-btn:hover{background:#ecfdf5;border-color:var(--gl-teal)}
+.gl-btn.primary{background:var(--gl-teal);border-color:var(--gl-teal);color:#fff}
+.gl-btn.primary:hover{background:var(--gl-teal-dark)}
+.gl-btn.big{padding:11px 22px;font-size:15px;margin-top:14px}
+.gl-btn.small{padding:4px 11px;font-size:12.5px}
+.gl-btn:disabled{opacity:.45;cursor:not-allowed}
+.gl-segment{display:inline-flex;background:#e4ebf1;border-radius:99px;padding:3px}
+.gl-segment button{border:none;background:transparent;border-radius:99px;padding:6px 15px;font-weight:650;color:var(--gl-muted)}
+.gl-segment button.on{background:#fff;color:var(--gl-teal-dark);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.gl-segment.small button{padding:4px 12px;font-size:13px}
+
+/* shell + rail */
+.gl-shell{display:flex;align-items:stretch;min-height:640px}
+.gl-rail{width:212px;flex-shrink:0;background:#fff;border-right:1px solid var(--gl-border);
+  padding:14px 10px;display:flex;flex-direction:column;gap:14px}
+.gl-rail nav{display:flex;flex-direction:column;gap:2px}
+.gl-rail nav button{display:flex;align-items:center;gap:9px;text-align:left;background:none;border:none;
+  border-radius:0 99px 99px 0;padding:8px 13px;font-weight:550;color:var(--gl-ink)}
+.gl-rail nav button:hover{background:#ecfdf5}
+.gl-rail nav button.on{background:#d7f0ec;color:var(--gl-teal-dark);font-weight:750}
+.gl-navicon{width:18px;text-align:center;flex-shrink:0}
+.gl-navbadge{margin-left:auto;background:var(--gl-teal);color:#fff;border-radius:99px;
+  font-size:11px;font-weight:700;padding:1px 8px}
+.gl-livedot{margin-left:auto;width:8px;height:8px;border-radius:50%;background:#d93025;
+  box-shadow:0 0 0 3px rgba(217,48,37,.2)}
+.gl-brief{border:1px solid var(--gl-border);border-radius:10px;padding:11px 12px;background:var(--gl-bg)}
+.gl-brief h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--gl-muted)}
+.gl-brief p{margin:7px 0;font-size:13px}
+.gl-brief span{display:block;color:var(--gl-muted);font-size:11.5px}
+.gl-rail-note{color:var(--gl-muted);font-size:12px;margin-top:auto}
+.gl-main{flex:1;min-width:0;padding:18px 20px 24px}
+
+.gl-pagehead{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.gl-pagehead p{color:var(--gl-muted);margin:3px 0 0}
+.gl-head-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.gl-filter{width:280px!important;margin:0!important}
+
+.gl-banner{border-radius:10px;padding:11px 14px;margin:12px 0;border:1px solid}
+.gl-banner.info{background:#e6f4f1;border-color:#99d5cf;color:var(--gl-teal-dark)}
+.gl-banner.ok{background:#e6f4ea;border-color:#81c995;color:var(--gl-green)}
+.gl-banner.warn{background:#fef7e0;border-color:#fdd663;color:#7a4a00}
+
+.gl-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.gl-kpi{background:#fff;border:1px solid var(--gl-border);border-radius:12px;padding:13px 15px}
+.gl-kpi span{display:block;color:var(--gl-muted);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}
+.gl-kpi strong{font-size:21px;font-weight:650;white-space:nowrap}
+.gl-kpi small{display:block;color:var(--gl-muted)}
+.gl-delta{font-weight:700;font-size:12px;white-space:nowrap}
+.gl-delta.up{color:var(--gl-green)} .gl-delta.down{color:var(--gl-red)}
+
+.gl-card{background:#fff;border:1px solid var(--gl-border);border-radius:12px;padding:16px;margin-bottom:14px}
+.gl-card h3:first-child{margin-top:0}
+.gl-grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.gl-tablewrap{overflow-x:auto}
+.gl-table{width:100%;border-collapse:collapse;white-space:nowrap}
+.gl-table th{text-align:left;color:var(--gl-muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;
+  padding:9px 10px;border-bottom:1px solid var(--gl-border)}
+.gl-table td{padding:9px 10px;border-bottom:1px solid #edf1f5;vertical-align:middle}
+.gl-table tbody tr:hover{background:#f4faf9}
+.gl-table td small{display:block;color:var(--gl-muted)}
+.gl-barcell{min-width:110px}
+.gl-bar{height:9px;background:#e4ebf1;border-radius:99px;overflow:hidden;flex:1;min-width:60px}
+.gl-bar i{display:block;height:100%;background:var(--gl-teal);border-radius:99px;transition:width .3s}
+
+.gl-pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:650}
+.gl-pill.green{background:#e6f4ea;color:var(--gl-green)}
+.gl-pill.grey{background:#e4ebf1;color:var(--gl-muted)}
+.gl-pill.blue{background:#e6f4f1;color:var(--gl-teal-dark)}
+.gl-pill.red{background:#fce8e6;color:var(--gl-red)}
+.gl-pill.amber{background:#fef7e0;color:var(--gl-amber)}
+.gl-muted{color:var(--gl-muted);font-weight:400}
+.gl-ok-text{color:var(--gl-green);font-weight:650}
+
+/* chart */
+.gl-chart{width:100%;height:auto;display:block}
+.gl-grid{stroke:#e4ebf1;stroke-width:1}
+.gl-line{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.gl-line.sessions{stroke:var(--gl-teal)}
+.gl-line.revenue{stroke:var(--gl-orange)}
+.gl-line.prev{stroke:#9fb3c8;stroke-width:1.6;stroke-dasharray:5 4}
+.gl-area{fill:rgba(15,118,110,.1);stroke:none}
+.gl-axis{font-size:11px;fill:var(--gl-muted)}
+.gl-legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--gl-muted);font-size:13px;margin-top:4px}
+.gl-legend .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.gl-legend .dot.sessions{background:var(--gl-teal)}
+.gl-legend .dot.revenue{background:var(--gl-orange)}
+.gl-legend .dot.prev{background:#9fb3c8}
+
+/* insights / reports */
+.gl-insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:14px}
+.gl-insight{text-align:left;background:#fff;border:1px solid var(--gl-border);border-radius:12px;padding:15px}
+.gl-insight:hover{border-color:var(--gl-teal);box-shadow:0 4px 14px rgba(15,118,110,.12)}
+.gl-insight strong{display:block;margin:8px 0 4px;font-size:14.5px}
+.gl-insight.report strong{margin-top:0}
+.gl-insight p{color:var(--gl-muted);margin:0;font-size:13px}
+.gl-reportline{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid #edf1f5}
+.gl-reportline b{color:var(--gl-ink)}
+
+/* rows, feed, funnel */
+.gl-minrow{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #edf1f5}
+.gl-minrow>span:first-child{flex:1;min-width:0}
+.gl-feed{list-style:none;margin:0;padding:0;max-height:430px;overflow-y:auto}
+.gl-feed li{display:flex;gap:10px;align-items:baseline;padding:8px 6px;border-bottom:1px solid #edf1f5;flex-wrap:wrap}
+.gl-feed li.purchase{background:#e6f4ea;border-radius:8px}
+.gl-feedtime{color:var(--gl-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.gl-feed.debug li{display:block;padding:0}
+.gl-debugrow{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;background:none;
+  border:none;padding:9px 6px;flex-wrap:wrap;color:var(--gl-ink)}
+.gl-params{background:#0f2a28;color:#c8f2e9;border-radius:9px;padding:12px;margin:0 6px 10px;
+  font-size:12.5px;overflow-x:auto}
+.gl-funnelrow{display:flex;align-items:center;gap:12px;padding:8px 0}
+.gl-funnelrow>span{width:170px;flex-shrink:0}
+.gl-funnelrow>b{width:70px;text-align:right}
+.gl-funnelrow>small{width:210px;color:var(--gl-muted)}
+.gl-funnelsteps{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+.gl-funnelsteps label{margin:0;flex:1;min-width:150px}
+.gl-cohort td.gl-cohortcell{text-align:center;font-weight:650;border:2px solid #fff;border-radius:6px}
+
+/* forms, toggles, admin */
+.gl-formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;align-items:end}
+.gl-formgrid label{margin:6px 0}
+.gl-formaction{padding-bottom:6px}
+.gl-toggle{width:46px;height:26px;border-radius:99px;border:none;background:#c3cedb;position:relative;flex-shrink:0;transition:background .2s}
+.gl-toggle i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}
+.gl-toggle.on{background:var(--gl-teal)}
+.gl-toggle.on i{left:23px}
+.gl-stream{border:1px solid var(--gl-border);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.gl-stream .gl-pill{margin-left:8px}
+
+/* tasks */
+.gl-tasks{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+.gl-tasklist{display:flex;flex-direction:column;gap:7px}
+.gl-taskitem{display:flex;align-items:center;gap:11px;text-align:left;background:#fff;
+  border:1px solid var(--gl-border);border-radius:11px;padding:11px 13px;color:var(--gl-ink)}
+.gl-taskitem:hover:not(:disabled){border-color:var(--gl-teal)}
+.gl-taskitem.on{border-color:var(--gl-teal);background:#ecfdf5;box-shadow:0 2px 10px rgba(15,118,110,.14)}
+.gl-taskitem:disabled{opacity:.55;cursor:not-allowed}
+.gl-tasknum{width:30px;height:30px;border-radius:50%;background:#e6f4f1;color:var(--gl-teal-dark);
+  display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0}
+.gl-taskmeta{flex:1;min-width:0}
+.gl-taskmeta b{display:block}
+.gl-taskmeta small{color:var(--gl-muted)}
+.gl-taskdetail{margin-bottom:0}
+.gl-taskhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gl-taskhead h3{margin:0}
+.gl-checklist{margin:8px 0;padding-left:20px;color:var(--gl-muted)}
+.gl-taskfields{margin-top:8px}
+.gl-utm{display:flex;flex-direction:column;gap:4px}
+.gl-utm span{color:var(--gl-muted);font-size:12.5px;font-weight:650}
+
+@media (max-width:1100px){
+  .ga4lab{width:calc(100vw - 24px)}
+  .gl-grid2,.gl-tasks{grid-template-columns:1fr}
+  .gl-rail{width:178px}
+  .gl-funnelrow>span{width:130px}.gl-funnelrow>small{width:150px}
+}
