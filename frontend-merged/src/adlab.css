@@ -278,3 +278,34 @@
   .al-main{padding:14px}
   .al-brand small{max-width:200px}
 }
+
+/* Student tasks */
+.al-toast{position:sticky;top:8px;z-index:5;display:flex;justify-content:space-between;gap:12px;
+  background:#202124;color:#fff;border-radius:10px;padding:11px 14px;margin-bottom:14px;
+  box-shadow:0 4px 16px rgba(0,0,0,.25);font-size:14px}
+.al-toast button{background:none;border:none;color:#fff;font-size:16px;cursor:pointer}
+.al-taskstrip{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.al-xpbar{margin-bottom:14px}
+.al-tasklist{display:flex;flex-direction:column;gap:2px}
+.al-taskcard{display:flex;gap:14px;align-items:flex-start}
+.al-taskcard.locked{opacity:.55}
+.al-taskcard.passed{border-color:#81c995}
+.al-tasknum{flex-shrink:0;width:38px;height:38px;border-radius:50%;background:#e8f0fe;
+  color:var(--al-blue-dark);font-weight:800;display:flex;align-items:center;justify-content:center}
+.al-taskcard.passed .al-tasknum{background:#e6f4ea;color:var(--al-green)}
+.al-taskbody{flex:1;min-width:0}
+.al-taskbody p{margin:6px 0}
+.al-taskhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.al-taskpanel{border-color:#a8c7fa;background:#f8faff}
+.al-checklist{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.al-checklist li{display:flex;gap:10px;align-items:flex-start;background:#fff;
+  border:1px solid var(--al-border);border-radius:10px;padding:10px 12px}
+.al-checklist li>span{font-weight:800}
+.al-checklist li.met{border-color:#81c995}.al-checklist li.met>span{color:var(--al-green)}
+.al-checklist li.pending>span{color:var(--al-amber)}
+.al-checklist li.unmet>span{color:#9aa0a6}
+.al-checklist li div{flex:1;display:flex;flex-direction:column;gap:2px}
+.al-checklist small{color:var(--al-muted)}
+.al-hintline{color:#7a4a00}
+.al-taskreport td small{display:block;color:var(--al-muted);margin-top:2px}
+@media (max-width:760px){.al-taskcard{flex-direction:column}}

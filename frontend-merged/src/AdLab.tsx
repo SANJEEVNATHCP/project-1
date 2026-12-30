@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, post } from './api';
 import './adlab.css';
 
@@ -7,7 +7,7 @@ import './adlab.css';
    our own simulated educational material. No Google logo/assets. */
 
 type Mode = 'guided' | 'independent';
-type View = 'campaigns' | 'builder' | 'results';
+type View = 'campaigns' | 'tasks' | 'builder' | 'results';
 type MatchType = 'exact' | 'phrase' | 'broad';
 
 interface BankKeyword {
@@ -40,6 +40,11 @@ interface CampaignRow {
   sample?: boolean; draft?: Draft; result?: any;
 }
 interface VErr { step: number; field: string; message: string }
+interface TaskCriterion { key: string; label: string; metric: string; op: string;
+  target: any; step: number; hint: string; format: string }
+interface TaskDef { id: number; slug: string; title: string; client: string;
+  brief: string; objective: string; xp: number; mode: Mode; criteria: TaskCriterion[] }
+interface TaskProgress { task_id: number; attempts: number; best_score: number; passed: boolean; xp: number }
 
 const BUDGET_CAP_30D = 20000;
 const STEPS = ['Objective', 'Settings', 'Ad groups & keywords', 'Ads', 'Assets', 'Landing & tracking', 'Review'];
@@ -140,6 +145,24 @@ function independentDraft(): Draft {
     tracking_enabled: false,
   };
 }
+function brokenDraft(): Draft {
+  const d = guidedDraft();
+  d.campaign = { name: 'Inherited Campaign — Fix Me', network: 'search', locations: ['All India'],
+    radius_km: 100, language: 'English', daily_budget_inr: 1000, bidding: 'maximize_clicks', target_cpa_inr: 450 };
+  d.ad_groups = [{ id: uid(), name: 'Everything',
+    keywords: [
+      { text: 'women ethnic wear', match_type: 'broad', monthly_searches: 33100, competition: 'High', cpc_low_inr: 12, cpc_high_inr: 29 },
+      { text: 'kurtis for women', match_type: 'broad', monthly_searches: 27100, competition: 'High', cpc_low_inr: 11, cpc_high_inr: 27 },
+      { text: 'buy kurtis online', match_type: 'broad', monthly_searches: 18100, competition: 'High', cpc_low_inr: 14, cpc_high_inr: 32 },
+    ],
+    ad: { final_url: 'https://example-clothing-store.in/', path1: '', path2: '',
+      headlines: ['Sale', ...Array(14).fill('')], descriptions: ['Buy now.', '', '', ''] } }];
+  d.negatives = [];
+  d.assets = { sitelinks: [], callouts: [], snippets: [] };
+  d.landing = { headline_match: 'poor', cta: 'poor', trust: 'poor', mobile: 'average', speed: 'poor' };
+  d.tracking_enabled = false;
+  return d;
+}
 function loadDraft(mode: Mode): Draft {
   try {
     const raw = localStorage.getItem(`adlab-draft-${mode}-v1`);
@@ -218,6 +241,28 @@ const HINTS: Record<number, string> = {
   6: 'Hint: check every section, fix red errors, then Publish. Same inputs always give the same simulated result.',
 };
 
+function buildInputs(draft: Draft, mode: Mode, scenario: Scenario) {
+  return {
+    mode, objective: draft.objective, conversion: scenario.conversion || 'purchase',
+    campaign: { name: draft.campaign.name.trim(), network: draft.campaign.network,
+      locations: draft.campaign.locations, radius_km: draft.campaign.radius_km,
+      language: draft.campaign.language, daily_budget_inr: draft.campaign.daily_budget_inr,
+      bidding: draft.campaign.bidding,
+      target_cpa_inr: draft.campaign.bidding === 'target_cpa' ? draft.campaign.target_cpa_inr : null },
+    ad_groups: draft.ad_groups.map(g => ({
+      name: g.name.trim(),
+      keywords: g.keywords.map(k => ({ text: k.text, match_type: k.match_type,
+        monthly_searches: k.monthly_searches ?? null, competition: k.competition ?? null,
+        cpc_low_inr: k.cpc_low_inr ?? null, cpc_high_inr: k.cpc_high_inr ?? null })),
+      ad: { final_url: g.ad.final_url.trim(), path1: g.ad.path1.trim(), path2: g.ad.path2.trim(),
+        headlines: g.ad.headlines.map(x => x.trim()).filter(Boolean),
+        descriptions: g.ad.descriptions.map(x => x.trim()).filter(Boolean) },
+    })),
+    negatives: draft.negatives, assets: draft.assets,
+    landing: draft.landing, tracking_enabled: draft.tracking_enabled,
+  };
+}
+
 export default function AdLab() {
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('adlab-mode') === 'independent' ? 'independent' : 'guided'));
   const [draft, setDraft] = useState<Draft>(() => loadDraft(localStorage.getItem('adlab-mode') === 'independent' ? 'independent' : 'guided'));
@@ -230,6 +275,17 @@ export default function AdLab() {
   const [apiErr, setApiErr] = useState('');
   const [showErrors, setShowErrors] = useState(false);
   const [activeGroup, setActiveGroup] = useState(0);
+  const [tasks, setTasks] = useState<TaskDef[]>([]);
+  const [tasksErr, setTasksErr] = useState('');
+  const [progress, setProgress] = useState<Record<number, TaskProgress>>(() => {
+    try { return JSON.parse(localStorage.getItem('adlab-task-progress-v1') || '{}'); } catch { return {}; }
+  });
+  const [activeTaskId, setActiveTaskId] = useState<number | null>(() => {
+    const v = Number(localStorage.getItem('adlab-active-task')); return v >= 1 && v <= 10 ? v : null;
+  });
+  const [taskReport, setTaskReport] = useState<any>(null);
+  const [toast, setToast] = useState('');
+  const [explanationCorrect, setExplanationCorrect] = useState(false);
   const [rows, setRows] = useState<CampaignRow[]>(() => {
     try { const r = JSON.parse(localStorage.getItem('adlab-campaigns-v1') || '[]'); if (Array.isArray(r)) return r; } catch { /* ignore */ }
     return [];
@@ -242,6 +298,65 @@ export default function AdLab() {
   }, []);
   useEffect(() => { localStorage.setItem(`adlab-draft-${mode}-v1`, JSON.stringify(draft)); }, [draft, mode]);
   useEffect(() => { localStorage.setItem('adlab-campaigns-v1', JSON.stringify(rows)); }, [rows]);
+  useEffect(() => { localStorage.setItem('adlab-task-progress-v1', JSON.stringify(progress)); }, [progress]);
+  useEffect(() => {
+    api<any>('/simulators/adlab/tasks/')
+      .then(d => {
+        setTasks(Array.isArray(d.tasks) ? d.tasks : []);
+        if (Array.isArray(d.progress)) setProgress(prev => {
+          const merged = { ...prev };
+          d.progress.forEach((pr: TaskProgress) => {
+            const old = merged[pr.task_id];
+            merged[pr.task_id] = old ? { ...pr, attempts: Math.max(old.attempts, pr.attempts),
+              best_score: Math.max(old.best_score, pr.best_score),
+              passed: old.passed || pr.passed, xp: Math.max(old.xp, pr.xp) } : pr;
+          });
+          return merged;
+        });
+      })
+      .catch(() => setTasksErr('Tasks service is not reachable — start the backend, then reopen Tasks.'));
+  }, []);
+  const activeTask = tasks.find(t => t.id === activeTaskId) || null;
+  const taskStatus = (t: TaskDef): string => {
+    if (progress[t.id]?.passed) return 'Passed';
+    if (t.id > 1 && !progress[t.id - 1]?.passed) return 'Locked';
+    if (activeTaskId === t.id || (progress[t.id]?.attempts || 0) > 0) return 'In progress';
+    return 'Available';
+  };
+  const xpEarned = tasks.reduce((a, t) => a + (progress[t.id]?.passed ? t.xp : 0), 0);
+  const totalXp = tasks.reduce((a, t) => a + t.xp, 0);
+  function startTask(t: TaskDef) {
+    const m: Mode = t.mode === 'independent' ? 'independent' : 'guided';
+    localStorage.setItem('adlab-mode', m); setMode(m);
+    setDraft(t.id === 8 ? brokenDraft() : m === 'independent' ? independentDraft() : guidedDraft());
+    setActiveTaskId(t.id); localStorage.setItem('adlab-active-task', String(t.id));
+    setTaskReport(null); setResult(null); setExplanationCorrect(false);
+    setStep(0); setActiveGroup(0); setShowErrors(false); setView('builder');
+    setToast(`Task ${t.id} started: ${t.title} (+${t.xp} XP)`);
+  }
+  async function gradeActiveTask(inputs: any, explain: boolean) {
+    if (!activeTaskId) return null;
+    try {
+      const report = await post('/simulators/adlab/tasks/grade/', {
+        task_id: activeTaskId, inputs, explanation_correct: explain,
+        attempt_id: `${hash(JSON.stringify(inputs))}:${explain ? 'explain' : 'run'}`,
+      });
+      setTaskReport(report);
+      setProgress(prev => {
+        const old = prev[activeTaskId];
+        return { ...prev, [activeTaskId]: { task_id: activeTaskId,
+          attempts: (old?.attempts || 0) + 1,
+          best_score: Math.max(old?.best_score || 0, Number(report.score) || 0),
+          passed: Boolean(old?.passed || report.passed),
+          xp: report.passed ? Number(report.xp) || 0 : old?.xp || 0 } };
+      });
+      setToast(report.passed ? `🎉 Task ${activeTaskId} passed — +${report.xp} XP!` : `Task ${activeTaskId}: ${report.message}`);
+      return report;
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Task grading failed.');
+      return null;
+    }
+  }
 
   const bank: BankKeyword[] = (scenario.keyword_bank?.length ? scenario.keyword_bank : FALLBACK_SCENARIO.keyword_bank) || [];
   const assetOptions = {
@@ -303,6 +418,7 @@ export default function AdLab() {
         draft: structuredClone(draft), result: res,
       };
       setRows(prev => [row, ...prev.filter(x => x.id !== row.id)]);
+      if (activeTaskId) await gradeActiveTask(inputs, explanationCorrect);
       setView('results');
     } catch (e) {
       setApiErr(e instanceof Error ? e.message : 'Simulation failed. Is the backend running?');
@@ -338,6 +454,8 @@ export default function AdLab() {
         <aside className="al-rail">
           <nav>
             <button className={view === 'campaigns' ? 'on' : ''} onClick={() => setView('campaigns')}>▦ Campaigns</button>
+            <button className={view === 'tasks' ? 'on' : ''} onClick={() => setView('tasks')}>
+              ✓ Tasks {tasks.length ? `(${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</button>
             <button className={view === 'builder' ? 'on' : ''} onClick={() => setView('builder')}>✎ Campaign builder</button>
             <button className={view === 'results' ? 'on' : ''} disabled={!result} onClick={() => setView('results')}>▥ Reports</button>
           </nav>
@@ -353,11 +471,15 @@ export default function AdLab() {
         </aside>
 
         <section className="al-main">
+          {toast && <div className="al-toast" role="status">{toast}
+            <button aria-label="Dismiss" onClick={() => setToast('')}>×</button></div>}
           {scenarioLive === false && (
             <div className="al-banner warn">Scenario service is not reachable right now — showing the built-in simulated scenario. Publishing needs the backend running.</div>
           )}
           {view === 'campaigns' && (
             <Campaigns rows={allRows} mode={mode} switchMode={switchMode}
+              taskSummary={tasks.length ? `${tasks.filter(t => progress[t.id]?.passed).length}/10 tasks passed · ${xpEarned}/${totalXp} XP` : ''}
+              onTasks={() => setView('tasks')}
               onNew={() => { setView('builder'); setStep(0); }}
               onView={row => { if (row.result) { setResult(row.result); setView('results'); } }}
               onEdit={row => {
@@ -368,6 +490,17 @@ export default function AdLab() {
                 setView('builder'); setStep(6);
               }} />
           )}
+          {view === 'tasks' && (
+            <TasksInbox tasks={tasks} progress={progress} statusOf={taskStatus}
+              xpEarned={xpEarned} totalXp={totalXp} err={tasksErr}
+              activeTaskId={activeTaskId} onStart={startTask} />
+          )}
+          {view === 'builder' && activeTask && (
+            <TaskPanel task={activeTask} draft={draft} result={result} mode={mode}
+              explanationCorrect={explanationCorrect}
+              onStep={setStep} onToast={setToast}
+              onExit={() => { setActiveTaskId(null); localStorage.removeItem('adlab-active-task'); setView('tasks'); }} />
+          )}
           {view === 'builder' && (
             <Builder draft={draft} update={update} mode={mode} step={step} setStep={setStep}
               bank={bank} assetOptions={assetOptions} locationOptions={locationOptions} cap={cap}
@@ -377,8 +510,17 @@ export default function AdLab() {
               scenario={scenario} />
           )}
           {view === 'results' && result && (
-            <Results result={result} draft={draft}
+            <Results result={result} draft={draft} taskReport={taskReport} activeTask={activeTask}
               onCampaigns={() => setView('campaigns')}
+              onTasks={() => setView('tasks')}
+              onNextTask={() => { const n = tasks.find(t => t.id === (activeTaskId || 0) + 1); if (n) startTask(n); else setView('tasks'); }}
+              onExplanation={async (correct: boolean) => {
+                setExplanationCorrect(correct);
+                if (correct && activeTaskId === 10 && taskReport && !taskReport.passed) {
+                  const inputs = buildInputs(draft, mode, scenario);
+                  await gradeActiveTask(inputs, true);
+                }
+              }}
               onEdit={() => { setView('builder'); setStep(6); }} />
           )}
           {view === 'results' && !result && (
@@ -392,9 +534,10 @@ export default function AdLab() {
   );
 }
 
-function Campaigns({ rows, mode, switchMode, onNew, onView, onEdit }: {
+function Campaigns({ rows, mode, switchMode, onNew, onView, onEdit, taskSummary, onTasks }: {
   rows: CampaignRow[]; mode: Mode; switchMode: (m: Mode) => void;
   onNew: () => void; onView: (r: CampaignRow) => void; onEdit: (r: CampaignRow) => void;
+  taskSummary?: string; onTasks?: () => void;
 }) {
   const mine = rows.filter(r => !r.sample);
   const totals = mine.reduce((a, r) => ({ clicks: a.clicks + r.clicks, conv: a.conv + r.conversions, cost: a.cost + r.cost }),
@@ -411,6 +554,12 @@ function Campaigns({ rows, mode, switchMode, onNew, onView, onEdit }: {
           <button className="al-btn primary" onClick={onNew}>+ New campaign</button>
         </div>
       </div>
+      {taskSummary && (
+        <div className="al-banner info al-taskstrip">
+          <span>🎯 <strong>Student tasks:</strong> {taskSummary}. Work through 10 real-console missions, one client job at a time.</span>
+          <button className="al-btn primary small" onClick={onTasks}>Open tasks</button>
+        </div>
+      )}
       <div className="al-kpis">
         <Kpi label="Your campaigns" value={String(mine.length)} />
         <Kpi label="Clicks (30d)" value={num(totals.clicks)} />
@@ -1014,8 +1163,10 @@ function ReviewStep({ p }: { p: BuilderProps }) {
   );
 }
 
-function Results({ result: r, draft, onCampaigns, onEdit }: {
+function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask, onTasks, onNextTask, onExplanation }: {
   result: any; draft: Draft; onCampaigns: () => void; onEdit: () => void;
+  taskReport?: any; activeTask?: TaskDef | null; onTasks?: () => void;
+  onNextTask?: () => void; onExplanation?: (correct: boolean) => void;
 }) {
   const clicks = Number(r.clicks) || 0;
   const impressions = Number(r.impressions) || 0;
@@ -1150,7 +1301,31 @@ function Results({ result: r, draft, onCampaigns, onEdit }: {
         </div>
       </div>
 
-      <ExplanationQuestion weakSkill={String(r.weak_skill || '')} quality={quality} />
+      {taskReport && activeTask && (
+        <div className="al-card al-taskreport">
+          <div className="al-pagehead">
+            <div><h3>Task {activeTask.id}: {activeTask.title}</h3>
+              <p>{taskReport.message}</p></div>
+            <span className={`al-pill ${taskReport.passed ? 'green' : 'amber'}`}>
+              {taskReport.passed ? `Passed · +${taskReport.xp} XP` : `Score ${taskReport.score}/100 · retry`}</span>
+          </div>
+          <div className="al-tablewrap"><table className="al-table">
+            <thead><tr><th>Success criterion</th><th>Target</th><th>You achieved</th><th>Status</th></tr></thead>
+            <tbody>{(taskReport.criteria || []).map((c: any) => (
+              <tr key={c.key}><td><strong>{c.label}</strong>{!c.passed && <small>{c.feedback}</small>}</td>
+                <td>{c.target_text}</td><td>{formatAchieved(c)}</td>
+                <td><span className={`al-pill ${c.passed ? 'green' : 'red'}`}>{c.passed ? '✓ Met' : '✗ Not yet'}</span></td></tr>
+            ))}</tbody>
+          </table></div>
+          <div className="al-head-actions">
+            {taskReport.passed && taskReport.next_task_id
+              ? <button className="al-btn primary" onClick={onNextTask}>Start task {taskReport.next_task_id} →</button>
+              : <button className="al-btn primary" onClick={onEdit}>Edit campaign & retry</button>}
+            <button className="al-btn" onClick={onTasks}>All tasks</button>
+          </div>
+        </div>
+      )}
+      <ExplanationQuestion weakSkill={String(r.weak_skill || '')} quality={quality} onAnswer={onExplanation} />
     </>
   );
 }
@@ -1203,7 +1378,9 @@ function BarChart({ daily }: { daily: any[] }) {
   );
 }
 
-function ExplanationQuestion({ weakSkill, quality }: { weakSkill: string; quality: number }) {
+function ExplanationQuestion({ weakSkill, quality, onAnswer }: {
+  weakSkill: string; quality: number; onAnswer?: (correct: boolean) => void;
+}) {
   const [picked, setPicked] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const q = (() => {
@@ -1251,12 +1428,169 @@ function ExplanationQuestion({ weakSkill, quality }: { weakSkill: string; qualit
           <span>{o}</span>
         </label>
       ))}
-      <button className="al-btn primary" disabled={picked === null} onClick={() => setChecked(true)}>Check answer</button>
+      <button className="al-btn primary" disabled={picked === null}
+        onClick={() => { setChecked(true); onAnswer?.(picked === q.answer); }}>Check answer</button>
       {checked && (
         <p className={picked === q.answer ? 'al-ok-text' : 'al-warn-text'}>
           {picked === q.answer ? '✓ Correct. ' : 'Not quite. '}{q.why}
         </p>
       )}
+    </div>
+  );
+}
+
+
+function formatAchieved(c: any): string {
+  const v = c.achieved;
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (c.format === 'inr') return inr(v);
+  if (c.format === 'pct') return `${num(v, 1)}%`;
+  if (c.format === 'x') return `${num(v, 2)}×`;
+  return typeof v === 'number' ? num(v, Number.isInteger(v) ? 0 : 2) : String(v);
+}
+
+/** Live checklist metrics from the draft (+ last result when available).
+    Mirrors backend grading; backend remains the source of truth on publish. */
+function liveMetrics(d: Draft, result: any, mode: Mode, explanationCorrect: boolean) {
+  const keywords = d.ad_groups.flatMap(g => g.keywords);
+  const matchTypes = keywords.map(k => k.match_type);
+  const headlines = d.ad_groups.map(g => g.ad.headlines.filter(h => h.trim()));
+  const kwWords = new Set(keywords.flatMap(k => k.text.toLowerCase().split(/\s+/)).filter(w => w.length > 3));
+  const r = result || {};
+  return {
+    objective: d.objective, mode,
+    budget_30d_inr: d.campaign.daily_budget_inr * 30,
+    daily_budget_inr: d.campaign.daily_budget_inr,
+    tracking_enabled: d.tracking_enabled,
+    keyword_count: keywords.length,
+    match_type_count: new Set(matchTypes).size,
+    broad_share_pct: matchTypes.length ? Math.round(1000 * matchTypes.filter(m => m === 'broad').length / matchTypes.length) / 10 : 0,
+    min_headlines_per_group: headlines.length ? Math.min(...headlines.map(h => h.length)) : 0,
+    min_descriptions_per_group: d.ad_groups.length
+      ? Math.min(...d.ad_groups.map(g => g.ad.descriptions.filter(x => x.trim()).length)) : 0,
+    min_ad_strength_score: d.ad_groups.length ? Math.min(...d.ad_groups.map(g => adStrength(g).pct)) : 0,
+    keyword_in_headlines: headlines.flat().some(h => [...kwWords].some(w => h.toLowerCase().includes(w))),
+    negative_count: d.negatives.length,
+    targets_coimbatore: d.campaign.locations.some(l => l.toLowerCase().includes('coimbatore')),
+    radius_km: d.campaign.radius_km,
+    sitelink_count: d.assets.sitelinks.length,
+    callout_count: d.assets.callouts.length,
+    snippet_count: d.assets.snippets.length,
+    ad_group_count: d.ad_groups.length,
+    explanation_correct: explanationCorrect,
+    conversions: r.conversions, avg_cpc_inr: r.avg_cpc_inr, ctr_pct: r.ctr_pct,
+    cpa_inr: r.cpa_inr, quality_score: r.quality_score, roas: r.roas,
+    critical_count: Array.isArray(r.critical_failures) ? r.critical_failures.length : undefined,
+    spend_pct_of_cap: r.cost_inr != null ? Math.round(1000 * Number(r.cost_inr) / BUDGET_CAP_30D) / 10 : undefined,
+    ctr_lift_pct: undefined as number | undefined,
+  } as Record<string, any>;
+}
+function criterionMet(c: TaskCriterion, metrics: Record<string, any>): boolean | null {
+  const v = metrics[c.metric];
+  if (v === undefined || v === null) return null; // needs a simulation run
+  if (c.op === 'eq') return v === c.target;
+  if (c.op === 'true') return v === true;
+  if (c.op === 'gte') return Number(v) >= Number(c.target);
+  if (c.op === 'lte') return Number(v) <= Number(c.target);
+  if (c.op === 'between') return Number(v) >= Number(c.target[0]) && Number(v) <= Number(c.target[1]);
+  return false;
+}
+function targetText(c: TaskCriterion): string {
+  if (c.op === 'true') return 'Yes';
+  if (c.op === 'eq') return String(c.target);
+  if (c.op === 'between') return `${c.target[0]}–${c.target[1]}${c.format === 'pct' ? '%' : ''}`;
+  const prefix = c.op === 'gte' ? '≥ ' : c.op === 'lte' ? '≤ ' : '';
+  if (c.format === 'inr') return `${prefix}${inr(c.target)}`;
+  if (c.format === 'pct') return `${prefix}${c.target}%`;
+  if (c.format === 'x') return `${prefix}${c.target}×`;
+  return `${prefix}${c.target}`;
+}
+
+function TasksInbox({ tasks, progress, statusOf, xpEarned, totalXp, err, activeTaskId, onStart }: {
+  tasks: TaskDef[]; progress: Record<number, TaskProgress>; statusOf: (t: TaskDef) => string;
+  xpEarned: number; totalXp: number; err: string; activeTaskId: number | null;
+  onStart: (t: TaskDef) => void;
+}) {
+  const passed = tasks.filter(t => progress[t.id]?.passed).length;
+  return (
+    <>
+      <div className="al-pagehead">
+        <div><h2>Tasks — client assignments</h2>
+          <p>10 sequential missions in the AdLab console · fictional clothing brand · simulated data</p></div>
+        <span className="al-pill blue">{passed}/10 passed · {xpEarned}/{totalXp} XP</span>
+      </div>
+      <div className="al-meter al-xpbar"><div className="good" style={{ width: `${totalXp ? (xpEarned / totalXp) * 100 : 0}%` }} /></div>
+      {err && <div className="al-banner error">{err}</div>}
+      {!tasks.length && !err && <div className="al-card"><p>Loading tasks…</p></div>}
+      <div className="al-tasklist">
+        {tasks.map(t => {
+          const status = statusOf(t);
+          const locked = status === 'Locked';
+          return (
+            <div key={t.id} className={`al-card al-taskcard ${locked ? 'locked' : ''} ${status === 'Passed' ? 'passed' : ''}`}>
+              <div className="al-tasknum">{status === 'Passed' ? '✓' : locked ? '🔒' : t.id}</div>
+              <div className="al-taskbody">
+                <div className="al-taskhead">
+                  <strong>Task {t.id}: {t.title}</strong>
+                  <span className={`al-pill ${status === 'Passed' ? 'green' : locked ? 'grey' : status === 'In progress' ? 'amber' : 'blue'}`}>{status}</span>
+                  <span className="al-pill grey">+{t.xp} XP</span>
+                  <span className="al-pill grey">{t.mode === 'independent' ? 'Independent' : 'Guided'}</span>
+                  {progress[t.id]?.best_score ? <span className="al-pill grey">Best {progress[t.id].best_score}/100</span> : null}
+                </div>
+                <small>{t.client}</small>
+                <p>{t.brief}</p>
+                <p className="al-muted"><strong>Goal:</strong> {t.objective}</p>
+              </div>
+              <button className="al-btn primary" disabled={locked} onClick={() => onStart(t)}>
+                {status === 'Passed' ? 'Replay' : activeTaskId === t.id || status === 'In progress' ? 'Continue' : 'Start task'}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function TaskPanel({ task, draft, result, mode, explanationCorrect, onStep, onToast, onExit }: {
+  task: TaskDef; draft: Draft; result: any; mode: Mode; explanationCorrect: boolean;
+  onStep: (n: number) => void; onToast: (s: string) => void; onExit: () => void;
+}) {
+  const metrics = liveMetrics(draft, result, mode, explanationCorrect);
+  const states = task.criteria.map(c => criterionMet(c, metrics));
+  const metCount = states.filter(x => x === true).length;
+  const prevMet = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    task.criteria.forEach((c, i) => {
+      if (states[i] === true && !prevMet.current.has(c.key)) {
+        prevMet.current.add(c.key);
+        onToast(`✓ Criterion met: ${c.label}`);
+      }
+      if (states[i] !== true) prevMet.current.delete(c.key);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(states), task.id]);
+  return (
+    <div className="al-card al-taskpanel">
+      <div className="al-pagehead">
+        <div><h3>🎯 Task {task.id}: {task.title} <span className="al-pill blue">+{task.xp} XP</span></h3>
+          <p><strong>Client brief — {task.client}:</strong> {task.brief}</p>
+          <p className="al-muted"><strong>Goal:</strong> {task.objective} · Checklist ticks live as you edit; publish to grade.</p></div>
+        <button className="al-btn small" onClick={onExit}>Exit task</button>
+      </div>
+      <div className="al-meter"><div className="good" style={{ width: `${(metCount / task.criteria.length) * 100}%` }} /></div>
+      <ul className="al-checklist">
+        {task.criteria.map((c, i) => (
+          <li key={c.key} className={states[i] === true ? 'met' : states[i] === null ? 'pending' : 'unmet'}>
+            <span>{states[i] === true ? '✓' : states[i] === null ? '◐' : '○'}</span>
+            <div><strong>{c.label}</strong> <small>Target {targetText(c)}
+              {states[i] === null ? ' · publish to measure' : ` · now ${formatAchieved({ achieved: metrics[c.metric], format: c.format })}`}</small>
+              {states[i] !== true && <small className="al-hintline">{c.hint}</small>}</div>
+            <button className="al-linkbtn" onClick={() => onStep(c.step)}>Go to {STEPS[c.step]} →</button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
