@@ -1,6 +1,9 @@
 from django.urls import path
 from .ga4lab import GA4LAB_URLPATTERNS
+from .crmlab import CRMLAB_URLPATTERNS
 from .maillab import MAILLAB_URLPATTERNS
+from .sociallab import SOCIALLAB_URLPATTERNS
+from .whatslab import WHATSLAB_URLPATTERNS
 from .views import (ScenarioView, SubmitView, TagLabPreviewView,
                     TagLabScenarioView, TagLabSubmitView, TagLabTaskGradeView,
                     TagLabTaskListView, TaskGradeView, TaskListView)
@@ -18,4 +21,4 @@ urlpatterns = [path("adlab/scenario/", ScenarioView.as_view()),
                path("taglab/submit/", TagLabSubmitView.as_view()),
                path("taglab/tasks/", TagLabTaskListView.as_view()),
                path("taglab/tasks/grade/", TagLabTaskGradeView.as_view()),
-               ] + GA4LAB_URLPATTERNS + MAILLAB_URLPATTERNS
+               ] + GA4LAB_URLPATTERNS + MAILLAB_URLPATTERNS + WHATSLAB_URLPATTERNS + CRMLAB_URLPATTERNS + SOCIALLAB_URLPATTERNS
