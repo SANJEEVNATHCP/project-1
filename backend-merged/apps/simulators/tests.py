@@ -657,3 +657,8 @@ class AdLabExtendedEngineTests(SimpleTestCase):
         self.assertIn("asset_group", SCENARIO["pmax_defaults"])
         self.assertTrue(SCENARIO["pmax_defaults"]["audience_signals"])
         self.assertNotIn("Google", str(SCENARIO))
+
+
+# TagLab tests live in taglab_tests.py; imported here so Django's test*.py
+# discovery finds them (taglab_tests.py alone does not match the pattern).
+from .taglab_tests import *  # noqa: F401,F403,E402

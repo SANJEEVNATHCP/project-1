@@ -1,10 +1,21 @@
 from django.urls import path
-from .views import ScenarioView, SubmitView, TaskGradeView, TaskListView
+from .ga4lab import GA4LAB_URLPATTERNS
+from .maillab import MAILLAB_URLPATTERNS
+from .views import (ScenarioView, SubmitView, TagLabPreviewView,
+                    TagLabScenarioView, TagLabSubmitView, TagLabTaskGradeView,
+                    TagLabTaskListView, TaskGradeView, TaskListView)
 
-# AdLab Simulator routes; google-ads/* kept as legacy aliases.
+# AdLab + TagLab Simulator routes; google-ads/* kept as legacy aliases.
+# Mounted under api/v1/simulators/ (config/urls.py).
 urlpatterns = [path("adlab/scenario/", ScenarioView.as_view()),
                path("adlab/submit/", SubmitView.as_view()),
                path("adlab/tasks/", TaskListView.as_view()),
                path("adlab/tasks/grade/", TaskGradeView.as_view()),
                path("google-ads/scenario/", ScenarioView.as_view()),
-               path("google-ads/submit/", SubmitView.as_view())]
+               path("google-ads/submit/", SubmitView.as_view()),
+               path("taglab/scenario/", TagLabScenarioView.as_view()),
+               path("taglab/preview/", TagLabPreviewView.as_view()),
+               path("taglab/submit/", TagLabSubmitView.as_view()),
+               path("taglab/tasks/", TagLabTaskListView.as_view()),
+               path("taglab/tasks/grade/", TagLabTaskGradeView.as_view()),
+               ] + GA4LAB_URLPATTERNS + MAILLAB_URLPATTERNS
