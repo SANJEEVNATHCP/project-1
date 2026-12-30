@@ -15,8 +15,16 @@ import PromptStudio from './tools/PromptStudio';
 import PromptEval from './tools/PromptEval';
 import PromptCatalogue from './tools/PromptCatalogue';
 import PromptLibrary from './tools/PromptLibrary';
+import AgentBuilder from './tools/AgentBuilder';
+import ModelConfig from './tools/ModelConfig';
+import WorkflowBuilder from './tools/WorkflowBuilder';
+import ApiTester from './tools/ApiTester';
+import AiAnalytics from './tools/AiAnalytics';
+import CrmAgent from './tools/CrmAgent';
+import AgentMonitor from './tools/AgentMonitor';
+import AgentSecurity from './tools/AgentSecurity';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -62,6 +70,14 @@ export default function App() {
           <button className={page === 'prompteval' ? 'active' : ''} onClick={() => setPage('prompteval')}>M11 · Prompt Testing & Eval</button>
           <button className={page === 'promptcatalogue' ? 'active' : ''} onClick={() => setPage('promptcatalogue')}>M11 · Prompt Catalogue</button>
           <button className={page === 'promptlibrary' ? 'active' : ''} onClick={() => setPage('promptlibrary')}>M11 · My Prompt Library</button>
+          <button className={page === 'agentbuilder' ? 'active' : ''} onClick={() => setPage('agentbuilder')}>M12 · AI Agent Builder</button>
+          <button className={page === 'modelconfig' ? 'active' : ''} onClick={() => setPage('modelconfig')}>M12 · Model Configuration</button>
+          <button className={page === 'workflowbuilder' ? 'active' : ''} onClick={() => setPage('workflowbuilder')}>M13-14 · Workflow Automation Builder</button>
+          <button className={page === 'apitester' ? 'active' : ''} onClick={() => setPage('apitester')}>M14 · API & Webhook Tester</button>
+          <button className={page === 'aianalytics' ? 'active' : ''} onClick={() => setPage('aianalytics')}>M15 · AI Analytics & Reporting</button>
+          <button className={page === 'crmagent' ? 'active' : ''} onClick={() => setPage('crmagent')}>M16 · AI CRM Agent</button>
+          <button className={page === 'agentmonitor' ? 'active' : ''} onClick={() => setPage('agentmonitor')}>M17 · Agent Monitoring & Logs</button>
+          <button className={page === 'agentsecurity' ? 'active' : ''} onClick={() => setPage('agentsecurity')}>M17 · Agent Security & Approvals</button>
           <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>Leaderboard</button>
           {isStaff && <button className={page === 'staff' ? 'active' : ''} onClick={() => setPage('staff')}>Staff Review Queue</button>}
         </nav>
@@ -90,6 +106,14 @@ export default function App() {
         {page === 'prompteval' && <PromptEval />}
         {page === 'promptcatalogue' && <PromptCatalogue />}
         {page === 'promptlibrary' && <PromptLibrary />}
+        {page === 'agentbuilder' && <AgentBuilder />}
+        {page === 'modelconfig' && <ModelConfig />}
+        {page === 'workflowbuilder' && <WorkflowBuilder />}
+        {page === 'apitester' && <ApiTester />}
+        {page === 'aianalytics' && <AiAnalytics />}
+        {page === 'crmagent' && <CrmAgent />}
+        {page === 'agentmonitor' && <AgentMonitor />}
+        {page === 'agentsecurity' && <AgentSecurity />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>
