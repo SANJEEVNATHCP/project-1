@@ -12,7 +12,9 @@ class ScenarioView(APIView):
 class SubmitView(APIView):
     def post(self, request):
         inputs = request.data.get("inputs") or {}
-        key = request.data.get("idempotency_key") or f"sim:{request.user.id}:{hash(str(sorted(inputs.items())))}"
+        # Engine-version prefix: stored runs from older engine versions must not
+        # be returned after simulator logic changes.
+        key = "adlab-engine-v2:" + (request.data.get("idempotency_key") or f"sim:{request.user.id}:{hash(str(sorted(inputs.items())))}")
         run, created = SimulationRun.objects.get_or_create(
             idempotency_key=key,
             defaults={"user": request.user, "scenario": "adlab-module-06",
