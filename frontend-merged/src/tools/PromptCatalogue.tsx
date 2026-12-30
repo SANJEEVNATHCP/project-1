@@ -142,25 +142,54 @@ export default function PromptCatalogue() {
     if (g.passed) setTasks(ts => ts.map(t => t.id === activeTask ? { ...t, status: 'passed', best_score: g.score }
       : t.id === activeTask + 1 && t.status === 'locked' ? { ...t, status: 'available' } : t));
   }
+  const thumbHue = (t: Template) => (t.module * 47 + t.title.length * 13) % 360;
+  const initials = (t: Template) => t.title.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   const stars = (id: string) => [1, 2, 3, 4, 5].map(n =>
     <button key={n} className={'pcat-star' + ((ws.ratings[id] || 0) >= n ? ' on' : '')}
       onClick={() => setWs(w => ({ ...w, ratings: { ...w.ratings, [id]: n } }))}>★</button>);
 
   return <div className="pcat">
-    <header className="pcat-head"><div><h2>Prompt Template Catalogue</h2>
-      <p>Module 11 · {templates.length} marketing templates · Kavya Clothing practice brand</p></div>
-      <span className="pcat-badge">SIMULATED — no real AI call</span></header>
+    <header className="pcat-topbar">
+      <div className="pcat-brand"><span className="pcat-brandmark">P</span>
+        <div><strong>Prompt Catalogue</strong><small>Module 11 · Marketplace</small></div></div>
+      <div className="pcat-topmeta"><span>{templates.length} prompts</span><span>18 modules</span>
+        <span className="pcat-badge">SIMULATED — no real AI call</span></div>
+    </header>
+    <section className="pcat-hero">
+      <p className="pcat-eyebrow">Top marketing prompts, curated for students</p>
+      <h2>Find the right prompt.<br />Get better results, faster.</h2>
+      <p className="pcat-herosub">Browse {templates.length} ready-to-use templates for the Kavya Clothing
+        practice brand — preview, fill variables, rate and collect.</p>
+      <div className="pcat-herosearch">
+        <span aria-hidden="true">⌕</span>
+        <input placeholder="Search prompts… e.g. RSA, email subject, reel hook" value={ws.search.query}
+          onChange={e => setWs(w => ({ ...w, search: { ...w.search, query: e.target.value } }))} />
+        <button onClick={() => setTab('catalogue')}>Search</button>
+      </div>
+      <div className="pcat-herostats">
+        <span><strong>{templates.length}</strong> templates</span>
+        <span><strong>{categories.length}</strong> categories</span>
+        <span><strong>★ {(templates.reduce((a, t) => a + t.rating, 0) / Math.max(1, templates.length)).toFixed(1)}</strong> avg rating</span>
+        <span><strong>{ws.collection.length}</strong> in your collection</span>
+      </div>
+    </section>
     <nav className="pcat-tabs">
       {(['catalogue', 'collection', 'tasks'] as const).map(t =>
         <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
           {t === 'catalogue' ? 'Catalogue' : t === 'collection' ? `My Collection (${ws.collection.length})` : 'Mini Tasks (5)'}</button>)}
     </nav>
+    <nav className="pcat-chips" aria-label="Categories">
+      <button className={!ws.search.category ? 'active' : ''}
+        onClick={() => setWs(w => ({ ...w, search: { ...w.search, category: '' } }))}>All prompts</button>
+      {categories.map(c => <button key={c} className={ws.search.category === c ? 'active' : ''}
+        onClick={() => { setTab('catalogue');
+          setWs(w => ({ ...w, search: { ...w.search, category: w.search.category === c ? '' : c } })); }}>{c}</button>)}
+    </nav>
     {msg && <p className="pcat-msg">{msg}</p>}
 
     {tab !== 'tasks' && <>
       <section className="pcat-filters">
-        <input placeholder="Search templates… e.g. RSA, email, reel" value={ws.search.query}
-          onChange={e => setWs(w => ({ ...w, search: { ...w.search, query: e.target.value } }))} />
+        <span className="pcat-count">{(tab === 'collection' ? filtered.filter(t => ws.collection.includes(t.id)) : filtered).length} results</span>
         <select value={ws.search.module} onChange={e => setWs(w => ({ ...w, search: { ...w.search, module: e.target.value } }))}>
           <option value="">All modules</option>
           {Array.from({ length: 18 }, (_, i) => i + 1).map(m =>
@@ -181,14 +210,25 @@ export default function PromptCatalogue() {
         <section className="pcat-grid">
           {(tab === 'collection' ? filtered.filter(t => ws.collection.includes(t.id)) : filtered).map(t =>
             <article key={t.id} className={'pcat-card' + (sel?.id === t.id ? ' sel' : '')}>
-              <div className="pcat-cardtop"><span>M{String(t.module).padStart(2, '0')} · {t.category}</span>
-                <span>★ {t.rating} · {t.uses} uses</span></div>
+              <button className="pcat-thumb" onClick={() => open(t.id)}
+                style={{ background: `linear-gradient(135deg, hsl(${thumbHue(t)} 85% 62%), hsl(${(thumbHue(t) + 70) % 360} 85% 45%))` }}
+                aria-label={'Preview ' + t.title}>
+                <span className="pcat-thumbinit">{initials(t)}</span>
+                <span className="pcat-thumbcat">{t.category}</span>
+                <span className="pcat-price">Free</span>
+              </button>
+              <div className="pcat-cardbody">
+              <div className="pcat-cardtop"><span>Module {String(t.module).padStart(2, '0')}</span>
+                <span className="pcat-rating">★ {t.rating} <em>({t.uses})</em></span></div>
               <h3>{t.title}</h3><p>{t.best_for}</p>
-              <p className="pcat-meta">{t.difficulty} · ~{t.minutes} min · {t.variables.length} variables</p>
+              <div className="pcat-seller"><span className="pcat-avatar">KC</span>
+                <span>Kavya Clothing</span><span className="pcat-meta">· {t.difficulty} · ~{t.minutes} min</span></div>
+              <p className="pcat-meta">{t.variables.length} variables to fill</p>
               <div className="pcat-actions">
                 <button onClick={() => open(t.id)}>Preview / Use</button>
                 <button onClick={() => toggle('favorites', t.id)}>{ws.favorites.includes(t.id) ? '♥ Favourited' : '♡ Favourite'}</button>
                 <button onClick={() => toggle('collection', t.id)}>{ws.collection.includes(t.id) ? '✓ In collection' : '+ Collection'}</button>
+              </div>
               </div>
             </article>)}
           {!filtered.length && <p>No templates match — clear search or filters.</p>}
@@ -196,9 +236,16 @@ export default function PromptCatalogue() {
         </section>
 
         {sel && <aside className="pcat-preview">
+          <div className="pcat-prevthumb"
+            style={{ background: `linear-gradient(135deg, hsl(${thumbHue(sel)} 85% 62%), hsl(${(thumbHue(sel) + 70) % 360} 85% 45%))` }}>
+            <span className="pcat-thumbinit">{initials(sel)}</span>
+            <span className="pcat-price">Free</span>
+          </div>
           <span className="pcat-badge">Module {String(sel.module).padStart(2, '0')} · {sel.category}</span>
           <h3>{sel.title}</h3>
-          <p>★ {sel.rating} community · {sel.uses} uses · {sel.difficulty}</p>
+          <div className="pcat-seller"><span className="pcat-avatar">KC</span><span>Kavya Clothing</span>
+            <span className="pcat-rating">★ {sel.rating} <em>({sel.uses} uses)</em></span></div>
+          <p className="pcat-meta">{sel.difficulty} · ~{sel.minutes} min · {sel.best_for}</p>
           <h4>Template prompt</h4><pre>{sel.prompt}</pre>
           <h4>Fill variables</h4>
           {sel.variables.map(v => <label key={v}>{v}

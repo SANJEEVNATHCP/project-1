@@ -375,8 +375,9 @@ export default function PromptEval() {
     <div className="prompteval">
       <header className="pe-head">
         <div>
-          <h2>PromptEval — Prompt Testing &amp; Evaluation</h2>
-          <p>Module 11 · Tool 18 · Kavya Clothing practice brand</p>
+          <p className="pe-eyebrow">EVALUATION CONSOLE · MODULE 11 · TOOL 18</p>
+          <h2>PromptEval</h2>
+          <p>Dataset <b>kavya-clothing-evals</b> · Experiment <b>prompt-a-vs-b</b> · Evaluators <b>rubric-v1</b></p>
         </div>
         <span className="pe-sim">SIMULATED — no real AI API</span>
         <div className="pe-mode">
@@ -386,14 +387,18 @@ export default function PromptEval() {
         </div>
         <span className="pe-xp">{xpEarned}/450 XP</span>
       </header>
+      <ol className="pe-workflow" aria-label="Evaluation workflow">
+        {['Dataset', 'Prompts', 'Run experiment', 'Evaluators', 'Compare & ship'].map((step, i) => (
+          <li key={step} className={i === 2 ? 'current' : ''}><span>{i + 1}</span>{step}</li>))}
+      </ol>
       {msg && <p className="pe-msg">{msg}</p>}
       <nav className="pe-tabs">
-        {[['cases', 'Test Cases'], ['variants', 'Variants A/B'],
-          ['results', 'Run & Results'], ['regression', 'Regression'],
+        {[['cases', 'Dataset'], ['variants', 'Prompts A/B'],
+          ['results', 'Experiment results'], ['regression', 'Regression'],
           ['tasks', 'Tasks (5)']].map(([k, label]) => (
           <button key={k} className={tab === k ? 'active' : ''}
             onClick={() => setTab(k)}>{label}</button>))}
-        <button className="pe-run" onClick={runApi}>▶ Run evaluation</button>
+        <button className="pe-run" onClick={runApi}>▶ Run experiment</button>
         <label className="pe-passmark">Pass mark
           <input type="number" min={0} max={100} value={ws.pass_mark}
             onChange={e => patch({ pass_mark: Number(e.target.value) })} />
@@ -402,7 +407,7 @@ export default function PromptEval() {
 
       {tab === 'cases' && (
         <div className="pe-card">
-          <h3>Test suite ({ws.test_cases.length} cases)</h3>
+          <h3>Dataset · kavya-clothing-evals <span className="pe-badge">{ws.test_cases.length} examples</span></h3>
           <table className="pe-table"><thead><tr>
             <th>Name</th><th>Category</th><th>Input</th><th>Expected keywords</th>
             <th>Format</th><th>Fact-sensitive</th><th></th></tr></thead>
@@ -483,7 +488,7 @@ export default function PromptEval() {
           {sim.feedback.map((f, i) => <p className="pe-note" key={i}>{f}</p>)}
           {(['variant_a', 'variant_b'] as const).map(vk => (
             <div className="pe-card" key={vk}>
-              <h3>{vk === 'variant_a' ? 'Variant A' : 'Variant B'} results</h3>
+              <h3>{vk === 'variant_a' ? 'Experiment A · baseline' : 'Experiment B · candidate'} <span className="pe-badge">evaluator: rubric-v1</span></h3>
               <table className="pe-table"><thead><tr><th>Case</th><th>Output</th>
                 <th>Accuracy</th><th>Relevance</th><th>Format</th><th>Tone</th>
                 <th>Complete</th><th>Score</th><th>Result</th><th>Flags</th>

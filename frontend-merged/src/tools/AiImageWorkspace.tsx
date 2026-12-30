@@ -40,7 +40,7 @@ export function SimulatedArt({ ws, index, small }: { ws: WS; index: number; smal
   }));
   return (
     <svg viewBox={`0 0 ${w} ${ht}`} width="100%" role="img" aria-label="Simulated AI illustration"
-      style={{ display: 'block', maxHeight: small ? 150 : 340 }}>
+      style={{ display: 'block', width: '100%', height: 'auto', maxHeight: small ? 150 : undefined }}>
       <defs><linearGradient id={`g${h % 9999}-${index}`} x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stopColor={pal[1]} /><stop offset="100%" stopColor={pal[0]} />
       </linearGradient></defs>
@@ -101,65 +101,84 @@ export default function AiImageWorkspace() {
   );
   return (
     <div className="aiimage">
-      <h2>AI Image Generation Workspace <span className="sim">SIMULATED · Module 10</span></h2>
-      <p>Prompt → variations → select → gallery. Art below is simulated SVG from your prompt + seed, not a real image model.</p>
-      <div className="warn"><strong>Copyright warning:</strong> never prompt copyrighted characters, brand logos, or a real person's face.
-        Label saved images “AI-generated illustration”, never real product photos.
-        {copyrightHit && <strong style={{ color: '#b91c1c' }}> ⚠ Your prompt contains a copyrighted term — rewrite it.</strong>}</div>
-      <div className="grid">
-        <section className="card">
-          <label>Prompt</label>
-          <textarea rows={4} value={ws.prompt} onChange={e => set({ prompt: e.target.value })} />
-          <label>Subject</label><input value={ws.subject} onChange={e => set({ subject: e.target.value })} />
-          <div className="row">{sel('Style', 'style', ['product photography', 'lifestyle photography', 'flat illustration', '3d render', 'minimal poster', 'festive campaign'])}
-            {sel('Lighting', 'lighting', ['soft daylight', 'studio softbox', 'golden hour', 'bright ecommerce', 'moody rim light'])}</div>
-          <div className="row">{sel('Composition', 'composition', ['centered hero', 'rule of thirds', 'flat lay', 'close-up detail', 'negative space top for headline', 'negative space left for copy'])}
-            {sel('Aspect ratio', 'aspect', ['1:1', '4:5', '9:16', '16:9', '3:2'])}</div>
-          <div className="row">{sel('Use case', 'use_case', ['instagram post', 'reel cover', 'ad creative', 'website banner', 'product listing', 'story'])}
-            <div><label>Variations</label><input type="number" min={1} max={8} value={ws.variations}
-              onChange={e => set({ variations: Number(e.target.value) })} /></div></div>
-          <label>Negative prompt</label>
-          <input value={ws.negative_prompt} onChange={e => set({ negative_prompt: e.target.value })} placeholder="blurry, extra fingers, watermark, text, logo" />
-          <div className="row">
-            <div><label>Seed (same seed = consistent set)</label><input type="number" value={ws.seed} onChange={e => set({ seed: Number(e.target.value) })} /></div>
-            <div><label>Brand colours (comma hex)</label><input value={ws.brand_colors.join(',')}
-              onChange={e => set({ brand_colors: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} /></div>
+      <header className="topbar">
+        <div className="brand"><span className="orb" /> ImageLab <span className="sim">SIMULATED · Module 10</span></div>
+        <nav><a href="#ai-create">Create</a><a href="#ai-gallery">Gallery</a><a href="#ai-tasks">Tasks</a></nav>
+        <div className="scorepill">Prompt score <strong>{score}</strong>/100</div>
+      </header>
+      <p className="sub">Imagine → grid → upscale / vary → gallery. Art is simulated SVG from prompt + seed, not a real image model.</p>
+      <div className="warn">Copyright: never prompt copyrighted characters, brand logos, or a real person's face. Label saved images “AI-generated illustration”.
+        {copyrightHit && <strong> ⚠ Copyrighted term in prompt — rewrite it.</strong>}</div>
+
+      <section id="ai-create" className="feed">
+        <div className="feedhead"><span className="avatar">You</span><p><strong>/imagine</strong> {ws.prompt} <span className="params">--ar {ws.aspect} --seed {ws.seed} --style {ws.style || 'raw'} --v {ws.variations}</span></p></div>
+        <div className="vars">
+          {Array.from({ length: ws.variations }, (_, i) => (
+            <figure key={i} className={`var ${ws.selected_variation === i ? 'sel' : ''}`} onClick={() => set({ selected_variation: i })}>
+              <SimulatedArt ws={ws} index={i} />
+              <div className="actions">
+                <button title="Upscale / save selected" onClick={e => { e.stopPropagation(); set({ selected_variation: i }); saveToGallery(); }}>U{i + 1}</button>
+                <button title="Vary / new seed" onClick={e => { e.stopPropagation(); set({ seed: ws.seed + 100 + i }); }}>V{i + 1}</button>
+                <button title="Select" onClick={e => { e.stopPropagation(); set({ selected_variation: i }); }}>{ws.selected_variation === i ? '♥' : '♡'}</button>
+              </div>
+              <figcaption>seed {ws.seed + i} · {ws.aspect} · AI-generated illustration (simulated)</figcaption>
+            </figure>))}
+        </div>
+        {!generated && <p className="hint">Press ↑ Generate in the prompt bar below.</p>}
+        {result?.feedback?.map((f: string, i: number) => <p key={i} className="unmet">{f}</p>)}
+        {result?.critical_failures?.map((c: any, i: number) => <p key={i} className="unmet">Critical: {c.message}</p>)}
+      </section>
+
+      <section id="ai-gallery" className="panel"><h3>Gallery ({ws.gallery.length})</h3>
+        <div className="gallery">{ws.gallery.map((g, i) => (
+          <div className="gitem" key={i}><SimulatedArt ws={{ ...ws, aspect: g.aspect, seed: g.seed, style: g.style }} index={0} small />
+            <div>{g.title}<br />{g.aspect} · seed {g.seed}</div></div>))}
+          {!ws.gallery.length && <p className="hint">No saved images yet. Hover a grid image and press U to save.</p>}</div>
+      </section>
+
+      <section id="ai-tasks" className="panel"><h3>Mini tasks — 5 missions, 350 XP</h3>
+        <div className="tasks">{TASKS.map(t => (
+          <div className={`task ${taskId === t.id ? 'active' : ''}`} key={t.id} onClick={() => setTaskId(t.id)}>
+            <strong>{t.id}. {t.title}</strong> · {t.xp} XP {passed.includes(t.id) ? '✅ Passed' : ''}
+            <div>{t.brief}</div>
+          </div>))}</div>
+        <button className="primary" onClick={grade}>Grade task {taskId}</button>
+        {result?.checks?.map((c: any, i: number) => (
+          <p key={i} className={c.met ? 'met' : 'unmet'}>{c.met ? '✓' : '✗'} {c.criterion} — target {String(c.target)}, achieved {String(c.achieved)}</p>))}
+        {result?.passed && <p className="met"><strong>Passed! +{result.xp} XP</strong></p>}
+      </section>
+
+      <div className="promptdock">
+        <details className="params-panel">
+          <summary>Parameters — subject, style, lighting, composition, negative, seed, brand</summary>
+          <div className="paramgrid">
+            <div><label>Subject</label><input value={ws.subject} onChange={e => set({ subject: e.target.value })} /></div>
+            {sel('Style', 'style', ['product photography', 'lifestyle photography', 'flat illustration', '3d render', 'minimal poster', 'festive campaign'])}
+            {sel('Lighting', 'lighting', ['soft daylight', 'studio softbox', 'golden hour', 'bright ecommerce', 'moody rim light'])}
+            {sel('Composition', 'composition', ['centered hero', 'rule of thirds', 'flat lay', 'close-up detail', 'negative space top for headline', 'negative space left for copy'])}
+            {sel('Use case', 'use_case', ['instagram post', 'reel cover', 'ad creative', 'website banner', 'product listing', 'story'])}
+            <div><label>Variations</label><input type="number" min={1} max={8} value={ws.variations} onChange={e => set({ variations: Number(e.target.value) })} /></div>
+            <div><label>Negative prompt</label><input value={ws.negative_prompt} onChange={e => set({ negative_prompt: e.target.value })} placeholder="blurry, extra fingers, watermark, text, logo" /></div>
+            <div><label>Seed</label><input type="number" value={ws.seed} onChange={e => set({ seed: Number(e.target.value) })} /></div>
+            <div><label>Brand colours (comma hex)</label><input value={ws.brand_colors.join(',')} onChange={e => set({ brand_colors: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} /></div>
           </div>
-          <label className="check"><input type="checkbox" checked={ws.headline_space} onChange={e => set({ headline_space: e.target.checked })} /> Leave headline space</label>
-          <label className="check"><input type="checkbox" checked={ws.copyright_checked} onChange={e => set({ copyright_checked: e.target.checked })} /> Copyright checked — original subject</label>
-          <label className="check"><input type="checkbox" checked={ws.ai_labelled} onChange={e => set({ ai_labelled: e.target.checked })} /> Label as AI-generated illustration</label>
-          <button onClick={generate}>Generate variations</button>
-          <button className="ghost" onClick={() => set({ seed: ws.seed + 100 })}>New seed</button>
-          <button className="ghost" onClick={saveToGallery}>Save selected to gallery</button>
-          <p><strong>Prompt score: {score}/100</strong> {score >= 70 ? '· mastery level' : '· add detail/style/negative prompt'}</p>
-          {result?.feedback?.map((f: string, i: number) => <p key={i} className="unmet">{f}</p>)}
-          {result?.critical_failures?.map((c: any, i: number) => <p key={i} className="unmet">Critical: {c.message}</p>)}
-        </section>
-        <section>
-          <div className="card"><h3>Variations {generated ? '' : '(press Generate)'}</h3>
-            <div className="vars">{Array.from({ length: ws.variations }, (_, i) => (
-              <div key={i} className={`var ${ws.selected_variation === i ? 'sel' : ''}`} onClick={() => set({ selected_variation: i })}>
-                <SimulatedArt ws={ws} index={i} />
-                <footer>Variation {i + 1} · seed {ws.seed + i} · {ws.aspect}<br />AI-generated illustration (simulated)</footer>
-              </div>))}</div></div>
-          <div className="card" style={{ marginTop: 16 }}><h3>Gallery ({ws.gallery.length})</h3>
-            <div className="gallery">{ws.gallery.map((g, i) => (
-              <div className="gitem" key={i}><SimulatedArt ws={{ ...ws, aspect: g.aspect, seed: g.seed, style: g.style }} index={0} small />
-                <div style={{ padding: 6 }}>{g.title}<br />{g.aspect} · seed {g.seed}</div></div>))}
-              {!ws.gallery.length && <p>No saved images yet. Generate, select, save.</p>}</div></div>
-          <div className="card" style={{ marginTop: 16 }}><h3>Mini tasks — 5 missions, 350 XP</h3>
-            {TASKS.map(t => (
-              <div className="task" key={t.id}>
-                <strong>{t.id}. {t.title}</strong> · {t.xp} XP {passed.includes(t.id) ? '✅ Passed' : ''}
-                <div>{t.brief}</div>
-                <button className="ghost" onClick={() => setTaskId(t.id)}>Select task {t.id}</button>
-              </div>))}
-            <button onClick={grade}>Grade task {taskId}</button>
-            {result?.checks?.map((c: any, i: number) => (
-              <p key={i} className={c.met ? 'met' : 'unmet'}>{c.met ? '✓' : '✗'} {c.criterion} — target {String(c.target)}, achieved {String(c.achieved)}</p>))}
-            {result?.passed && <p className="met"><strong>Passed! +{result.xp} XP</strong></p>}
+          <div className="checks">
+            <label className="check"><input type="checkbox" checked={ws.headline_space} onChange={e => set({ headline_space: e.target.checked })} /> Headline space</label>
+            <label className="check"><input type="checkbox" checked={ws.copyright_checked} onChange={e => set({ copyright_checked: e.target.checked })} /> Copyright checked</label>
+            <label className="check"><input type="checkbox" checked={ws.ai_labelled} onChange={e => set({ ai_labelled: e.target.checked })} /> Label AI-generated</label>
+            <button className="ghost" onClick={() => set({ seed: ws.seed + 100 })}>New seed</button>
+            <button className="ghost" onClick={saveToGallery}>Save selected</button>
           </div>
-        </section>
+        </details>
+        <div className="promptbar">
+          <span className="slash">/imagine</span>
+          <textarea rows={2} value={ws.prompt} onChange={e => set({ prompt: e.target.value })} placeholder="Describe the image you want to create…" />
+          <select aria-label="Aspect ratio" value={ws.aspect} onChange={e => set({ aspect: e.target.value })}>
+            {['1:1', '4:5', '9:16', '16:9', '3:2'].map(o => <option key={o}>{o}</option>)}
+          </select>
+          <button className="generate" onClick={generate} title="Generate variations">↑</button>
+        </div>
+        <div className="chips"><span>--ar {ws.aspect}</span><span>--seed {ws.seed}</span><span>--style {ws.style || 'raw'}</span><span>{score >= 70 ? 'mastery prompt' : 'add detail / style / negative'}</span></div>
       </div>
     </div>
   );

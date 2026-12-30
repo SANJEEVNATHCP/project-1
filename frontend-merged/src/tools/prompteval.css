@@ -1,73 +1,174 @@
-/* PromptEval — scoped styles, own branding */
-.prompteval { padding: 20px; color: #1c2430; font-family: system-ui, sans-serif; }
-.prompteval h2 { margin: 0; font-size: 22px; }
-.prompteval h3 { margin: 0 0 10px; font-size: 16px; }
-.pe-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
-  justify-content: space-between; margin-bottom: 12px; }
-.pe-head p { margin: 2px 0 0; color: #5b6b7f; font-size: 13px; }
-.pe-sim { background: #fff3cd; border: 1px solid #e6c860; color: #7a5b00;
-  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-.pe-xp { background: #e7f0ff; color: #144a9e; padding: 4px 10px;
-  border-radius: 999px; font-weight: 700; font-size: 13px; }
-.pe-mode button, .pe-tabs button { border: 1px solid #c9d4e3; background: #fff;
-  padding: 7px 14px; border-radius: 8px; cursor: pointer; text-transform: capitalize; }
-.pe-mode button.active, .pe-tabs button.active { background: #6d28d9;
-  color: #fff; border-color: #6d28d9; }
-.pe-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  margin-bottom: 14px; }
-.pe-run { background: #15803d !important; color: #fff !important;
-  border-color: #15803d !important; font-weight: 700; }
-.pe-passmark { font-size: 13px; color: #5b6b7f; display: flex; gap: 6px;
-  align-items: center; }
-.pe-passmark input { width: 56px; }
-.pe-msg { background: #eef6ff; border: 1px solid #b9d4f5; padding: 8px 12px;
-  border-radius: 8px; font-size: 13px; }
-.pe-card { background: #fff; border: 1px solid #dde5ef; border-radius: 12px;
-  padding: 16px; margin-bottom: 14px; overflow-x: auto; }
-.pe-card textarea, .pe-card input, .pe-card select { width: 100%;
-  box-sizing: border-box; border: 1px solid #c9d4e3; border-radius: 8px;
-  padding: 7px 9px; font: inherit; font-size: 13px; margin: 4px 0 8px; }
-.pe-card label { display: block; font-size: 13px; font-weight: 600;
-  margin-top: 8px; }
-.pe-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-@media (max-width: 1100px) { .pe-grid2 { grid-template-columns: 1fr; } }
-.pe-badge { background: #f1eafd; color: #6d28d9; font-size: 12px;
-  padding: 2px 8px; border-radius: 999px; }
-.pe-meter { height: 8px; background: #e8edf4; border-radius: 99px;
-  overflow: hidden; }
-.pe-meter div { height: 100%; background: #6d28d9; transition: width .3s; }
-.pe-stats { font-size: 13px; color: #41546c; }
-.pe-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.pe-table th, .pe-table td { border-bottom: 1px solid #e8edf4;
-  padding: 7px 8px; text-align: left; vertical-align: top; }
-.pe-table th { color: #5b6b7f; font-size: 12px; text-transform: uppercase; }
-.pe-out { max-width: 280px; white-space: pre-wrap; color: #33465e; }
-.pe-bad { background: #fff5f5; }
-.pe-flag { display: block; font-size: 11px; padding: 2px 6px; margin: 2px 0;
-  border-radius: 6px; background: #eef2f7; }
-.pe-hallucination { background: #ffe1e1; color: #8f1d1d; font-weight: 600; }
-.pe-forbidden_content { background: #ffe9d6; color: #8a4b00; }
-.pe-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px; margin-bottom: 12px; }
-.pe-kpi { background: #fff; border: 1px solid #dde5ef; border-radius: 12px;
-  padding: 12px; display: flex; flex-direction: column; gap: 4px; }
-.pe-kpi span { font-size: 12px; color: #5b6b7f; text-transform: uppercase; }
-.pe-kpi b { font-size: 20px; }
-.pe-note { background: #f6f2ff; border-left: 4px solid #6d28d9;
-  padding: 8px 12px; border-radius: 6px; font-size: 13px; }
-.pe-hint { color: #5b6b7f; font-size: 13px; }
-.pe-chart { width: 100%; max-width: 680px; }
-.pe-chart text { font-size: 12px; fill: #41546c; }
-.pe-line { stroke: #6d28d9; stroke-width: 2.5; }
-.pe-dot { fill: #6d28d9; }
-.pe-baseline { stroke: #94a7bd; stroke-dasharray: 5 4; }
-.pe-gate { stroke: #15803d; stroke-dasharray: 5 4; }
-.pe-task { background: #fff; border: 1px solid #dde5ef; border-radius: 10px;
-  padding: 12px 14px; margin-bottom: 8px; cursor: pointer;
-  display: flex; justify-content: space-between; gap: 10px; }
-.pe-task.active { border-color: #6d28d9; box-shadow: 0 0 0 2px #e7ddfb; }
-.pe-task span { color: #5b6b7f; font-size: 12px; white-space: nowrap; }
-.pe-pass { background: #eafaf0; border: 1px solid #9fd8b4; border-radius: 10px;
-  padding: 12px; margin-top: 12px; }
-.pe-fail { background: #fff5f5; border: 1px solid #f2b8b8; border-radius: 10px;
-  padding: 12px; margin-top: 12px; }
+/* PromptEval — evaluation-console theme.
+   Workflow/visual language traced from LangSmith-style experiment dashboards
+   (dataset -> experiment -> evaluators -> compare) and Promptfoo-style
+   prompt x test-case result matrices. Own branding; no logos/assets. */
+.prompteval{
+  --pe-ink:#0b1220; --pe-panel:#ffffff; --pe-canvas:#f3f5f7;
+  --pe-line:#d9dee6; --pe-line-soft:#e8ecf1;
+  --pe-text:#172033; --pe-muted:#64748b; --pe-faint:#94a3b8;
+  --pe-teal:#0f766e; --pe-teal-dark:#0b3b39; --pe-teal-soft:#e6f4f1;
+  --pe-coral:#e11d48; --pe-coral-soft:#fff1f2;
+  --pe-green:#15803d; --pe-green-soft:#ecfdf3;
+  --pe-amber:#b45309; --pe-amber-soft:#fffbeb;
+  --pe-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  min-height:100%; padding:0 22px 28px; color:var(--pe-text);
+  background:
+    linear-gradient(90deg,rgba(15,118,110,.045) 1px,transparent 1px) 0 0/28px 28px,
+    var(--pe-canvas);
+  font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:14px;
+}
+.prompteval *{box-sizing:border-box}
+.prompteval h2{margin:1px 0 3px;font-size:24px;letter-spacing:-.03em;color:#fff}
+.prompteval h3{margin:0 0 12px;font-size:14px;font-weight:700;letter-spacing:-.01em}
+.prompteval button{font:inherit}
+.prompteval button:focus-visible,.prompteval input:focus-visible,
+.prompteval select:focus-visible,.prompteval textarea:focus-visible{
+  outline:2px solid #2dd4bf;outline-offset:2px}
+
+/* ---- experiment header bar (dark console chrome) ---- */
+.pe-head{display:flex;flex-wrap:wrap;gap:14px;align-items:center;
+  justify-content:space-between;margin:0 -22px 0;padding:18px 22px 16px;
+  background:linear-gradient(120deg,#08111f 0%,#0b2530 58%,#0b3b39 100%);
+  border-bottom:3px solid var(--pe-teal);color:#dbeafe}
+.pe-head p{margin:0;color:#a8bdd3;font-size:12.5px}
+.pe-head p b{color:#99f6e4;font-family:var(--pe-mono);font-weight:600}
+.pe-eyebrow{color:#5eead4!important;font-family:var(--pe-mono);
+  font-size:10.5px!important;font-weight:700;letter-spacing:.16em}
+.pe-sim{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.55);
+  color:#fcd34d;padding:5px 10px;border-radius:6px;font-family:var(--pe-mono);
+  font-size:11px;font-weight:700;letter-spacing:.02em}
+.pe-xp{background:rgba(45,212,191,.12);border:1px solid rgba(45,212,191,.45);
+  color:#99f6e4;padding:5px 10px;border-radius:6px;font-family:var(--pe-mono);
+  font-weight:700;font-size:12px}
+.pe-mode{display:flex;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);
+  border-radius:8px;padding:3px;gap:3px}
+.pe-mode button{border:0;background:transparent;color:#b6c6d8;padding:6px 13px;
+  border-radius:6px;cursor:pointer;text-transform:capitalize;font-size:13px}
+.pe-mode button.active{background:#f8fafc;color:var(--pe-ink);font-weight:700}
+
+/* ---- workflow strip: dataset -> prompts -> run -> evaluators -> ship ---- */
+.pe-workflow{display:flex;flex-wrap:wrap;gap:0;list-style:none;margin:14px 0 4px;
+  padding:0;background:var(--pe-panel);border:1px solid var(--pe-line);
+  border-radius:10px;overflow:hidden}
+.pe-workflow li{flex:1 1 150px;display:flex;align-items:center;gap:9px;
+  padding:10px 14px;color:var(--pe-muted);font-size:12.5px;font-weight:600;
+  border-right:1px solid var(--pe-line-soft);position:relative}
+.pe-workflow li:last-child{border-right:0}
+.pe-workflow li span{display:grid;place-items:center;width:21px;height:21px;
+  flex:0 0 21px;border-radius:50%;border:1.5px solid #cbd5e1;background:#fff;
+  color:var(--pe-muted);font-family:var(--pe-mono);font-size:11px}
+.pe-workflow li.current{background:var(--pe-teal-soft);color:var(--pe-teal-dark)}
+.pe-workflow li.current span{background:var(--pe-teal);border-color:var(--pe-teal);color:#fff}
+
+/* ---- console tabs ---- */
+.pe-tabs{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin:12px 0 14px;
+  border-bottom:1px solid var(--pe-line)}
+.pe-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;
+  color:var(--pe-muted);padding:9px 13px;margin-bottom:-1px;cursor:pointer;
+  font-size:13.5px;font-weight:600;border-radius:6px 6px 0 0}
+.pe-tabs button:hover{color:var(--pe-text);background:rgba(255,255,255,.65)}
+.pe-tabs button.active{color:var(--pe-teal-dark);border-bottom-color:var(--pe-teal)}
+.pe-run{background:var(--pe-teal)!important;color:#fff!important;border:1px solid var(--pe-teal)!important;
+  border-radius:7px!important;padding:8px 16px!important;margin:0 6px 6px auto!important;
+  font-weight:700;box-shadow:0 1px 2px rgba(11,59,57,.25)}
+.pe-run:hover{background:#115e59!important}
+.pe-passmark{font-size:12.5px;color:var(--pe-muted);display:flex;gap:6px;
+  align-items:center;margin-bottom:6px;font-weight:600}
+.pe-passmark input{width:58px;border:1px solid var(--pe-line);border-radius:6px;
+  padding:6px 7px;font-family:var(--pe-mono);background:#fff}
+.pe-msg{background:var(--pe-teal-soft);border:1px solid #b7ddd6;color:var(--pe-teal-dark);
+  padding:9px 12px;border-radius:8px;font-size:13px;font-family:var(--pe-mono)}
+
+/* ---- panels / editors ---- */
+.pe-card{background:var(--pe-panel);border:1px solid var(--pe-line);border-radius:10px;
+  padding:16px;margin-bottom:14px;overflow-x:auto;
+  box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.pe-card>button,.pe-card button:not(.pe-run){border:1px solid var(--pe-line);
+  background:#fff;color:var(--pe-text);border-radius:7px;padding:7px 12px;
+  cursor:pointer;font-size:13px;font-weight:600;margin-right:8px}
+.pe-card>button:hover,.pe-card button:not(.pe-run):hover{border-color:#99c9c2;background:#f8fcfb}
+.pe-card textarea,.pe-card input,.pe-card select{width:100%;border:1px solid #cbd5e1;
+  border-radius:7px;padding:7px 9px;font:inherit;font-size:13px;margin:4px 0 8px;
+  background:#fff;color:var(--pe-text)}
+.pe-card textarea{font-family:var(--pe-mono);font-size:12.5px;line-height:1.55;
+  background:#fbfcfd}
+.pe-card textarea:focus,.pe-card input:focus,.pe-card select:focus{
+  border-color:var(--pe-teal);outline:none;box-shadow:0 0 0 3px rgba(15,118,110,.14)}
+.pe-card label{display:block;font-size:13px;font-weight:600;margin-top:8px}
+.pe-grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+@media(max-width:1100px){.pe-grid2{grid-template-columns:1fr}}
+.pe-badge{background:var(--pe-teal-soft);border:1px solid #c4e3dd;color:var(--pe-teal-dark);
+  font-family:var(--pe-mono);font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;
+  vertical-align:1px;white-space:nowrap}
+.pe-meter{height:7px;background:#e8edf2;border-radius:99px;overflow:hidden}
+.pe-meter div{height:100%;background:linear-gradient(90deg,#14b8a6,var(--pe-teal));
+  transition:width .3s}
+.pe-stats{font-size:13px;color:#475569;font-family:var(--pe-mono)}
+.pe-stats b{color:var(--pe-text)}
+
+/* ---- dataset / result matrix tables ---- */
+.pe-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.pe-table th,.pe-table td{border-bottom:1px solid var(--pe-line-soft);
+  padding:8px;text-align:left;vertical-align:top}
+.pe-table thead th{position:sticky;top:0;background:#f8fafc;color:#52657d;
+  font-family:var(--pe-mono);font-size:10.5px;font-weight:700;
+  letter-spacing:.07em;text-transform:uppercase;border-bottom:1px solid var(--pe-line);
+  white-space:nowrap;z-index:1}
+.pe-table tbody tr:hover{background:#f8fcfb}
+.pe-table td:nth-child(n+3){font-variant-numeric:tabular-nums}
+.pe-table small{color:var(--pe-faint);font-family:var(--pe-mono)}
+.pe-out{max-width:300px;min-width:190px;white-space:pre-wrap;color:#334155;
+  font-family:var(--pe-mono);font-size:11.5px;line-height:1.5;
+  background:#fbfcfd;border-left:2px solid #cbd5e1}
+.pe-bad{background:var(--pe-coral-soft)!important}
+.pe-bad .pe-out{border-left-color:var(--pe-coral)}
+.pe-flag{display:block;font-family:var(--pe-mono);font-size:10.5px;line-height:1.45;
+  padding:3px 7px;margin:2px 0;border-radius:5px;background:#eef2f7;color:#475569;
+  border:1px solid #e2e8f0}
+.pe-hallucination{background:#ffe4e6;border-color:#fecdd3;color:#9f1239;font-weight:700}
+.pe-forbidden_content{background:#ffedd5;border-color:#fed7aa;color:#9a3412}
+.pe-missing_keyword{background:var(--pe-amber-soft);border-color:#fde68a;color:var(--pe-amber)}
+.pe-format_mismatch{background:#ede9fe;border-color:#ddd6fe;color:#5b21b6}
+
+/* ---- experiment summary metrics ---- */
+.pe-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));
+  gap:0;margin-bottom:12px;background:var(--pe-ink);border-radius:10px;
+  overflow:hidden;border:1px solid #1e293b}
+.pe-kpi{padding:13px 15px;display:flex;flex-direction:column;gap:5px;
+  border-right:1px solid rgba(148,163,184,.18)}
+.pe-kpi:last-child{border-right:0}
+.pe-kpi span{font-family:var(--pe-mono);font-size:10px;color:#8fa6bd;
+  text-transform:uppercase;letter-spacing:.09em}
+.pe-kpi b{font-size:21px;color:#f8fafc;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.pe-note{background:#fff;border:1px solid var(--pe-line);border-left:3px solid var(--pe-teal);
+  padding:9px 12px;border-radius:0 7px 7px 0;font-size:13px;color:#334155}
+.pe-hint{color:var(--pe-muted);font-size:13px;line-height:1.55}
+
+/* ---- regression chart ---- */
+.pe-chart{width:100%;max-width:700px;background:
+  linear-gradient(180deg,transparent 24%,#eef2f6 25%,transparent 26%),
+  linear-gradient(180deg,transparent 49%,#eef2f6 50%,transparent 51%),
+  linear-gradient(180deg,transparent 74%,#eef2f6 75%,transparent 76%),#fff}
+.pe-chart text{font-size:11.5px;fill:#52657d;font-family:var(--pe-mono)}
+.pe-line{stroke:var(--pe-teal);stroke-width:2.5;stroke-linejoin:round}
+.pe-dot{fill:#fff;stroke:var(--pe-teal);stroke-width:2.5}
+.pe-baseline{stroke:#94a3b8;stroke-dasharray:5 4}
+.pe-gate{stroke:var(--pe-green);stroke-dasharray:5 4}
+
+/* ---- tasks as evaluation queue ---- */
+.pe-task{background:#fff;border:1px solid var(--pe-line);border-left:3px solid #cbd5e1;
+  border-radius:8px;padding:12px 14px;margin-bottom:8px;cursor:pointer;
+  display:flex;justify-content:space-between;gap:10px;font-size:13.5px}
+.pe-task:hover{border-color:#a7c8c2}
+.pe-task.active{border-color:var(--pe-teal);border-left-color:var(--pe-teal);
+  background:#f7fbfa;box-shadow:0 0 0 2px rgba(15,118,110,.13)}
+.pe-task span{color:var(--pe-muted);font-family:var(--pe-mono);font-size:11.5px;white-space:nowrap}
+.pe-pass{background:var(--pe-green-soft);border:1px solid #a7e8bd;border-radius:9px;
+  padding:12px;margin-top:12px}
+.pe-fail{background:var(--pe-coral-soft);border:1px solid #fecdd3;border-radius:9px;
+  padding:12px;margin-top:12px}
+@media(max-width:720px){
+  .prompteval{padding:0 12px 22px}.pe-head{margin:0 -12px;padding:16px 12px}
+  .pe-workflow li{flex-basis:46%}.pe-kpi{border-bottom:1px solid rgba(148,163,184,.18)}
+}

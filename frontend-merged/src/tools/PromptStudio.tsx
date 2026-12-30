@@ -118,23 +118,27 @@ export default function PromptStudio() {
 
   return (
     <div className="promptstudio">
-      <header className="ps-head">
-        <div><h2>✍️ Prompt Engineering Studio</h2><p>Module 11 · Tool 17 · Build reusable marketing prompts</p></div>
-        <span className="ps-badge">SIMULATED AI output</span>
+      <header className="ps-topbar">
+        <div className="ps-title"><strong>Prompt Studio</strong><span>Module 11 · Tool 17</span></div>
+        <span className="ps-badge">SIMULATED</span>
         <div className="ps-mode">
           <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
           <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
         </div>
+        <button className="ps-submit" onClick={run}>Submit <span>⌘↵</span></button>
       </header>
       {msg && <div className="ps-toast">{msg}</div>}
-      <div className="ps-grid">
-        <section className="ps-card">
-          <h3>Prompt Builder</h3>
-          {FIELDS.map(f => (
-            <label key={f.key} className="ps-field"><span>{f.label} <small>{f.hint}</small></span>
-              <textarea rows={f.rows} value={ws[f.key]} onChange={e => setWs({ ...ws, [f.key]: e.target.value })} /></label>
-          ))}
-          <h4>🔤 Variables</h4>
+      <div className="ps-layout">
+        <aside className="ps-params">
+          <div className="ps-param-head">Parameters</div>
+          <div className="ps-quality">
+            <div className="ps-score-row"><span>Quality</span><b>{sc.score}/100</b></div>
+            <div className="ps-meter"><i style={{ width: `${sc.score}%` }} /></div>
+            <p>{sc.score >= 85 ? 'Excellent — reusable system prompt' : sc.score >= 70 ? 'Good — mastery level' : sc.score >= 50 ? 'Average — add missing sections' : 'Weak — generic output risk'}</p>
+            {Object.entries(sc.parts).map(([k, v]) => <div key={k} className="ps-bar"><span>{k.replace('_', ' ')}</span><i style={{ width: `${v * 5}%` }} /><b>{v}</b></div>)}
+            {sc.criticals.map(c => <p key={c} className="ps-crit">⛔ {c}</p>)}
+          </div>
+          <div className="ps-param-head">Variables</div>
           {ws.variables.map((v, i) => (
             <div className="ps-var" key={i}>
               <input value={v.name} placeholder="name" onChange={e => { const vs = [...ws.variables]; vs[i] = { ...v, name: e.target.value }; setWs({ ...ws, variables: vs }); }} />
@@ -143,37 +147,35 @@ export default function PromptStudio() {
             </div>
           ))}
           <button className="ps-btn ghost" onClick={() => setWs({ ...ws, variables: [...ws.variables, { name: '', value: '' }] })}>+ Add variable</button>
-        </section>
-
-        <section className="ps-card">
-          <div className="ps-quality">
-            <div className="ps-ring" style={{ background: `conic-gradient(#7c3aed ${sc.score * 3.6}deg,#e5e7eb 0)` }}><span>{sc.score}</span></div>
-            <div><strong>Prompt quality {sc.score}/100</strong>
-              <p>{sc.score >= 85 ? 'Excellent — reusable system prompt' : sc.score >= 70 ? 'Good — mastery level' : sc.score >= 50 ? 'Average — add missing sections' : 'Weak — generic output risk'}</p>
-              {Object.entries(sc.parts).map(([k, v]) => <div key={k} className="ps-bar"><span>{k.replace('_', ' ')}</span><i style={{ width: `${v * 5}%` }} /><b>{v}</b></div>)}
-              {sc.criticals.map(c => <p key={c} className="ps-crit">⛔ {c}</p>)}
-            </div>
-          </div>
-          <h3>Live Prompt Preview</h3>
-          <pre className="ps-preview">{prompt || 'Start typing — your assembled prompt appears here…'}</pre>
-          <div className="ps-actions">
-            <button className="ps-btn" onClick={run}>▶ Run simulated AI</button>
-            <button className="ps-btn ghost" onClick={saveVersion}>Save version</button>
-            <button className="ps-btn ghost" onClick={() => { navigator.clipboard?.writeText(prompt); setMsg('Prompt copied'); }}>Copy prompt</button>
-          </div>
-          {output && <><h3>Simulated Output</h3><pre className="ps-output">{output}</pre><p className="ps-note">⚠️ Fact-check claims, prices and statistics before publishing.</p></>}
+          <div className="ps-param-head">Versions</div>
+          <button className="ps-btn ghost" onClick={saveVersion}>Save version</button>
           {versions.length > 0 && <>
-            <h3>Versions & Diff</h3>
             <select value={compare} onChange={e => setCompare(Number(e.target.value))}>
               {versions.map((v, i) => <option key={i} value={i}>{v.name} · score {v.score}</option>)}
             </select>
             <div className="ps-diff">{diffLines(versions[compare]?.prompt || '', prompt).map((d, i) => <div key={i} className={d.kind}>{d.kind === 'added' ? '+ ' : d.kind === 'removed' ? '− ' : '  '}{d.line || ' '}</div>)}</div>
           </>}
+        </aside>
+
+        <main className="ps-center">
+          <div className="ps-pane-head"><span>Prompt</span><button className="ps-link" onClick={() => { navigator.clipboard?.writeText(prompt); setMsg('Prompt copied'); }}>Copy</button></div>
+          {FIELDS.map(f => (
+            <label key={f.key} className="ps-field"><span>{f.label.replace(/^\S+\s/, '')} <small>{f.hint}</small></span>
+              <textarea rows={f.rows} value={ws[f.key]} onChange={e => setWs({ ...ws, [f.key]: e.target.value })} placeholder={f.hint} /></label>
+          ))}
+          <div className="ps-pane-head"><span>Assembled prompt</span></div>
+          <pre className="ps-preview">{prompt || 'Start typing — your assembled prompt appears here…'}</pre>
+        </main>
+
+        <section className="ps-output-pane">
+          <div className="ps-pane-head"><span>Output</span><button className="ps-submit small" onClick={run}>Submit</button></div>
+          {output ? <><pre className="ps-output">{output}</pre><p className="ps-note">⚠️ Fact-check claims, prices and statistics before publishing.</p></>
+            : <div className="ps-empty">Run the prompt to see simulated output here.<br /><small>SIMULATED AI output — no real model call.</small></div>}
         </section>
       </div>
 
-      <section className="ps-card">
-        <h3>🎓 Mini Tasks — 5 missions · 380 XP</h3>
+      <section className="ps-tasks-wrap">
+        <h3>Mini Tasks — 5 missions · 380 XP</h3>
         <div className="ps-tasks">
           {tasks.map(t => (
             <div key={t.id} className={`ps-task ${t.status || ''}`}>

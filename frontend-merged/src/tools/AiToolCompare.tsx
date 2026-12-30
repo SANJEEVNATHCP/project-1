@@ -25,9 +25,9 @@ export default function AiToolCompare(){
  const [compareIds,setCompareIds]=useState<string[]>(['chatgpt']); const [prompt,setPrompt]=useState('ad-copy'); const [outputs,setOutputs]=useState<any>(null);
  const [quiz,setQuiz]=useState({category:'research',task:'research',budget_inr:0,skill:'beginner',priority:'quality'}); const [recs,setRecs]=useState<any[]>([]);
  const [answers,setAnswers]=useState<any>({1:{},2:{},3:{},4:{compared_ids:[],justification:''},5:{stack:{},free_use:{chat:true,image:true,automation:true},justification:''}});
- const [results,setResults]=useState<any>({}); const [msg,setMsg]=useState('');
+ const [results,setResults]=useState<any>({}); const [msg,setMsg]=useState(''); const [query,setQuery]=useState(''); const [sort,setSort]=useState('value'); const [saved,setSaved]=useState<string[]>([]); const [pricing,setPricing]=useState('all');
  useEffect(()=>{api('/simulators/aicompare/scenario/').then(d=>{if(d.tools?.length)setTools(d.tools)}).catch(()=>{})},[]);
- const filtered=useMemo(()=>tools.filter(t=>(cat==='all'||t.category===cat)&&(!task||t.tasks.includes(task))&&(!freeOnly||t.free_tier)&&(t.free_tier||t.price_inr_month<=budget)).sort((a,b)=>b.value_score-a.value_score),[tools,cat,task,budget,freeOnly]);
+ const filtered=useMemo(()=>tools.filter(t=>(cat==='all'||t.category===cat)&&(!task||t.tasks.includes(task))&&(!freeOnly||t.free_tier)&&(pricing==='all'||(pricing==='free'?t.price_inr_month===0:pricing==='freemium'?t.free_tier&&t.price_inr_month>0:!t.free_tier))&&(t.free_tier||t.price_inr_month<=budget)&&(!query||(t.name+' '+t.category+' '+t.best_for+' '+t.strengths+' '+t.tasks.join(' ')).toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>sort==='quality'?b.quality-a.quality:sort==='price'?a.price_inr_month-b.price_inr_month:sort==='ease'?b.ease-a.ease:b.value_score-a.value_score),[tools,cat,task,budget,freeOnly,query,sort,pricing]);
  const taskOptions=[...new Set(tools.flatMap(t=>t.tasks))].sort();
  async function runQuiz(){try{const d=await post('/simulators/aicompare/recommend/',quiz);setRecs(d.recommendations)}catch{setRecs(tools.filter(t=>t.category===quiz.category).slice(0,3).map(t=>({tool:t,match_score:t.value_score,why:t.strengths})))}}
  async function runCompare(){try{setOutputs(await post('/simulators/aicompare/compare/',{tool_ids:compareIds,prompt_key:prompt}))}catch{setOutputs({outputs:compareIds.map(id=>{const t=tools.find(x=>x.id===id)!;return{tool_id:id,tool_name:t.name,simulated_output:`[${t.name} simulated] ${t.strengths}`,scores:{quality:t.quality,ease:t.ease,speed:t.speed,value:t.value_score}}})})}
@@ -39,23 +39,31 @@ export default function AiToolCompare(){
    <select value={value||''} onChange={e=>onChange(e.target.value)}><option value="">Select tool…</option>
    {tools.filter(t=>!filterCat||t.category===filterCat).map(t=><option key={t.id} value={t.id}>{t.name} ({t.category}) {t.free_tier?'· free tier':''} · ₹{t.price_inr_month}/mo</option>)}</select>;
 
+ const stars=(q:number)=>'★★★★★'.slice(0,Math.round(q/20))+'☆☆☆☆☆'.slice(0,5-Math.round(q/20));
+ const pricingLabel=(t:Tool)=>t.price_inr_month===0?'100% Free':t.free_tier?'Freemium':'Paid';
  return <div className="aicompare">
-  <span className="badge">SIMULATED · Module 10 · Tool 16</span>
-  <h2>AI Tool Comparison Workspace</h2>
-  <p className="sub">Compare chat, image, video, voice, research and automation tools by features, pricing, strengths and India fit. Prices/scores are approximate for teaching — verify live before buying. {msg&&<b>{msg}</b>}</p>
-  <div className="tabs">{['catalogue','compare','quiz','tasks'].map(x=><button key={x} className={tab===x?'on':''} onClick={()=>setTab(x)}>{x==='quiz'?'Recommendation Quiz':x[0].toUpperCase()+x.slice(1)}</button>)}</div>
+  <div className="dir-top"><span className="dir-brand">✦ AI Tool Directory</span><span>Discover</span><span>Categories</span><span>Compare</span><span className="dir-saved">♡ Saved ({saved.length})</span><span className="badge">SIMULATED · M10 · Tool 16</span></div>
+  <div className="hero"><h2>Find the right AI tool<br/>for <em>your task</em></h2>
+  <p className="sub">Search by task, filter by pricing, compare ratings — chat, image, video, voice, research & automation. Prices/scores approximate for teaching, verify live. {msg&&<b>{msg}</b>}</p>
+  <div className="hero-search"><span>⌕</span><input placeholder="What do you want to do? e.g. ad copy, poster, research…" value={query} onChange={e=>{setQuery(e.target.value);setTab('catalogue')}}/><button onClick={()=>setTab('catalogue')}>Search</button></div>
+  <div className="trending">Trending:{['ad-copy','poster','research','automation','blog'].map(x=><button key={x} onClick={()=>{setTask(x);setTab('catalogue')}}>{x}</button>)}</div>
+  <div className="hero-stats"><span><b>{tools.length}</b> tools</span><span><b>{CATS.length-1}</b> categories</span><span><b>{tools.filter(t=>t.free_tier).length}</b> with free tier</span><span><b>5</b> student tasks</span></div></div>
+  <div className="tabs">{['catalogue','compare','quiz','tasks'].map(x=><button key={x} className={tab===x?'on':''} onClick={()=>setTab(x)}>{x==='catalogue'?'⌂ Discover':x==='compare'?'⚖ Compare':x==='quiz'?'✦ Recommendation Quiz':'🎓 Tasks'}</button>)}</div>
 
   {tab==='catalogue'&&<><div className="filters">
-    {CATS.map(c=><button key={c} className={cat===c?'on':''} onClick={()=>setCat(c)}>{c}</button>)}
+    {CATS.map(c=><button key={c} className={cat===c?'on':''} onClick={()=>setCat(c)}>{c} <small>{c==='all'?tools.length:tools.filter(t=>t.category===c).length}</small></button>)}
     <select value={task} onChange={e=>setTask(e.target.value)}><option value="">Any task</option>{taskOptions.map(t=><option key={t}>{t}</option>)}</select>
     <label>Max budget ₹/month<input type="number" value={budget} onChange={e=>setBudget(+e.target.value)}/></label>
-    <label><span>Free tier only</span><input type="checkbox" checked={freeOnly} onChange={e=>setFreeOnly(e.target.checked)}/></label>
+    <label>Pricing<select value={pricing} onChange={e=>setPricing(e.target.value)}><option value="all">All pricing</option><option value="free">100% Free</option><option value="freemium">Freemium</option><option value="paid">Paid</option></select></label><label>Sort by<select value={sort} onChange={e=>setSort(e.target.value)}><option value="value">Best value</option><option value="quality">Top rated</option><option value="ease">Easiest</option><option value="price">Price low→high</option></select></label><label><span>Free tier only</span><input type="checkbox" checked={freeOnly} onChange={e=>setFreeOnly(e.target.checked)}/></label>
    </div>
-   <div className="grid">{filtered.map(t=><div className="card" key={t.id}><div className="cat">{t.category}</div><h3>{t.name}</h3>
-    <div className="price">₹{t.price_inr_month}<small>/month</small> {t.free_tier&&<span className="free">Free tier</span>}</div>
-    <p><b>Best for:</b> {t.best_for}<br/><b>Strength:</b> {t.strengths}<br/><b>Weakness:</b> {t.weakness}</p><Bars t={t}/>
-    <p>Value score <b>{t.value_score}</b> · Tasks: {t.tasks.join(', ')}</p>
-    <button onClick={()=>setCompareIds(ids=>ids.includes(t.id)?ids.filter(x=>x!==t.id):[...ids.slice(-2),t.id])}>{compareIds.includes(t.id)?'Remove from compare':'Add to compare'}</button>
+   <p className="result-count">{filtered.length} tool{filtered.length!==1?'s':''} found{query?` for “${query}”`:cat!=='all'?` in ${cat}`:''}</p><div className="grid">{filtered.map((t,rank)=><div className="card tool-card" key={t.id}><div className="card-head"><span className="avatar">{t.name.slice(0,2).toUpperCase()}</span><div><h3>{t.name}</h3><div className="cat">{t.category} · #{rank+1}</div></div>
+    <button className="save" title="Save tool" onClick={()=>setSaved(s=>s.includes(t.id)?s.filter(x=>x!==t.id):[...s,t.id])}>{saved.includes(t.id)?'♥':'♡'}</button></div>
+    <div className="rating"><span className="stars">{stars(t.quality)}</span><b>{(t.quality/20).toFixed(1)}</b><small>· {120+t.value_score*7} saves</small><span className={'pricing '+pricingLabel(t).toLowerCase().replace(/[^a-z]/g,'')}>{pricingLabel(t)}</span></div>
+    <p className="bestfor">{t.best_for}</p>
+    <p><b>Strength:</b> {t.strengths}<br/><b>Weakness:</b> {t.weakness}</p><Bars t={t}/>
+    <div className="tags">{t.tasks.map(x=><span key={x}>{x}</span>)}</div>
+    <div className="card-foot"><span className="price">{t.price_inr_month===0?'Free':'₹'+t.price_inr_month}<small>{t.price_inr_month?'/month':''}</small></span><span>Value <b>{t.value_score}</b></span></div>
+    <button className={compareIds.includes(t.id)?'primary':''} onClick={()=>setCompareIds(ids=>ids.includes(t.id)?ids.filter(x=>x!==t.id):[...ids.slice(-2),t.id])}>{compareIds.includes(t.id)?'✓ In compare':'＋ Add to compare'}</button>
    </div>)}</div>{!filtered.length&&<p>No tools match. Increase budget or clear filters.</p>}</>}
 
   {tab==='compare'&&<><div className="row"><label>Same prompt<select value={prompt} onChange={e=>setPrompt(e.target.value)}>

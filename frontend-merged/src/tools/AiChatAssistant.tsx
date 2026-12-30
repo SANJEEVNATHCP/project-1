@@ -74,6 +74,9 @@ export default function AiChatAssistant() {
   const [activeTask, setActiveTask] = useState(1);
   const [grade, setGrade] = useState<any>(null);
   const [toast, setToast] = useState('');
+  const [theme, setTheme] = useState<'dark'|'light'>(() => (localStorage.getItem('aichat-theme') as any) || 'dark');
+  const [panel, setPanel] = useState<'none'|'settings'|'tasks'>('none');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [history, setHistory] = useState<{ title: string; messages: Msg[] }[]>(
     () => { try { return JSON.parse(localStorage.getItem('aichat-history') || '[]'); } catch { return []; } });
   const endRef = useRef<HTMLDivElement>(null);
@@ -170,116 +173,157 @@ export default function AiChatAssistant() {
   const task = tasks.find(t => t.id === activeTask) || tasks[0];
   const checks = checklist(activeTask);
 
+  const modelName = MODELS.find(m => m.id === model)?.name || model;
   return (
-    <div className="aichat">
-      <div className="aichat-head">
-        <div>
-          <h2>🤖 AI Chat Assistant</h2>
-          <p className="sub">Module 10 · Tool 14 · Kavya Clothing practice brand</p>
+    <div className={`aichat ${theme} ${sidebarOpen ? '' : 'collapsed'}`}>
+      <aside className="cg-sidebar">
+        <div className="cg-side-top">
+          <span className="cg-logo" aria-hidden>✦</span>
+          <button className="cg-icon" title="Toggle sidebar" onClick={() => setSidebarOpen(o => !o)}>◧</button>
         </div>
-        <span className="badge">SIMULATED — no real AI model is called</span>
-      </div>
-
-      <div className="aichat-grid">
-        <div>
-          <div className="card">
-            <h3>⚙️ Settings</h3>
-            <label>Model</label>
-            <select value={model} onChange={e => setModel(e.target.value)}>
-              {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} — {m.best_for}</option>)}
-            </select>
-            <label>Temperature: {temperature.toFixed(1)} {temperature <= 0.3 ? '(focused)' : temperature >= 1.1 ? '(creative/risky)' : '(balanced)'}</label>
-            <input type="range" min={0} max={1.5} step={0.1} value={temperature}
-              onChange={e => setTemperature(Number(e.target.value))} style={{ width: '100%' }} />
-            <label>System prompt (role + brand + rules)</label>
-            <textarea rows={5} value={systemPrompt} onChange={e => setSystemPrompt(e.target.value)} />
-            <p className="stat">Tokens used: <b>{tokens}</b> · Est. cost: <b>₹{cost.toFixed(4)}</b></p>
-            <div className="row">
-              <button className="ghost" onClick={saveChat}>Save chat</button>
-              <button className="ghost" onClick={() => { setMessages([]); setTemplateId(''); setGrade(null); }}>New chat</button>
-            </div>
-          </div>
-          <div className="card" style={{ marginTop: 14 }}>
-            <h3>🕘 History</h3>
-            {history.length === 0 && <p className="stat">No saved chats yet.</p>}
-            {history.map((h, i) => (
-              <button key={i} className="hist" onClick={() => setMessages(h.messages)}>{h.title}…</button>
-            ))}
-          </div>
-        </div>
-
-        <div className="card">
-          <h3>💬 Chat</h3>
-          <div className="chips">
-            {TEMPLATES.map(t => (
-              <button key={t.id} className="chip" onClick={() => useTemplate(t)}>{t.name}</button>
-            ))}
-          </div>
-          <div className="msgs">
-            {messages.length === 0 && (
-              <div className="msg assistant"><div className="who">AI ASSISTANT (SIMULATED)</div>
-                Pick a template or type a marketing task. Good prompt = role + brand + audience + format + constraints.</div>
-            )}
-            {messages.map((m, i) => (
-              <div key={i} className={`msg ${m.role}`}>
-                <div className="who">{m.role === 'user' ? 'YOU' : 'AI ASSISTANT (SIMULATED)'}</div>
-                {m.content}
-              </div>
-            ))}
-            {busy && <div className="msg assistant">Thinking…</div>}
-            <div ref={endRef} />
-          </div>
-          <div className="composer">
-            <textarea rows={3} value={input} placeholder="Ask for ad copy, caption, email, SEO meta…"
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
-            <button className="primary" disabled={busy || !input.trim()} onClick={send}>Send</button>
-          </div>
-          <div className="row">
-            <label style={{ margin: 0 }}>
-              <input type="checkbox" checked={factChecked} onChange={e => setFactChecked(e.target.checked)} />
-              {' '}I fact-checked prices/claims in the reply
-            </label>
-            <button className="ghost" disabled={!hasReply} onClick={copyExport}>Copy / Export</button>
-          </div>
-          <div className="warn">⚠ <b>Responsible AI:</b> AI can invent facts and statistics — fact-check before use.
-            Never paste customer phone/email. No fake reviews or copied copyrighted text.</div>
-          {toast && <div className="toast">{toast}</div>}
-        </div>
-
-        <div className="card">
-          <h3>🎓 Mini Tasks (5)</h3>
-          {tasks.map(t => (
-            <div key={t.id} className={`task ${t.id === activeTask ? 'active' : ''}`}>
-              <div className="t"><span>{t.id}. {t.title}</span><span>{t.xp} XP</span></div>
-              <p>{t.brief}</p>
-              <button className="ghost" disabled={t.status === 'locked'}
-                onClick={() => { setActiveTask(t.id); setGrade(null); }}>
-                {t.status === 'passed' ? '✅ Passed — retry' : t.status === 'locked' ? '🔒 Locked' : 'Start'}
-              </button>
-            </div>
+        <button className="cg-nav" onClick={() => { setMessages([]); setTemplateId(''); setGrade(null); }}>
+          <span>✎</span> New chat
+        </button>
+        <button className="cg-nav" onClick={() => setPanel(panel === 'tasks' ? 'none' : 'tasks')}><span>🎓</span> Mini tasks (5)</button>
+        <button className="cg-nav" onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}><span>⚙</span> Settings</button>
+        <div className="cg-side-label">Templates</div>
+        {TEMPLATES.map(t => (
+          <button key={t.id} className={`cg-nav small ${templateId === t.id ? 'active' : ''}`} onClick={() => useTemplate(t)}>{t.name}</button>
+        ))}
+        <div className="cg-side-label">Chats</div>
+        <div className="cg-history">
+          {history.length === 0 && <p className="cg-muted">No saved chats yet</p>}
+          {history.map((h, i) => (
+            <button key={i} className="cg-nav small" onClick={() => setMessages(h.messages)}>{h.title}…</button>
           ))}
-          <h3 style={{ marginTop: 14 }}>✅ Checklist — Task {task.id}</h3>
-          {task.criteria.map((c, i) => (
-            <div key={c} className="check">{checks[i] ? '✅' : '⬜'} {c}</div>
-          ))}
-          <div className="meter" style={{ marginTop: 8 }}>
-            <div style={{ width: `${100 * checks.filter(Boolean).length / checks.length}%` }} />
-          </div>
-          <button className="primary" style={{ marginTop: 12, width: '100%' }} onClick={gradeActive}>
-            Grade Task {task.id}
+        </div>
+        <div className="cg-side-foot">
+          <button className="cg-nav" onClick={saveChat}><span>💾</span> Save chat</button>
+          <button className="cg-nav" onClick={() => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); localStorage.setItem('aichat-theme', t); }}>
+            <span>{theme === 'dark' ? '☀' : '☾'}</span> {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>
-          {grade && (
-            <div className={grade.passed ? 'toast' : 'warn'}>
-              Score {grade.score}/100 — {grade.passed ? `Passed +${grade.xp_earned} XP` : 'Not yet, fix ⬜ items'}
-              {grade.note && <div>{grade.note}</div>}
-              {(grade.criteria || []).map((c: any) => (
-                <div key={c.label} className="check">{c.met ? '✅' : '⬜'} {c.label}</div>
+          <div className="cg-user"><span className="cg-avatar">S</span><div><b>Student</b><small>Module 10 · Tool 14</small></div></div>
+        </div>
+      </aside>
+
+      <main className="cg-main">
+        <header className="cg-topbar">
+          <div className="cg-model-wrap">
+            <select aria-label="Model" value={model} onChange={e => setModel(e.target.value)}>
+              {MODELS.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            <span className="cg-model-sub">{MODELS.find(m => m.id === model)?.best_for}</span>
+          </div>
+          <span className="badge">SIMULATED</span>
+          <div className="cg-top-actions">
+            <button className="cg-pill" disabled={!hasReply} onClick={copyExport}>Share / Export</button>
+            <button className="cg-icon" title="Tasks" onClick={() => setPanel(panel === 'tasks' ? 'none' : 'tasks')}>🎓</button>
+          </div>
+        </header>
+
+        <div className="cg-scroll">
+          <div className="cg-column">
+            {messages.length === 0 ? (
+              <div className="cg-empty">
+                <h2>What can I help with?</h2>
+                <p>Kavya Clothing practice brand · pick a template or type below</p>
+                <div className="cg-suggest">
+                  {TEMPLATES.map(t => (
+                    <button key={t.id} onClick={() => useTemplate(t)}>{t.name}</button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="msgs">
+                {messages.map((m, i) => (
+                  <div key={i} className={`msg ${m.role}`}>
+                    {m.role === 'assistant' && <span className="cg-ava" aria-hidden>✦</span>}
+                    <div className="cg-bubble">{m.content}
+                      {m.role === 'assistant' && <div className="cg-actions"><button onClick={copyExport} title="Copy">⧉</button><span>Simulated reply</span></div>}
+                    </div>
+                  </div>
+                ))}
+                {busy && <div className="msg assistant"><span className="cg-ava">✦</span><div className="cg-bubble cg-typing"><i/><i/><i/></div></div>}
+                <div ref={endRef} />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="cg-composer-wrap">
+          <div className="cg-column">
+            <div className="cg-composer">
+              <button className="cg-plus" title="Templates" onClick={() => setPanel('settings')}>+</button>
+              <textarea rows={1} value={input} placeholder="Message AI Assistant…"
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
+              <button className="cg-send" disabled={busy || !input.trim()} onClick={send} title="Send">↑</button>
+            </div>
+            <div className="cg-under">
+              <label><input type="checkbox" checked={factChecked} onChange={e => setFactChecked(e.target.checked)} /> I fact-checked prices/claims</label>
+              <span>Tokens {tokens} · ₹{cost.toFixed(4)} · {modelName} · temp {temperature.toFixed(1)}</span>
+            </div>
+            <p className="cg-disclaimer">Simulated AI can make mistakes. Check important info. Never paste customer phone/email.</p>
+            {toast && <div className="toast">{toast}</div>}
+          </div>
+        </div>
+      </main>
+
+      {panel !== 'none' && (
+        <aside className="cg-panel">
+          <div className="cg-panel-head">
+            <h3>{panel === 'settings' ? 'Settings' : 'Mini Tasks (5)'}</h3>
+            <button className="cg-icon" onClick={() => setPanel('none')}>✕</button>
+          </div>
+          {panel === 'settings' ? (
+            <div>
+              <label>Model</label>
+              <select value={model} onChange={e => setModel(e.target.value)}>
+                {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} — {m.best_for}</option>)}
+              </select>
+              <label>Temperature: {temperature.toFixed(1)} {temperature <= 0.3 ? '(focused)' : temperature >= 1.1 ? '(creative/risky)' : '(balanced)'}</label>
+              <input type="range" min={0} max={1.5} step={0.1} value={temperature}
+                onChange={e => setTemperature(Number(e.target.value))} style={{ width: '100%' }} />
+              <label>System prompt (role + brand + rules)</label>
+              <textarea rows={6} value={systemPrompt} onChange={e => setSystemPrompt(e.target.value)} />
+              <p className="stat">Tokens used: <b>{tokens}</b> · Est. cost: <b>₹{cost.toFixed(4)}</b></p>
+              <div className="warn">⚠ <b>Responsible AI:</b> AI can invent facts — fact-check before use. No fake reviews or copied copyrighted text.</div>
+            </div>
+          ) : (
+            <div>
+              {tasks.map(t => (
+                <div key={t.id} className={`task ${t.id === activeTask ? 'active' : ''}`}>
+                  <div className="t"><span>{t.id}. {t.title}</span><span>{t.xp} XP</span></div>
+                  <p>{t.brief}</p>
+                  <button className="ghost" disabled={t.status === 'locked'}
+                    onClick={() => { setActiveTask(t.id); setGrade(null); }}>
+                    {t.status === 'passed' ? '✅ Passed — retry' : t.status === 'locked' ? '🔒 Locked' : 'Start'}
+                  </button>
+                </div>
               ))}
+              <h3 style={{ marginTop: 14 }}>Checklist — Task {task.id}</h3>
+              {task.criteria.map((c, i) => (
+                <div key={c} className="check">{checks[i] ? '✅' : '⬜'} {c}</div>
+              ))}
+              <div className="meter" style={{ marginTop: 8 }}>
+                <div style={{ width: `${100 * checks.filter(Boolean).length / checks.length}%` }} />
+              </div>
+              <button className="primary" style={{ marginTop: 12, width: '100%' }} onClick={gradeActive}>
+                Grade Task {task.id}
+              </button>
+              {grade && (
+                <div className={grade.passed ? 'toast' : 'warn'}>
+                  Score {grade.score}/100 — {grade.passed ? `Passed +${grade.xp_earned} XP` : 'Not yet, fix ⬜ items'}
+                  {grade.note && <div>{grade.note}</div>}
+                  {(grade.criteria || []).map((c: any) => (
+                    <div key={c.label} className="check">{c.met ? '✅' : '⬜'} {c.label}</div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
-        </div>
-      </div>
+        </aside>
+      )}
     </div>
   );
 }

@@ -269,7 +269,7 @@ export default function PromptLibrary() {
     <div className="promptlibrary">
       <header className="pl-head">
         <div>
-          <h2>Personal Prompt Library</h2>
+          <h2>📚 Personal Prompt Library</h2>
           <p>Tool 20 · Module 11 Prompt Engineering ·{' '}
             <span className="pl-badge">SIMULATED educational data</span></p>
         </div>
@@ -293,12 +293,12 @@ export default function PromptLibrary() {
 
       {tab === 'library' && (
         <div className="pl-grid">
-          <aside className="pl-side">
+          <aside className="pl-side"><div className="pl-workspace"><span className="pl-ws-avatar">P</span><div><strong>Prompt Library</strong><span>Private workspace</span></div></div><div className="pl-side-label">Search</div>
             <input placeholder="🔍 Search title, body, tags…" value={search}
               onChange={e => setSearch(e.target.value)} />
             <button className={folderFilter === 'all' ? 'active' : ''}
               onClick={() => setFolderFilter('all')}>
-              All prompts ({ws.prompts.length})</button>
+              📄 All prompts ({ws.prompts.length})</button>
             {ws.folders.map(f => (
               <button key={f.id}
                 className={folderFilter === f.id ? 'active' : ''}
@@ -339,7 +339,7 @@ export default function PromptLibrary() {
                 className={`pl-card ${selected?.id === p.id ? 'sel' : ''}`}
                 onClick={() => setSelectedId(p.id)}>
                 <div className="pl-card-top">
-                  <strong>{p.title}</strong>
+                  <strong><span className="pl-page-icon">📄</span>{p.title}</strong>
                   <button className="pl-star" title="Favorite"
                     onClick={e => { e.stopPropagation();
                       patch(p.id, { favorite: !p.favorite }); }}>
@@ -363,7 +363,7 @@ export default function PromptLibrary() {
           </section>
 
           {selected && (
-            <section className="pl-editor">
+            <section className="pl-editor"><div className="pl-breadcrumb">Prompt Library <span>/</span> {ws.folders.find(f => f.id === selected.folder_id)?.name || 'Uncategorised'} <span>/</span> {selected.title}</div><div className="pl-doc-icon">📄</div><div className="pl-props-label">Properties</div>
               <label>Title<input value={selected.title}
                 onChange={e => patch(selected.id, { title: e.target.value })} /></label>
               <div className="pl-row">
