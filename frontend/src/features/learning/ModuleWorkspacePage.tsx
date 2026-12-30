@@ -28,6 +28,10 @@ import type { NavItem } from "@/layouts/Sidebar"
 import { ApiError, apiClient } from "@/services/apiClient"
 import type { LearningPlayerPayload } from "@/types/learning"
 import { ActivityEngine } from "@/features/activities/ActivityEngine"
+import { AIToolsWorkspace } from "@/features/ai-tools/AIToolsWorkspace"
+import { AIOutputComparisonWorkspace } from "@/features/ai-tools/comparisons/AIOutputComparisonWorkspace"
+import { ResponsibleAIChallenge } from "@/features/ai-tools/responsible-ai/ResponsibleAIChallenge"
+import { PromptLabWorkspace } from "@/features/ai-tools/prompt-lab/PromptLabWorkspace"
 import { AssessmentPlayer } from "@/features/assessments/AssessmentPlayer"
 import { ContentRenderer } from "./components/ContentRenderer"
 import { InteractiveActivities } from "./components/InteractiveActivities"
@@ -46,6 +50,10 @@ export function ModuleWorkspacePage() {
   const [loading, setLoading] = React.useState(true)
   const [busy, setBusy] = React.useState(false)
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
+  const [blockedGate, setBlockedGate] = React.useState<{
+    message: string
+    pending_workspaces: string[]
+  } | null>(null)
 
   const loadPlayer = React.useCallback(async () => {
     if (!Number.isFinite(modNum) || modNum < 1 || modNum > 18) return
@@ -114,6 +122,7 @@ export function ModuleWorkspacePage() {
     }
     setBusy(true)
     setErrorMsg(null)
+    setBlockedGate(null)
     try {
       const updatedModule = await apiClient.completeLearningStep(
         modNum,
@@ -127,7 +136,17 @@ export function ModuleWorkspacePage() {
       await refreshOverview()
       toast({ title: "Step completed", variant: "success" })
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Cannot advance step.")
+      if (err instanceof ApiError && err.status === 409) {
+        const payload = (err.data ?? {}) as { message?: string; pending_workspaces?: string[] }
+        const msg = payload.message || err.message || "Complete the required workspace before advancing."
+        setBlockedGate({
+          message: msg,
+          pending_workspaces: payload.pending_workspaces ?? [],
+        })
+        setErrorMsg(msg)
+      } else {
+        setErrorMsg(err instanceof ApiError ? err.message : "Cannot advance step.")
+      }
     } finally {
       setBusy(false)
     }
@@ -311,6 +330,112 @@ export function ModuleWorkspacePage() {
                     />
                   )}
 
+                  {/* Module 06 Integrated Google Ads Journey Panel */}
+                  {modNum === 6 &&
+                    activeStep &&
+                    [
+                      "interactive_tool_tour",
+                      "guided_practice",
+                      "independent_challenge",
+                      "deliverable_submission",
+                      "simulated_results",
+                    ].includes(activeStep.step_type) && (
+                      <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-semibold text-slate-900">
+                              Module 06: Google Ads Search Campaign Workflow
+                            </p>
+                            <p className="text-xs text-slate-600">
+                              Build your campaign, audit your landing page, run simulations, optimise, and submit your deliverable.
+                            </p>
+                          </div>
+                          <Badge variant="secondary">Integrated Workspace</Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" size="sm" onClick={() => navigate("/simulators/google-ads")}>
+                            <PlayCircle className="h-4 w-4" />
+                            1. Campaign Simulator
+                          </Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => navigate("/simulators/landing-page")}>
+                            2. Landing-Page Audit
+                          </Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => navigate("/simulators/optimisation")}>
+                            3. Optimisation Challenge
+                          </Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => navigate("/workspace")}>
+                            4. Submit Deliverable
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Prompt 25: simulation registry entry for this module.
+                      Only tested/published simulations are playable; planned ones show as such. */}
+                  {detail.simulations && detail.simulations.length > 0 && (
+                    <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+                      <p className="text-sm font-semibold text-slate-900">Module Simulation</p>
+                      <div className="flex flex-wrap gap-2">
+                        {detail.simulations.map((s) => (
+                          <Button key={s.slug} type="button" size="sm"
+                            variant={s.is_playable ? "default" : "outline"}
+                            disabled={!s.is_playable || !s.entry_point}
+                            onClick={() => s.entry_point && navigate(s.entry_point)}>
+                            {s.name}
+                            {!s.is_playable && ` (${(s.implementation_status ?? "planned").replace(/_/g, " ")})`}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Module 10 AI Tools Exploration Workspace */}
+                  {modNum === 10 &&
+                    activeStep &&
+                    ["interactive_tool_tour", "guided_practice"].includes(
+                      activeStep.step_type
+                    ) && (
+                      <div id="module10-workspace-anchor">
+                        <AIToolsWorkspace />
+                      </div>
+                    )}
+
+                  {/* Module 10 AI Output Comparison & Evaluation Workspace */}
+                  {modNum === 10 &&
+                    activeStep &&
+                    ["independent_challenge"].includes(
+                      activeStep.step_type
+                    ) && (
+                      <div id="module10-workspace-anchor">
+                        <AIOutputComparisonWorkspace />
+                      </div>
+                    )}
+
+                  {/* Module 10 Fact-Checking & Responsible AI Challenge */}
+                  {modNum === 10 &&
+                    activeStep &&
+                    ["deliverable_submission", "simulated_results"].includes(
+                      activeStep.step_type
+                    ) && (
+                      <div id="module10-workspace-anchor">
+                        <ResponsibleAIChallenge />
+                      </div>
+                    )}
+
+                  {/* Module 11 Prompt Engineering & Testing Laboratory */}
+                  {modNum === 11 &&
+                    activeStep &&
+                    [
+                      "guided_practice",
+                      "independent_challenge",
+                      "deliverable_submission",
+                      "simulated_results",
+                    ].includes(activeStep.step_type) && (
+                      <div id="module11-workspace-anchor">
+                        <PromptLabWorkspace />
+                      </div>
+                    )}
+
                   {/* Practical Activity Engine on Guided Practice & Independent Challenge */}
                   {activeStep &&
                     ["guided_practice", "independent_challenge"].includes(activeStep.step_type) && (
@@ -329,6 +454,49 @@ export function ModuleWorkspacePage() {
                         onCompleteModule={() => void handleCompleteModule()}
                       />
                     )}
+
+                  {blockedGate && (
+                    <Alert variant="warning" title="Required Workspace Incomplete">
+                      <div className="space-y-2 text-xs">
+                        <p>{blockedGate.message}</p>
+                        {blockedGate.pending_workspaces.length > 0 && (
+                          <p className="font-medium">
+                            Pending:{" "}
+                            {blockedGate.pending_workspaces
+                              .map((w) => w.replace(/_/g, " "))
+                              .join(", ")}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              const anchor =
+                                document.getElementById("module10-workspace-anchor") ??
+                                document.getElementById("module11-workspace-anchor")
+                              anchor?.scrollIntoView({ behavior: "smooth" })
+                            }}
+                          >
+                            Go to Required Workspace
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setBlockedGate(null)
+                              setErrorMsg(null)
+                              void loadPlayer()
+                            }}
+                          >
+                            Refresh Completion Status
+                          </Button>
+                        </div>
+                      </div>
+                    </Alert>
+                  )}
 
                   {/* Previous / Next Controls */}
                   <div className="flex items-center justify-between border-t border-slate-200 pt-4">

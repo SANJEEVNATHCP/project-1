@@ -35,6 +35,34 @@ class AssessmentStartView(APIView):
         )
 
 
+class SimulationEvaluateView(APIView):
+    """Prompt 28: server-side evaluation of a simulation execution.
+    Scores are computed from execution evidence — client criterion_scores
+    are deliberately not accepted here."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, execution_id: str):
+        from apps.simulator_engine.evaluation import SimulationEvaluationService
+        result = SimulationEvaluationService.evaluate_execution(_get_student(request.user), execution_id)
+        return Response(result, status=status.HTTP_201_CREATED)
+
+
+class ModuleRubricView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, module_number: int):
+        from apps.simulator_engine.evaluation import SimulationEvaluationService
+        return Response(SimulationEvaluationService.get_rubric(module_number))
+
+
+class ModuleFeedbackHistoryView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, module_number: int):
+        from apps.simulator_engine.evaluation import SimulationEvaluationService
+        return Response(SimulationEvaluationService.feedback_history(_get_student(request.user), module_number))
+
+
 class AssessmentSubmitView(APIView):
     permission_classes = [IsAuthenticated]
 

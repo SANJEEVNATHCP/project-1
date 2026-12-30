@@ -18,6 +18,13 @@ import { PageContainer } from "@/layouts/PageContainer"
 import type { NavItem } from "@/layouts/Sidebar"
 import { ApiError, apiClient } from "@/services/apiClient"
 import type { GoogleAdsCampaignState, GoogleAdsSimulationResult } from "@/types/simulator"
+import {
+  MatchTypeGuideCard,
+  NegativeKeywordGuideCard,
+  SearchTermsAndPerformancePanel,
+} from "./components/KeywordSimulationPanels"
+import { AdAssetsPanel, RsaEditorPanel } from "./components/RsaAndAssetsPanel"
+import { BudgetCalculatorPanel } from "./components/BudgetCalculatorPanel"
 
 const STEP_TITLES = [
   "1. Campaign Objective",
@@ -66,11 +73,14 @@ export function GoogleAdsSimulatorPage() {
 
   // Local input helpers
   const [newGroupName, setNewGroupName] = React.useState("")
+  const [newGroupTheme, setNewGroupTheme] = React.useState("")
+  const [newGroupProduct, setNewGroupProduct] = React.useState("")
+  const [newGroupBid, setNewGroupBid] = React.useState("20")
+  const [selectedGroupIdx, setSelectedGroupIdx] = React.useState(0)
   const [kwText, setKwText] = React.useState("")
   const [kwMatch, setKwMatch] = React.useState<"broad" | "phrase" | "exact">("phrase")
+  const [kwRecommendations, setKwRecommendations] = React.useState<string[]>([])
   const [negText, setNegText] = React.useState("")
-  const [sitelinkText, setSitelinkText] = React.useState("")
-  const [calloutText, setCalloutText] = React.useState("")
 
   React.useEffect(() => {
     const load = async () => {
@@ -123,10 +133,13 @@ export function GoogleAdsSimulatorPage() {
     }
     if (s === 8) {
       const rsa = state.responsive_search_ads[0]
-      const validH = rsa?.headlines.filter((h) => h.trim().length > 0 && h.length <= 30) ?? []
-      const validD = rsa?.descriptions.filter((d) => d.trim().length > 0 && d.length <= 90) ?? []
-      if (validH.length < 3) errs.headlines = "Provide at least 3 headlines (max 30 chars each)."
-      if (validD.length < 2) errs.descriptions = "Provide at least 2 descriptions (max 90 chars each)."
+      const headlineTexts = rsa?.headlines.map((h) => (typeof h === "string" ? h.trim() : h.text.trim())) ?? []
+      const validH = headlineTexts.filter((t) => t.length > 0 && t.length <= 30)
+      const overH = headlineTexts.some((t) => t.length > 30)
+      const validD = rsa?.descriptions.filter((d) => d.trim().length > 0 && d.trim().length <= 90) ?? []
+      const overD = rsa?.descriptions.some((d) => d.trim().length > 90) ?? false
+      if (overH || validH.length < 3) errs.headlines = "Provide at least 3 headlines (max 30 chars each)."
+      if (overD || validD.length < 2) errs.descriptions = "Provide at least 2 descriptions (max 90 chars each)."
     }
     return errs
   }
@@ -310,85 +323,136 @@ export function GoogleAdsSimulatorPage() {
                 )}
 
                 {step === 4 && (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Daily Budget (INR) *</label>
-                      <Input
-                        type="number"
-                        min={1}
-                        value={state.daily_budget}
-                        error={fieldErrors.daily_budget}
-                        onChange={(e) => setState({ ...state, daily_budget: Number(e.target.value) })}
-                      />
+                  <div className="space-y-6">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-sm font-medium">Daily Budget (INR) *</label>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={state.daily_budget}
+                          error={fieldErrors.daily_budget}
+                          onChange={(e) => setState({ ...state, daily_budget: Number(e.target.value) })}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-sm font-medium">Duration (Days) *</label>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={365}
+                          value={state.duration_days}
+                          error={fieldErrors.duration_days}
+                          onChange={(e) => setState({ ...state, duration_days: Number(e.target.value) })}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-sm font-medium">Bidding Strategy</label>
+                        <Select
+                          value={state.bidding_strategy}
+                          onChange={(e) => setState({ ...state, bidding_strategy: e.target.value })}
+                          options={[
+                            { label: "Manual CPC", value: "manual_cpc" },
+                            { label: "Maximize Clicks", value: "maximize_clicks" },
+                            { label: "Maximize Conversions", value: "maximize_conversions" },
+                            { label: "Target CPA", value: "target_cpa" },
+                            { label: "Target ROAS", value: "target_roas" },
+                          ]}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-sm font-medium">Conversion Goal</label>
+                        <Select
+                          value={state.conversion_goal}
+                          onChange={(e) => setState({ ...state, conversion_goal: e.target.value })}
+                          options={[
+                            { label: "Lead Form Submission", value: "lead_form_submit" },
+                            { label: "Phone Call / WhatsApp Click", value: "call_click" },
+                            { label: "Purchase / Booking", value: "purchase" },
+                          ]}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Duration (Days) *</label>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={state.duration_days}
-                        error={fieldErrors.duration_days}
-                        onChange={(e) => setState({ ...state, duration_days: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Bidding Strategy</label>
-                      <Select
-                        value={state.bidding_strategy}
-                        onChange={(e) => setState({ ...state, bidding_strategy: e.target.value })}
-                        options={[
-                          { label: "Maximize Clicks", value: "maximize_clicks" },
-                          { label: "Maximize Conversions", value: "maximize_conversions" },
-                          { label: "Target CPA", value: "target_cpa" },
-                          { label: "Manual CPC", value: "manual_cpc" },
-                        ]}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Conversion Goal</label>
-                      <Select
-                        value={state.conversion_goal}
-                        onChange={(e) => setState({ ...state, conversion_goal: e.target.value })}
-                        options={[
-                          { label: "Lead Form Submission", value: "lead_form_submit" },
-                          { label: "Phone Call / WhatsApp Click", value: "call_click" },
-                          { label: "Purchase / Booking", value: "purchase" },
-                        ]}
-                      />
-                    </div>
+
+                    <BudgetCalculatorPanel
+                      selectedBiddingStrategy={state.bidding_strategy}
+                      onSyncToCampaign={(patch) =>
+                        setState((prev) => ({
+                          ...prev,
+                          daily_budget: patch.daily_budget,
+                          duration_days: patch.duration_days,
+                          bidding_strategy: patch.bidding_strategy,
+                        }))
+                      }
+                    />
                   </div>
                 )}
 
                 {step === 5 && (
                   <div className="space-y-4">
-                    <div className="flex gap-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
                       <Input
                         value={newGroupName}
-                        placeholder="New ad group name (e.g., Teeth Whitening)"
+                        placeholder="Ad group name (e.g., Filter Coffee)"
                         onChange={(e) => setNewGroupName(e.target.value)}
                       />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => {
-                          if (!newGroupName.trim()) return
-                          setState({
-                            ...state,
-                            ad_groups: [...state.ad_groups, { name: newGroupName.trim(), keywords: [] }],
-                          })
-                          setNewGroupName("")
-                        }}
-                      >
-                        <Plus className="h-4 w-4" />
-                        Add Group
-                      </Button>
+                      <Input
+                        value={newGroupTheme}
+                        placeholder="Target theme (e.g., Local Intent)"
+                        onChange={(e) => setNewGroupTheme(e.target.value)}
+                      />
+                      <Input
+                        value={newGroupProduct}
+                        placeholder="Related product or service"
+                        onChange={(e) => setNewGroupProduct(e.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <Input
+                          type="number"
+                          value={newGroupBid}
+                          placeholder="Max CPC"
+                          onChange={(e) => setNewGroupBid(e.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            if (!newGroupName.trim()) return
+                            setState({
+                              ...state,
+                              ad_groups: [
+                                ...state.ad_groups,
+                                {
+                                  id: `ag-${Date.now()}`,
+                                  name: newGroupName.trim(),
+                                  target_theme: newGroupTheme.trim(),
+                                  related_product_or_service: newGroupProduct.trim(),
+                                  max_cpc_bid: Number(newGroupBid) || 15,
+                                  keywords: [],
+                                },
+                              ],
+                            })
+                            setNewGroupName("")
+                            setNewGroupTheme("")
+                            setNewGroupProduct("")
+                          }}
+                        >
+                          <Plus className="h-4 w-4" />
+                          Add Group
+                        </Button>
+                      </div>
                     </div>
+                    <p className="text-xs text-slate-500">
+                      Module 06 target: {state.ad_groups.length}/3 ad groups configured.
+                    </p>
                     {fieldErrors.ad_groups && <p className="text-xs text-red-600">{fieldErrors.ad_groups}</p>}
                     <div className="space-y-2">
                       {state.ad_groups.map((ag, idx) => (
                         <div key={idx} className="flex items-center justify-between rounded-lg border p-3 text-sm">
-                          <span className="font-medium">{ag.name} ({ag.keywords.length} keywords)</span>
+                          <div>
+                            <p className="font-medium">{ag.name} ({ag.keywords.length}/10 keywords)</p>
+                            {ag.target_theme && <p className="text-xs text-slate-500">Theme: {ag.target_theme}</p>}
+                          </div>
                           {state.ad_groups.length > 1 && (
                             <Button
                               type="button"
@@ -409,15 +473,24 @@ export function GoogleAdsSimulatorPage() {
 
                 {step === 6 && (
                   <div className="space-y-4">
-                    <div className="flex flex-wrap gap-2">
-                      <div className="min-w-48 flex-1">
+                    <MatchTypeGuideCard />
+                    <div className="grid gap-2 sm:grid-cols-4">
+                      <Select
+                        value={String(selectedGroupIdx)}
+                        onChange={(e) => setSelectedGroupIdx(Number(e.target.value))}
+                        options={state.ad_groups.map((ag, idx) => ({
+                          label: `${ag.name} (${ag.keywords.length}/10)`,
+                          value: String(idx),
+                        }))}
+                      />
+                      <div className="sm:col-span-2">
                         <Input
                           value={kwText}
-                          placeholder="Add keyword for first ad group..."
+                          placeholder="Add keyword..."
                           onChange={(e) => setKwText(e.target.value)}
                         />
                       </div>
-                      <div className="w-36">
+                      <div className="flex gap-2">
                         <Select
                           value={kwMatch}
                           onChange={(e) => setKwMatch(e.target.value as "broad" | "phrase" | "exact")}
@@ -427,30 +500,56 @@ export function GoogleAdsSimulatorPage() {
                             { label: "Exact", value: "exact" },
                           ]}
                         />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            const cleaned = kwText.trim()
+                            if (!cleaned) return
+                            const target = state.ad_groups[selectedGroupIdx] ?? state.ad_groups[0]
+                            const recs: string[] = []
+                            if (target.keywords.some((k) => k.text.toLowerCase() === cleaned.toLowerCase())) {
+                              recs.push(`Duplicate keyword '${cleaned}' in ${target.name}.`)
+                            }
+                            if (cleaned.split(/\s+/).length === 1) {
+                              recs.push(`'${cleaned}' is very broad; consider a 3+ word long-tail keyword.`)
+                            }
+                            setKwRecommendations(recs)
+                            const updated = [...state.ad_groups]
+                            updated[selectedGroupIdx] = {
+                              ...target,
+                              keywords: [...target.keywords, { text: cleaned, match_type: kwMatch }],
+                            }
+                            setState({ ...state, ad_groups: updated })
+                            setKwText("")
+                          }}
+                        >
+                          Add
+                        </Button>
                       </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => {
-                          if (!kwText.trim()) return
-                          const updated = [...state.ad_groups]
-                          updated[0] = {
-                            ...updated[0],
-                            keywords: [...updated[0].keywords, { text: kwText.trim(), match_type: kwMatch }],
-                          }
-                          setState({ ...state, ad_groups: updated })
-                          setKwText("")
-                        }}
-                      >
-                        Add Keyword
-                      </Button>
                     </div>
+                    {kwRecommendations.length > 0 && (
+                      <Alert variant="warning" title="Keyword Quality Recommendations">
+                        <ul className="list-disc pl-4">
+                          {kwRecommendations.map((r, i) => <li key={i}>{r}</li>)}
+                        </ul>
+                      </Alert>
+                    )}
                     {fieldErrors.keywords && <p className="text-xs text-red-600">{fieldErrors.keywords}</p>}
-                    <div className="flex flex-wrap gap-2">
-                      {state.ad_groups[0]?.keywords.map((k, i) => (
-                        <Badge key={i} variant="secondary">
-                          {k.match_type === "exact" ? `[${k.text}]` : k.match_type === "phrase" ? `"${k.text}"` : k.text}
-                        </Badge>
+                    <div className="space-y-2">
+                      {state.ad_groups.map((ag, gIdx) => (
+                        <div key={gIdx} className="rounded-lg border p-3">
+                          <p className="mb-2 text-xs font-semibold text-slate-700">
+                            Ad group {gIdx + 1} ({ag.name}): {ag.keywords.length}/10 keywords
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ag.keywords.map((k, i) => (
+                              <Badge key={i} variant="secondary">
+                                {k.match_type === "exact" ? `[${k.text}]` : k.match_type === "phrase" ? `"${k.text}"` : k.text}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -458,6 +557,10 @@ export function GoogleAdsSimulatorPage() {
 
                 {step === 7 && (
                   <div className="space-y-4">
+                    <NegativeKeywordGuideCard />
+                    <p className="text-xs font-medium text-slate-600">
+                      Negative keywords added: {state.negative_keywords.length}/10
+                    </p>
                     <div className="flex gap-2">
                       <Input
                         value={negText}
@@ -488,113 +591,11 @@ export function GoogleAdsSimulatorPage() {
                 )}
 
                 {step === 8 && (
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <p className="text-sm font-medium">Headlines (min 3, max 30 chars each)</p>
-                      {rsa.headlines.map((h, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                          <Input
-                            value={h}
-                            maxLength={30}
-                            placeholder={`Headline ${i + 1}`}
-                            onChange={(e) => {
-                              const nextH = [...rsa.headlines]
-                              nextH[i] = e.target.value
-                              setState({
-                                ...state,
-                                responsive_search_ads: [{ ...rsa, headlines: nextH }],
-                              })
-                            }}
-                          />
-                          <span className="w-12 text-xs text-slate-400">{h.length}/30</span>
-                        </div>
-                      ))}
-                      {fieldErrors.headlines && <p className="text-xs text-red-600">{fieldErrors.headlines}</p>}
-                    </div>
-
-                    <div className="space-y-2">
-                      <p className="text-sm font-medium">Descriptions (min 2, max 90 chars each)</p>
-                      {rsa.descriptions.map((d, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                          <Input
-                            value={d}
-                            maxLength={90}
-                            placeholder={`Description ${i + 1}`}
-                            onChange={(e) => {
-                              const nextD = [...rsa.descriptions]
-                              nextD[i] = e.target.value
-                              setState({
-                                ...state,
-                                responsive_search_ads: [{ ...rsa, descriptions: nextD }],
-                              })
-                            }}
-                          />
-                          <span className="w-12 text-xs text-slate-400">{d.length}/90</span>
-                        </div>
-                      ))}
-                      {fieldErrors.descriptions && <p className="text-xs text-red-600">{fieldErrors.descriptions}</p>}
-                    </div>
-                  </div>
+                  <RsaEditorPanel state={state} onChange={setState} fieldErrors={fieldErrors} />
                 )}
 
                 {step === 9 && (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <label className="block text-sm font-medium">Sitelink Assets</label>
-                      <div className="flex gap-2">
-                        <Input
-                          value={sitelinkText}
-                          placeholder="e.g., Book Free Demo"
-                          onChange={(e) => setSitelinkText(e.target.value)}
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => {
-                            if (!sitelinkText.trim()) return
-                            setState({
-                              ...state,
-                              assets: { ...state.assets, sitelinks: [...state.assets.sitelinks, sitelinkText.trim()] },
-                            })
-                            setSitelinkText("")
-                          }}
-                        >
-                          Add
-                        </Button>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {state.assets.sitelinks.map((s, i) => <Badge key={i} variant="secondary">{s}</Badge>)}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="block text-sm font-medium">Callout Assets</label>
-                      <div className="flex gap-2">
-                        <Input
-                          value={calloutText}
-                          placeholder="e.g., Same-Day Service"
-                          onChange={(e) => setCalloutText(e.target.value)}
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => {
-                            if (!calloutText.trim()) return
-                            setState({
-                              ...state,
-                              assets: { ...state.assets, callouts: [...state.assets.callouts, calloutText.trim()] },
-                            })
-                            setCalloutText("")
-                          }}
-                        >
-                          Add
-                        </Button>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {state.assets.callouts.map((c, i) => <Badge key={i} variant="secondary">{c}</Badge>)}
-                      </div>
-                    </div>
-                  </div>
+                  <AdAssetsPanel state={state} onChange={setState} />
                 )}
 
                 {step === 10 && (
@@ -608,8 +609,8 @@ export function GoogleAdsSimulatorPage() {
                       <p><span className="font-medium">Ad Groups:</span> {state.ad_groups.length}</p>
                       <p><span className="font-medium">Keywords:</span> {totalKeywords}</p>
                       <p><span className="font-medium">Negative Keywords:</span> {state.negative_keywords.length}</p>
-                      <p><span className="font-medium">RSA Headlines / Descriptions:</span> {rsa.headlines.filter(Boolean).length} / {rsa.descriptions.filter(Boolean).length}</p>
-                      <p><span className="font-medium">Assets:</span> {state.assets.sitelinks.length + state.assets.callouts.length}</p>
+                      <p><span className="font-medium">RSA Headlines / Descriptions:</span> {rsa.headlines.filter((h) => (typeof h === "string" ? h.trim() : h.text.trim())).length} / {rsa.descriptions.filter((d) => d.trim()).length}</p>
+                      <p><span className="font-medium">Assets:</span> {state.assets.sitelinks.filter((s) => (typeof s === "string" ? s.trim() : s.text.trim())).length + state.assets.callouts.filter((c) => c.trim()).length}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Button type="button" variant="outline" size="sm" onClick={() => setStep(2)}>Edit Settings</Button>
@@ -644,6 +645,24 @@ export function GoogleAdsSimulatorPage() {
                           <Bar dataKey="value" fill="#2563eb" radius={[4, 4, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
+                    </div>
+                    <SearchTermsAndPerformancePanel />
+                    <div className="rounded-lg border bg-slate-50 p-4 space-y-2">
+                      <p className="text-xs font-semibold text-slate-800">Next Steps in Module 06</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" size="sm" variant="outline" onClick={() => navigate("/simulators/landing-page")}>
+                          Landing-Page Evaluation
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => navigate("/simulators/optimisation")}>
+                          Optimisation Challenge
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => navigate("/workspace")}>
+                          Submit Module 06 Deliverable
+                        </Button>
+                        <Button type="button" size="sm" onClick={() => navigate("/modules/6")}>
+                          Return to Module 06 Assessment
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}

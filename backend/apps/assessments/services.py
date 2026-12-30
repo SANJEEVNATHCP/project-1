@@ -266,6 +266,27 @@ class AssessmentEngineService:
                     q, payload
                 )
                 total_awarded += awarded
+                if not is_correct and not criteria:
+                    if assessment.module.number == 11:
+                        m11_map = {
+                            1: ("Prompt fundamentals", "Unit 1: Introduction to Prompt Engineering"),
+                            2: ("Five components", "Unit 2: The Five Components of an Effective Prompt"),
+                            3: ("Zero-shot", "Unit 3: Zero-Shot Prompting"),
+                            4: ("Few-shot", "Unit 4: Few-Shot Prompting"),
+                            5: ("Structured output", "Unit 5: Structured Output Prompting"),
+                            6: ("Testing and refinement", "Unit 6: Prompt Testing and Refinement"),
+                            7: ("Marketing applications", "Unit 7: Marketing Prompt Applications & Reusable Templates"),
+                        }
+                        weak_label, unit_rec = m11_map.get(
+                            q.order_index,
+                            (f"Question {q.order_index}", f"Unit {q.order_index}"),
+                        )
+                        if weak_label not in weak_criteria:
+                            weak_criteria.append(weak_label)
+                        if unit_rec not in recommended_topics:
+                            recommended_topics.append(unit_rec)
+                    else:
+                        weak_criteria.append(f"Question {q.order_index}")
                 AssessmentAnswer.objects.update_or_create(
                     attempt=attempt,
                     question=q,

@@ -5,7 +5,7 @@ from rest_framework.views import APIView
 
 from apps.students.models import StudentProfile
 
-from .services import ProgressionService
+from .services import ProgressionService, WorkspaceIncompleteError
 
 
 def _get_student_profile(user):
@@ -68,13 +68,16 @@ class CompleteStepView(APIView):
     def post(self, request, module_number: int, step_type: str):
         student = _get_student_profile(request.user)
         activity_state = request.data.get("activity_state")
-        detail = ProgressionService.complete_step(
-            student,
-            module_number,
-            step_type,
-            activity_state=activity_state,
-        )
-        return Response(detail, status=status.HTTP_200_OK)
+        try:
+            detail = ProgressionService.complete_step(
+                student,
+                module_number,
+                step_type,
+                activity_state=activity_state,
+            )
+            return Response(detail, status=status.HTTP_200_OK)
+        except WorkspaceIncompleteError as exc:
+            return Response(exc.payload, status=status.HTTP_409_CONFLICT)
 
 
 class StartAssessmentView(APIView):

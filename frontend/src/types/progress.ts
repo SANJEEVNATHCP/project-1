@@ -65,6 +65,7 @@ export interface ModuleDetail {
   passing_score: number
   steps: LearningStepItem[]
   attempts: AssessmentAttemptItem[]
+  simulations?: import("@/simulations/types").SimulationDetail[]
 }
 
 export interface AssessmentSubmitResponse {

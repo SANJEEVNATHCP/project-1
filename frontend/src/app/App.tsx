@@ -13,7 +13,15 @@ import { DesignSystemShowcasePage } from "@/features/design-system/DesignSystemS
 import { PracticeBrandPage } from "@/features/brand/PracticeBrandPage"
 import { ModuleWorkspacePage } from "@/features/learning/ModuleWorkspacePage"
 import { GoogleAdsSimulatorPage } from "@/features/simulators/GoogleAdsSimulatorPage"
+import { LandingPageAuditPage } from "@/features/simulators/LandingPageAuditPage"
+import { OptimisationChallengePage } from "@/features/simulators/OptimisationChallengePage"
 import { ProjectWorkspacePage } from "@/features/submissions/ProjectWorkspacePage"
+import { BudgetSimulationPage } from "@/simulations/pages/BudgetSimulationPage"
+import { AdminSimulationCataloguePage } from "@/simulations/pages/AdminSimulationCataloguePage"
+import { SimulationWorkspacePage } from "@/simulations/pages/SimulationWorkspacePage"
+import { AdminScenariosPage } from "@/simulations/pages/AdminScenariosPage"
+import { Module01Page } from "@/simulations/modules/m01/Module01Page"
+import { Module02Page } from "@/simulations/modules/m02/Module02Page"
 
 export function AppRoutes() {
   return (
@@ -30,6 +38,14 @@ export function AppRoutes() {
         <Route path="/brand" element={<PracticeBrandPage />} />
         <Route path="/workspace" element={<ProjectWorkspacePage />} />
         <Route path="/simulators/google-ads" element={<GoogleAdsSimulatorPage />} />
+        <Route path="/simulators/landing-page" element={<LandingPageAuditPage />} />
+        <Route path="/simulators/optimisation" element={<OptimisationChallengePage />} />
+        <Route path="/simulations/budget-calculator" element={<BudgetSimulationPage />} />
+        <Route path="/simulations/business-marketing-strategy-simulator" element={<Module01Page />} />
+        <Route path="/simulations/website-landing-page-simulator" element={<Module02Page />} />
+        <Route path="/admin/simulations" element={<AdminSimulationCataloguePage />} />
+        <Route path="/admin/scenarios" element={<AdminScenariosPage />} />
+        <Route path="/simulations/:slug" element={<SimulationWorkspacePage />} />
         <Route path="/modules/:moduleNumber" element={<ModuleWorkspacePage />} />
         <Route path="/profile" element={<ProfilePage />} />
       </Route>

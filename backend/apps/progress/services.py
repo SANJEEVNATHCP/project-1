@@ -1,7 +1,24 @@
 from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework import status as drf_status
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+
+class WorkspaceIncompleteError(APIException):
+    status_code = drf_status.HTTP_409_CONFLICT
+    default_detail = "Required workspace activities must be completed before advancing."
+    default_code = "required_workspace_incomplete"
+
+    def __init__(self, payload: dict):
+        super().__init__(detail=payload)
+        self.payload = payload
+
+
+MODULE_10_STEP_WORKSPACE_MAP = {
+    "guided_practice": ["ai_tools_exploration"],
+    "independent_challenge": ["ai_output_comparison"],
+    "simulated_results": ["responsible_ai_challenge"],
+}
 
 from apps.assessments.models import (
     Assessment,
@@ -193,7 +210,21 @@ class ProgressionService:
             for s in mp.step_progress.order_by("order_index")
         ]
         attempts = ProgressionService.get_attempts(student, module_number)
+        # Prompt 25: registry simulations for this module (entry point for the
+        # student to enter the simulation from the correct module/learning step).
+        try:
+            from apps.simulator_engine.service import SimulationExecutionService
+            simulations = SimulationExecutionService.simulations_for_module(student, module_number)
+        except Exception:
+            simulations = []
+        try:
+            from apps.simulator_engine.scenarios import ScenarioDatasetService
+            scenario_assignment = ScenarioDatasetService.scenarios_for_module(student, module_number)
+        except Exception:
+            scenario_assignment = None
         return {
+            "simulations": simulations,
+            "scenario_assignment": scenario_assignment,
             "module_number": mp.module.number,
             "title": mp.module.title,
             "phase_number": mp.module.phase.number,
@@ -240,6 +271,18 @@ class ProgressionService:
                     detail="Mastery check requires a passing assessment score of at least 70 with no critical failures."
                 )
 
+        # Enforce Module 10 embedded workspace completion before advancing gated steps
+        if module_number == 10 and step_type in MODULE_10_STEP_WORKSPACE_MAP:
+            gate = ProgressionService.check_module10_workspace_gate(student, step_type)
+            if not gate["can_advance"]:
+                raise WorkspaceIncompleteError(gate)
+
+        # Enforce Module 11 activity, Prompt Lab, library, and portfolio gates before advancing
+        if module_number == 11 and step_type in ("independent_challenge", "simulated_results"):
+            gate = ProgressionService.check_module11_workspace_gate(student, step_type)
+            if not gate["can_advance"]:
+                raise WorkspaceIncompleteError(gate)
+
         step_obj = mp.step_progress.get(step_type=step_type)
         step_obj.status = StudentLearningStepProgress.Status.COMPLETED
         step_obj.completed_at = timezone.now()
@@ -260,6 +303,128 @@ class ProgressionService:
                 next_step.save()
         mp.save()
         return ProgressionService.get_module_detail(student, module_number)
+
+    @staticmethod
+    def check_module10_workspace_gate(student, step_type: str) -> dict:
+        required = MODULE_10_STEP_WORKSPACE_MAP.get(step_type, [])
+        if not required:
+            return {
+                "can_advance": True,
+                "reason": None,
+                "required_workspaces": [],
+                "completed_workspaces": [],
+                "pending_workspaces": [],
+                "message": "",
+            }
+
+        from apps.ai_services.comparison_service import AIOutputComparisonService
+        from apps.ai_services.responsible_ai_service import ResponsibleAIChallengeService
+        from apps.ai_services.services import AIToolExplorationService
+
+        completed: list[str] = []
+        pending: list[str] = []
+        messages: list[str] = []
+
+        for ws in required:
+            if ws == "ai_tools_exploration":
+                prog = AIToolExplorationService.get_progress(student)
+                if prog["interactions_completed_count"] >= 1 and prog["reflections_submitted_count"] >= 1:
+                    completed.append(ws)
+                else:
+                    pending.append(ws)
+                    messages.append(
+                        "Complete the AI Tools Exploration Workspace (run at least 1 guided demo and save 1 reflection)."
+                    )
+            elif ws == "ai_output_comparison":
+                prog = AIOutputComparisonService.get_progress(student)
+                if prog["decisions_submitted_count"] >= 1:
+                    completed.append(ws)
+                else:
+                    pending.append(ws)
+                    messages.append(
+                        "Complete the AI Output Comparison Workspace (evaluate outputs, verify claims, and submit 1 final decision)."
+                    )
+            elif ws == "responsible_ai_challenge":
+                prog = ResponsibleAIChallengeService.get_progress(student)
+                if prog["challenges_completed_count"] >= prog["total_challenges"] and prog["final_review_completed"]:
+                    completed.append(ws)
+                else:
+                    pending.append(ws)
+                    messages.append(
+                        "Complete all 6 Fact-Checking & Responsible AI challenges (including the final review checklist)."
+                    )
+
+        return {
+            "can_advance": len(pending) == 0,
+            "reason": "required_workspace_incomplete" if pending else None,
+            "required_workspaces": required,
+            "completed_workspaces": completed,
+            "pending_workspaces": pending,
+            "message": " ".join(messages) if pending else "",
+        }
+
+    @staticmethod
+    def check_module11_workspace_gate(student, step_type: str) -> dict:
+        if step_type not in ("independent_challenge", "simulated_results"):
+            return {
+                "can_advance": True,
+                "reason": None,
+                "required_workspaces": [],
+                "completed_workspaces": [],
+                "pending_workspaces": [],
+                "message": "",
+            }
+
+        from apps.ai_services.module11_portfolio_service import Module11PortfolioService
+
+        status_data = Module11PortfolioService.get_portfolio_status(student)
+
+        if step_type == "independent_challenge":
+            if status_data["all_activities_completed"]:
+                return {
+                    "can_advance": True,
+                    "reason": None,
+                    "required_workspaces": ["module11_activities"],
+                    "completed_workspaces": ["module11_activities"],
+                    "pending_workspaces": [],
+                    "message": "",
+                }
+            return {
+                "can_advance": False,
+                "reason": "required_workspace_incomplete",
+                "required_workspaces": ["module11_activities"],
+                "completed_workspaces": [],
+                "pending_workspaces": ["module11_activities"],
+                "message": (
+                    f"Complete all {status_data['total_activities']} Module 11 practical activities "
+                    f"({status_data['activities_completed']}/{status_data['total_activities']} completed)."
+                ),
+            }
+
+        # simulated_results: require Prompt Lab + Library + Portfolio submission
+        all_deliverables_done = all(d["completed"] for d in status_data["deliverables"])
+        if all_deliverables_done and status_data["all_activities_completed"]:
+            return {
+                "can_advance": True,
+                "reason": None,
+                "required_workspaces": ["prompt_engineering_lab"],
+                "completed_workspaces": ["prompt_engineering_lab"],
+                "pending_workspaces": [],
+                "message": "",
+            }
+
+        pending_titles = [d["title"] for d in status_data["deliverables"] if not d["completed"]]
+        return {
+            "can_advance": False,
+            "reason": "required_workspace_incomplete",
+            "required_workspaces": ["prompt_engineering_lab"],
+            "completed_workspaces": [],
+            "pending_workspaces": ["prompt_engineering_lab"],
+            "message": (
+                "Complete all Module 11 Prompt Engineering Laboratory, Library, and Portfolio deliverables "
+                f"before advancing ({'; '.join(pending_titles[:3])})."
+            ),
+        }
 
     @staticmethod
     @transaction.atomic
@@ -459,6 +624,11 @@ class ProgressionService:
             raise PermissionDenied(
                 detail="Cannot complete module without passing the mastery assessment (>= 70, no critical failures)."
             )
+
+        if module_number == 11:
+            gate = ProgressionService.check_module11_workspace_gate(student, "simulated_results")
+            if not gate["can_advance"]:
+                raise WorkspaceIncompleteError(gate)
 
         comp_step = mp.step_progress.get(
             step_type=StudentLearningStepProgress.StepType.MODULE_COMPLETION

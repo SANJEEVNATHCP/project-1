@@ -57,3 +57,19 @@ class SubmissionDetailView(APIView):
     def get(self, request, submission_id):
         sub = SubmissionService.get_submission_for_user(request.user, str(submission_id))
         return Response(sub, status=status.HTTP_200_OK)
+
+
+class SubmissionReviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, submission_id):
+        sub = SubmissionService.submit_review(request.user, str(submission_id), request.data)
+        return Response(sub, status=status.HTTP_200_OK)
+
+
+class Module06ChecklistView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        student = _get_student(request.user)
+        return Response(SubmissionService.get_module06_checklist(student), status=status.HTTP_200_OK)

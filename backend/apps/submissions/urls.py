@@ -1,10 +1,12 @@
 from django.urls import path
 
 from .views import (
+    Module06ChecklistView,
     ProjectWorkspaceView,
     SubmissionAttachmentView,
     SubmissionDetailView,
     SubmissionDraftView,
+    SubmissionReviewView,
     SubmissionSubmitView,
 )
 
@@ -26,4 +28,6 @@ urlpatterns = [
         name="submissions-attachment",
     ),
     path("<uuid:submission_id>/", SubmissionDetailView.as_view(), name="submissions-detail"),
+    path("<uuid:submission_id>/review/", SubmissionReviewView.as_view(), name="submissions-review"),
+    path("module06/checklist/", Module06ChecklistView.as_view(), name="submissions-m06-checklist"),
 ]

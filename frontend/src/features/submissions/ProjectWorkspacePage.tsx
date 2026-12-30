@@ -13,7 +13,7 @@ import { AppLayout } from "@/layouts/AppLayout"
 import { PageContainer } from "@/layouts/PageContainer"
 import type { NavItem } from "@/layouts/Sidebar"
 import { ApiError, apiClient } from "@/services/apiClient"
-import type { PracticeBrandData, WorkspaceSection } from "@/types/brand"
+import type { Module06Checklist, PracticeBrandData, WorkspaceSection } from "@/types/brand"
 
 export function ProjectWorkspacePage() {
   const { logout } = useAuth()
@@ -21,6 +21,7 @@ export function ProjectWorkspacePage() {
   const navigate = useNavigate()
 
   const [sections, setSections] = React.useState<WorkspaceSection[]>([])
+  const [m06Checklist, setM06Checklist] = React.useState<Module06Checklist | null>(null)
   const [brand, setBrand] = React.useState<PracticeBrandData | null>(null)
   const [drafts, setDrafts] = React.useState<Record<string, string>>({})
   const [loading, setLoading] = React.useState(true)
@@ -34,6 +35,7 @@ export function ProjectWorkspacePage() {
         apiClient.getPracticeBrand(),
       ])
       setSections(wsRes.sections)
+      setM06Checklist(wsRes.module06_checklist ?? null)
       setBrand(brandRes.practice_brand)
       const nextDrafts: Record<string, string> = {}
       for (const sec of wsRes.sections) {
@@ -165,18 +167,33 @@ export function ProjectWorkspacePage() {
                   <CardHeader className="pb-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Badge variant="outline">Module {String(sec.module_number).padStart(2, "0")}</Badge>
-                      {latest ? (
-                        <Badge variant={latest.status === "submitted" || latest.status === "approved" ? "success" : "warning"}>
-                          v{latest.version} • {latest.status}
-                        </Badge>
-                      ) : !sec.is_unlocked ? (
-                        <Badge variant="secondary">
-                          <Lock className="mr-1 h-3 w-3" />
-                          Locked
-                        </Badge>
-                      ) : (
-                        <Badge variant="secondary">Not started</Badge>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {latest?.deadline_at && (
+                          <span className="text-xs text-slate-500">
+                            Due: {new Date(latest.deadline_at).toLocaleDateString()}
+                          </span>
+                        )}
+                        {latest ? (
+                          <Badge
+                            variant={
+                              latest.status === "submitted" ||
+                              latest.status === "resubmitted" ||
+                              latest.status === "approved"
+                                ? "success"
+                                : "warning"
+                            }
+                          >
+                            v{latest.version} • {latest.status.replace(/_/g, " ")}
+                          </Badge>
+                        ) : !sec.is_unlocked ? (
+                          <Badge variant="secondary">
+                            <Lock className="mr-1 h-3 w-3" />
+                            Locked
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary">Not started</Badge>
+                        )}
+                      </div>
                     </div>
                     <CardTitle className="pt-1 text-base">{sec.title}</CardTitle>
                     {latest?.feedback?.[0] && (
@@ -186,6 +203,39 @@ export function ProjectWorkspacePage() {
 
                   {sec.is_unlocked && (
                     <CardContent className="space-y-3">
+                      {sec.key === "google_ads_campaign" && m06Checklist && (
+                        <div className="rounded-lg border bg-slate-50 p-3 text-xs space-y-2">
+                          <div className="flex items-center justify-between font-semibold text-slate-800">
+                            <span>Module 06 Required Deliverables Checklist</span>
+                            <span>
+                              {m06Checklist.completed_count}/{m06Checklist.total_count} complete
+                            </span>
+                          </div>
+                          <div className="grid gap-1 sm:grid-cols-2">
+                            {m06Checklist.items.map((item) => (
+                              <div
+                                key={item.key}
+                                className={item.completed ? "text-emerald-700" : "text-slate-500"}
+                              >
+                                {item.completed ? "✓" : "○"} {item.label}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {latest?.feedback?.[0] && (latest.feedback[0].strengths?.length || latest.feedback[0].recommended_changes?.length) ? (
+                        <div className="rounded-lg border bg-blue-50/50 p-3 text-xs space-y-1">
+                          <p className="font-semibold text-slate-800">Reviewer Feedback</p>
+                          {latest.feedback[0].strengths && latest.feedback[0].strengths.length > 0 && (
+                            <p><strong>Strengths:</strong> {latest.feedback[0].strengths.join(" · ")}</p>
+                          )}
+                          {latest.feedback[0].recommended_changes && latest.feedback[0].recommended_changes.length > 0 && (
+                            <p><strong>Recommended changes:</strong> {latest.feedback[0].recommended_changes.join(" · ")}</p>
+                          )}
+                        </div>
+                      ) : null}
+
                       <Textarea
                         placeholder={`Draft your ${sec.title.toLowerCase()} deliverable...`}
                         value={drafts[sec.key] ?? ""}
@@ -203,7 +253,9 @@ export function ProjectWorkspacePage() {
                         </Button>
                         <Button type="button" size="sm" disabled={isBusy} onClick={() => void handleSubmit(sec)}>
                           <Send className="h-4 w-4" />
-                          {latest?.status === "submitted" ? "Submit Revised Version" : "Submit Deliverable"}
+                          {latest && latest.status !== "draft" && latest.status !== "ready_for_submission"
+                            ? "Submit Revised Version"
+                            : "Submit Deliverable"}
                         </Button>
                       </div>
                     </CardContent>

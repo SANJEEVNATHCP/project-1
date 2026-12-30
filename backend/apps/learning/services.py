@@ -10,6 +10,15 @@ from apps.progress.services import STEP_KEYS, ProgressionService
 class LearningPlayerService:
     @staticmethod
     def get_player_payload(student, module_number: int) -> dict:
+        if module_number == 10:
+            from apps.curriculum.module10_seed import Module10SeedService
+
+            Module10SeedService.ensure_module10_seeded()
+        elif module_number == 11:
+            from apps.curriculum.module11_seed import Module11SeedService
+
+            Module11SeedService.ensure_module11_seeded()
+
         detail = ProgressionService.get_module_detail(student, module_number)
         units = list(
             LearningUnit.objects.filter(module__number=module_number).order_by("order_index")

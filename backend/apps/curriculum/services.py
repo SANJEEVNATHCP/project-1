@@ -121,4 +121,9 @@ class CurriculumStructureService:
                                 "recommended_topic": rec_topic,
                             },
                         )
+        from apps.curriculum.module10_seed import Module10SeedService
+        from apps.curriculum.module11_seed import Module11SeedService
+
+        Module10SeedService.ensure_module10_seeded()
+        Module11SeedService.ensure_module11_seeded()
         return course

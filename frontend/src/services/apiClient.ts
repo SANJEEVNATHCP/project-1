@@ -8,9 +8,12 @@ import type {
   WorkspaceSection,
 } from "@/types/brand"
 import type {
+  AssignmentProgress,
   GoogleAdsCampaignState,
   GoogleAdsDraftResponse,
   GoogleAdsSimulationResult,
+  KeywordPerformanceRow,
+  SimulatedSearchTermRow,
 } from "@/types/simulator"
 import type { DashboardPayload } from "@/types/dashboard"
 import type { LearningPlayerPayload } from "@/types/learning"
@@ -292,7 +295,11 @@ export const apiClient = {
       `/students/practice-brand/reuse/?module=${moduleNumber}`
     ),
   getProjectWorkspace: () =>
-    request<{ sections: WorkspaceSection[] }>("/submissions/workspace/"),
+    request<{
+      sections: WorkspaceSection[]
+      module06_checklist?: import("@/types/brand").Module06Checklist
+      module06_rubric_weights?: Record<string, number>
+    }>("/submissions/workspace/"),
   saveSubmissionDraft: (
     moduleNumber: number,
     submissionType: string,
@@ -325,6 +332,419 @@ export const apiClient = {
     }),
   submitGoogleAdsSimulation: (payload: GoogleAdsCampaignState) =>
     request<GoogleAdsSimulationResult>("/simulators/google-ads/submit/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getAdGroupSummary: () =>
+    request<{
+      session_id: string
+      ad_groups: GoogleAdsCampaignState["ad_groups"]
+      negative_keywords: string[]
+      assignment_progress: AssignmentProgress
+    }>("/simulators/google-ads/ad-groups/"),
+  createAdGroup: (payload: {
+    name: string
+    target_theme?: string
+    related_product_or_service?: string
+    max_cpc_bid?: number | null
+  }) =>
+    request<{ ad_group: GoogleAdsCampaignState["ad_groups"][number]; assignment_progress: AssignmentProgress }>(
+      "/simulators/google-ads/ad-groups/",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  deleteAdGroup: (groupId: string) =>
+    request<{ assignment_progress: AssignmentProgress }>(
+      `/simulators/google-ads/ad-groups/${groupId}/`,
+      { method: "DELETE" }
+    ),
+  addKeywordToGroup: (
+    groupId: string,
+    payload: { text: string; match_type: "broad" | "phrase" | "exact"; estimated_bid?: number | null }
+  ) =>
+    request<{
+      keyword: GoogleAdsCampaignState["ad_groups"][number]["keywords"][number]
+      quality_check: { relevance_status: string; recommendations: string[] }
+      assignment_progress: AssignmentProgress
+    }>(`/simulators/google-ads/ad-groups/${groupId}/keywords/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteKeywordFromGroup: (groupId: string, keywordId: string) =>
+    request<{ assignment_progress: AssignmentProgress }>(
+      `/simulators/google-ads/ad-groups/${groupId}/keywords/${keywordId}/`,
+      { method: "DELETE" }
+    ),
+  addNegativeKeyword: (text: string) =>
+    request<{ negative_keywords: string[]; assignment_progress: AssignmentProgress }>(
+      "/simulators/google-ads/negative-keywords/",
+      { method: "POST", body: JSON.stringify({ text }) }
+    ),
+  removeNegativeKeyword: (text: string) =>
+    request<{ negative_keywords: string[]; assignment_progress: AssignmentProgress }>(
+      "/simulators/google-ads/negative-keywords/",
+      { method: "DELETE", body: JSON.stringify({ text }) }
+    ),
+  getKeywordSuggestions: () =>
+    request<{ suggestions: { text: string; match_type: "broad" | "phrase" | "exact"; theme: string }[] }>(
+      "/simulators/google-ads/keyword-suggestions/"
+    ),
+  getSimulatedSearchTerms: () =>
+    request<{ is_simulated: boolean; disclaimer: string; search_terms: SimulatedSearchTermRow[] }>(
+      "/simulators/google-ads/search-terms/"
+    ),
+  getKeywordPerformance: () =>
+    request<{ is_simulated: boolean; disclaimer: string; rows: KeywordPerformanceRow[] }>(
+      "/simulators/google-ads/keyword-performance/"
+    ),
+  getGoogleAdsRsa: () =>
+    request<{ rsa: import("@/types/simulator").RsaItem; quality_feedback: import("@/types/simulator").AdQualityFeedback }>(
+      "/simulators/google-ads/rsa/"
+    ),
+  saveGoogleAdsRsa: (payload: import("@/types/simulator").RsaPayload) =>
+    request<{ rsa: import("@/types/simulator").RsaItem; quality_feedback: import("@/types/simulator").AdQualityFeedback }>(
+      "/simulators/google-ads/rsa/",
+      { method: "PUT", body: JSON.stringify(payload) }
+    ),
+  getGoogleAdsAssets: () =>
+    request<{
+      assets: { sitelinks: (string | import("@/types/simulator").SitelinkItem)[]; callouts: string[] }
+      quality_feedback: import("@/types/simulator").AdQualityFeedback
+    }>("/simulators/google-ads/assets/"),
+  saveGoogleAdsAssets: (payload: import("@/types/simulator").AssetsPayload) =>
+    request<{
+      assets: { sitelinks: import("@/types/simulator").SitelinkItem[]; callouts: string[] }
+      quality_feedback: import("@/types/simulator").AdQualityFeedback
+    }>("/simulators/google-ads/assets/", { method: "PUT", body: JSON.stringify(payload) }),
+  getGoogleAdsRsaPreview: (combo = 0) =>
+    request<import("@/types/simulator").RsaPreviewData>(
+      `/simulators/google-ads/rsa/preview/?combo=${combo}`
+    ),
+  getBudgetCalculatorDefaults: () =>
+    request<import("@/types/simulator").BudgetCalculatorResponse>(
+      "/simulators/google-ads/budget-calculator/"
+    ),
+  calculateBudgetAndBidding: (payload: Partial<import("@/types/simulator").BudgetCalculatorInput>) =>
+    request<import("@/types/simulator").BudgetCalculatorResponse>(
+      "/simulators/google-ads/budget-calculator/",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  getLandingPageAudits: () =>
+    request<{
+      rubric: { id: string; label: string; weight: number }[]
+      conversion_event_guide: Record<string, { label: string; best_for: string[]; meaning: string }>
+      audits: import("@/types/simulator").LandingPageAuditRecord[]
+    }>("/simulators/landing-page/audits/"),
+  submitLandingPageAudit: (payload: import("@/types/simulator").LandingPageAuditPayload) =>
+    request<import("@/types/simulator").LandingPageAuditRecord>(
+      "/simulators/landing-page/audits/",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  getOptimisationChallenge: () =>
+    request<import("@/types/simulator").OptimisationChallengeData>("/simulators/google-ads/optimisation/"),
+  saveOptimisationDecisions: (challengeId: string, decisions: import("@/types/simulator").OptimisationDecision[]) =>
+    request<import("@/types/simulator").OptimisationChallengeData>(
+      `/simulators/google-ads/optimisation/${challengeId}/decisions/`,
+      { method: "POST", body: JSON.stringify({ decisions }) }
+    ),
+  // --- Central simulation engine (Prompt 24) ---
+  getSimulationCatalogue: () =>
+    request<import("@/simulations/types").SimulationCatalogue>("/simulators/engine/catalogue/"),
+  listSimulations: () =>
+    request<{ simulations: import("@/simulations/types").SimulationDetail[] }>("/simulators/engine/simulations/"),
+  getSimulation: (slug: string) =>
+    request<import("@/simulations/types").SimulationDetail>(`/simulators/engine/simulations/${slug}/`),
+  startSimulation: (slug: string) =>
+    request<import("@/simulations/types").SimulationExecution>(`/simulators/engine/simulations/${slug}/start/`, { method: "POST" }),
+  executeSimulationDirect: (slug: string, inputs: Record<string, unknown>) =>
+    request<import("@/simulations/types").SimulationExecution>(`/simulators/engine/simulations/${slug}/execute/`, {
+      method: "POST", body: JSON.stringify(inputs),
+    }).catch((e) => { if (e instanceof ApiError && e.data && "status" in e.data) throw e; throw e }),
+  executeSimulation: (executionId: string, inputs: Record<string, unknown> = {}) =>
+    request<import("@/simulations/types").SimulationExecution>(`/simulators/engine/executions/${executionId}/execute/`, {
+      method: "POST", body: JSON.stringify(inputs),
+    }),
+  saveSimulationInputs: (executionId: string, inputs: Record<string, unknown>) =>
+    request<import("@/simulations/types").SimulationExecution>(`/simulators/engine/executions/${executionId}/inputs/`, {
+      method: "PUT", body: JSON.stringify(inputs),
+    }),
+  getModuleScenarios: (moduleNumber: number) =>
+    request<{ source: string; scenarios: import("@/simulations/types").BusinessScenarioInfo }[]>(`/simulators/engine/scenarios/for-module/${moduleNumber}/`) as unknown as Promise<{ source: string; scenarios: import("@/simulations/types").BusinessScenarioInfo[] }>,
+  getModuleDatasets: (moduleNumber: number) =>
+    request<{ datasets: import("@/simulations/types").ScenarioDatasetInfo[] }>(`/simulators/engine/datasets/for-module/${moduleNumber}/`),
+  getAdminScenarios: () => request<{ scenarios: import("@/simulations/types").BusinessScenarioInfo[] }>("/simulators/engine/admin/scenarios/"),
+  createAdminScenario: (payload: Record<string, unknown>) =>
+    request<import("@/simulations/types").BusinessScenarioInfo>("/simulators/engine/admin/scenarios/", { method: "POST", body: JSON.stringify(payload) }),
+  publishAdminScenario: (slug: string) =>
+    request<import("@/simulations/types").BusinessScenarioInfo>(`/simulators/engine/admin/scenarios/${slug}/`, { method: "PATCH", body: JSON.stringify({ status: "published" }) }),
+  getAdminDatasets: () => request<{ datasets: import("@/simulations/types").ScenarioDatasetInfo[] }>("/simulators/engine/admin/datasets/"),
+  uploadDatasetCsv: (slug: string, csvText: string) =>
+    request<import("@/simulations/types").ScenarioDatasetInfo>(`/simulators/engine/admin/datasets/${slug}/upload-csv/`, { method: "POST", body: JSON.stringify({ csv_text: csvText }) }),
+  evaluateSimulation: (executionId: string) =>
+    request<import("@/simulations/components/FeedbackPanel").EvaluationFeedback>(`/assessments/simulations/${executionId}/evaluate/`, { method: "POST", body: JSON.stringify({}) }),
+  getModuleRubric: (moduleNumber: number) =>
+    request<{ module_number: number; total_weight: number; weights_sum_to_100: boolean; criteria: Record<string, unknown>[] }>(`/assessments/modules/${moduleNumber}/rubric/`),
+  getModuleFeedbackHistory: (moduleNumber: number) =>
+    request<{ attempts: Record<string, unknown>[] }>(`/assessments/modules/${moduleNumber}/feedback-history/`),
+  getSimulationHistory: (slug: string) =>
+    request<{ executions: import("@/simulations/types").SimulationExecution[] }>(`/simulators/engine/simulations/${slug}/history/`),
+  compareSimulations: (slug: string) =>
+    request<import("@/simulations/types").SimulationCompare>(`/simulators/engine/simulations/${slug}/compare/`),
+  submitSimulation: (executionId: string) =>
+    request<import("@/simulations/types").SimulationExecution>(`/simulators/engine/executions/${executionId}/submit/`, { method: "POST" }),
+  resimulateOptimisation: (challengeId: string, campaignState?: Record<string, unknown>) =>
+    request<import("@/types/simulator").OptimisationChallengeData>(
+      `/simulators/google-ads/optimisation/${challengeId}/resimulate/`,
+      { method: "POST", body: JSON.stringify(campaignState ? { campaign_state: campaignState } : {}) }
+    ),
+  getModule10AICategories: () =>
+    request<{
+      fictional_business: Record<string, string>
+      provider_status: import("@/types/aiTools").AIToolProviderStatus
+      categories: import("@/types/aiTools").AIToolCategoryItem[]
+    }>("/module-10/ai-tools/categories/"),
+  getModule10AICategoryDetail: (categoryId: string) =>
+    request<{
+      fictional_business: Record<string, string>
+      provider_status: import("@/types/aiTools").AIToolProviderStatus
+      category: import("@/types/aiTools").AIToolCategoryItem
+      reflection: import("@/types/aiTools").StudentAIToolReflectionData | null
+    }>(`/module-10/ai-tools/categories/${categoryId}/`),
+  getModule10AICatalogue: (categorySlug?: string) =>
+    request<{
+      provider_status: import("@/types/aiTools").AIToolProviderStatus
+      tools: import("@/types/aiTools").AIToolCatalogueItem[]
+    }>(categorySlug ? `/module-10/ai-tools/catalogue/?category=${categorySlug}` : "/module-10/ai-tools/catalogue/"),
+  exploreModule10AITool: (payload: {
+    category_id: string
+    prompt_text: string
+    tool_id?: string
+    mode?: "demo" | "live"
+  }) =>
+    request<import("@/types/aiTools").AIToolExploreResponse>("/module-10/ai-tools/explore/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  saveModule10AIReflection: (payload: {
+    category_id: string
+    what_category_does: string
+    marketing_task: string
+    important_limitation: string
+    human_review_situation: string
+  }) =>
+    request<{
+      reflection: import("@/types/aiTools").StudentAIToolReflectionData
+      progress: import("@/types/aiTools").AIToolsWorkspaceProgress
+    }>("/module-10/ai-tools/reflections/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getModule10AIProgress: () =>
+    request<import("@/types/aiTools").AIToolsWorkspaceProgress>("/module-10/ai-tools/progress/"),
+  getModule10Comparisons: () =>
+    request<{
+      criteria: import("@/types/aiTools").ComparisonCriterion[]
+      scenarios: import("@/types/aiTools").ComparisonScenarioSummary[]
+    }>("/module-10/comparisons/"),
+  getModule10ComparisonDetail: (scenarioId: string) =>
+    request<{
+      scenario: import("@/types/aiTools").ComparisonScenarioDetail
+      criteria: import("@/types/aiTools").ComparisonCriterion[]
+      submission: import("@/types/aiTools").StudentComparisonSubmissionData | null
+    }>(`/module-10/comparisons/${scenarioId}/`),
+  evaluateModule10Comparison: (
+    scenarioId: string,
+    payload: { ratings: Record<string, Record<string, number>>; evidence_comments?: Record<string, string> }
+  ) =>
+    request<{ submission: import("@/types/aiTools").StudentComparisonSubmissionData }>(
+      `/module-10/comparisons/${scenarioId}/evaluate/`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  verifyModule10ComparisonClaims: (
+    scenarioId: string,
+    payload: { classifications: Record<string, string>; additional_info_needed: string }
+  ) =>
+    request<{ submission: import("@/types/aiTools").StudentComparisonSubmissionData }>(
+      `/module-10/comparisons/${scenarioId}/verify-claims/`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  submitModule10ComparisonDecision: (
+    scenarioId: string,
+    payload: {
+      selected_output_id: string
+      selection_reason: string
+      identified_weakness: string
+      required_changes: string
+      human_verification_needed: boolean
+    }
+  ) =>
+    request<{
+      submission: import("@/types/aiTools").StudentComparisonSubmissionData
+      progress: import("@/types/aiTools").ComparisonProgressData
+    }>(`/module-10/comparisons/${scenarioId}/submit/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getModule10ComparisonProgress: () =>
+    request<import("@/types/aiTools").ComparisonProgressData>("/module-10/comparisons/progress/"),
+  getModule10ResponsibleAIChallenges: () =>
+    request<{
+      challenges: import("@/types/aiTools").ResponsibleAIChallengeSummary[]
+      progress: import("@/types/aiTools").ResponsibleAIProgressData
+    }>("/module-10/responsible-ai/challenges/"),
+  getModule10ResponsibleAIChallengeDetail: (challengeId: string) =>
+    request<{
+      challenge: import("@/types/aiTools").ResponsibleAIChallengeDetail
+      latest_attempt: import("@/types/aiTools").ResponsibleAIAttemptData | null
+      attempt_history: import("@/types/aiTools").ResponsibleAIAttemptData[]
+    }>(`/module-10/responsible-ai/challenges/${challengeId}/`),
+  submitModule10ResponsibleAIChallenge: (challengeId: string, payload: Record<string, unknown>) =>
+    request<{
+      attempt: import("@/types/aiTools").ResponsibleAIAttemptData
+      progress: import("@/types/aiTools").ResponsibleAIProgressData
+    }>(`/module-10/responsible-ai/challenges/${challengeId}/submit/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getModule10ResponsibleAIProgress: () =>
+    request<import("@/types/aiTools").ResponsibleAIProgressData>("/module-10/responsible-ai/progress/"),
+  getModule11PromptLabTasks: () =>
+    request<{
+      execution_mode: string
+      live_provider_configured: boolean
+      tasks: import("@/types/promptLab").PromptLabTaskData[]
+      progress: import("@/types/promptLab").PromptLabProgressData
+    }>("/module-11/prompt-lab/tasks/"),
+  previewModule11Prompt: (payload: Record<string, unknown>) =>
+    request<{ combined_prompt: string; output_format_label: string }>("/module-11/prompt-lab/preview/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getModule11PromptVersions: (taskId?: string) =>
+    request<{
+      prompts: import("@/types/promptLab").PromptLabPromptData[]
+      progress: import("@/types/promptLab").PromptLabProgressData
+    }>(`/module-11/prompt-lab/prompts/${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ""}`),
+  createAndRunModule11Prompt: (payload: Record<string, unknown>) =>
+    request<{
+      prompt: import("@/types/promptLab").PromptLabPromptData
+      progress: import("@/types/promptLab").PromptLabProgressData
+    }>("/module-11/prompt-lab/prompts/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  selectFinalModule11Prompt: (promptId: string) =>
+    request<{
+      prompt: import("@/types/promptLab").PromptLabPromptData
+      progress: import("@/types/promptLab").PromptLabProgressData
+    }>(`/module-11/prompt-lab/prompts/${promptId}/select-final/`, {
+      method: "POST",
+    }),
+  compareModule11Prompts: (v1Id: string, v2Id: string) =>
+    request<import("@/types/promptLab").PromptComparisonData>(
+      `/module-11/prompt-lab/compare/?v1=${encodeURIComponent(v1Id)}&v2=${encodeURIComponent(v2Id)}`
+    ),
+  getModule11Templates: (params?: { category?: string; q?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.category) qs.set("category", params.category)
+    if (params?.q) qs.set("q", params.q)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ""
+    return request<{
+      categories: Array<{ value: string; label: string }>
+      templates: import("@/types/promptLab").PromptTemplateData[]
+    }>(`/module-11/prompt-lab/templates/${suffix}`)
+  },
+  populateModule11Template: (templateId: string, variables: Record<string, string>) =>
+    request<import("@/types/promptLab").PopulatedTemplateData>(
+      `/module-11/prompt-lab/templates/${templateId}/populate/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ variables }),
+      }
+    ),
+  getModule11Library: (params?: {
+    category?: string
+    q?: string
+    favourites_only?: boolean
+    archived?: boolean
+    sort?: string
+    page?: number
+  }) => {
+    const qs = new URLSearchParams()
+    if (params?.category) qs.set("category", params.category)
+    if (params?.q) qs.set("q", params.q)
+    if (params?.favourites_only) qs.set("favourites_only", "true")
+    if (params?.archived) qs.set("archived", "true")
+    if (params?.sort) qs.set("sort", params.sort)
+    if (params?.page) qs.set("page", String(params.page))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ""
+    return request<{
+      entries: import("@/types/promptLab").StudentLibraryEntryData[]
+      pagination: { page: number; page_size: number; total_items: number; total_pages: number }
+      progress: import("@/types/promptLab").StudentLibraryProgressData
+    }>(`/module-11/prompt-lab/library/${suffix}`)
+  },
+  saveModule11LibraryEntry: (payload: Record<string, unknown>) =>
+    request<{
+      entry: import("@/types/promptLab").StudentLibraryEntryData
+      progress: import("@/types/promptLab").StudentLibraryProgressData
+    }>("/module-11/prompt-lab/library/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateModule11LibraryEntry: (entryId: string, payload: Record<string, unknown>) =>
+    request<{ entry: import("@/types/promptLab").StudentLibraryEntryData }>(
+      `/module-11/prompt-lab/library/${entryId}/`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+  duplicateModule11LibraryEntry: (entryId: string) =>
+    request<{
+      entry: import("@/types/promptLab").StudentLibraryEntryData
+      progress: import("@/types/promptLab").StudentLibraryProgressData
+    }>(`/module-11/prompt-lab/library/${entryId}/duplicate/`, { method: "POST" }),
+  toggleModule11LibraryFavourite: (entryId: string, is_favourite?: boolean) =>
+    request<{
+      entry: import("@/types/promptLab").StudentLibraryEntryData
+      progress: import("@/types/promptLab").StudentLibraryProgressData
+    }>(`/module-11/prompt-lab/library/${entryId}/favourite/`, {
+      method: "POST",
+      body: JSON.stringify(is_favourite === undefined ? {} : { is_favourite }),
+    }),
+  archiveModule11LibraryEntry: (entryId: string) =>
+    request<{
+      entry: import("@/types/promptLab").StudentLibraryEntryData
+      progress: import("@/types/promptLab").StudentLibraryProgressData
+    }>(`/module-11/prompt-lab/library/${entryId}/archive/`, { method: "POST" }),
+  restoreModule11LibraryEntry: (entryId: string) =>
+    request<{
+      entry: import("@/types/promptLab").StudentLibraryEntryData
+      progress: import("@/types/promptLab").StudentLibraryProgressData
+    }>(`/module-11/prompt-lab/library/${entryId}/restore/`, { method: "POST" }),
+  reuseModule11LibraryEntry: (entryId: string) =>
+    request<{
+      entry: import("@/types/promptLab").StudentLibraryEntryData
+      lab_payload: {
+        task_id: string | null
+        role: string
+        task_instruction: string
+        context: string
+        constraints: string
+        output_format: import("@/types/promptLab").OutputFormatType
+        prompting_method: import("@/types/promptLab").PromptingMethod
+        few_shot_examples: import("@/types/promptLab").FewShotExample[]
+      }
+    }>(`/module-11/prompt-lab/library/${entryId}/reuse/`, { method: "POST" }),
+  getModule11Portfolio: () =>
+    request<import("@/types/promptLab").Module11PortfolioData>("/module-11/prompt-lab/portfolio/"),
+  submitModule11Portfolio: (payload: {
+    zero_shot_vs_few_shot_explanation: string
+    refinement_explanation: string
+    responsible_ai_review: string
+    human_review_confirmed: boolean
+  }) =>
+    request<import("@/types/promptLab").Module11PortfolioData>("/module-11/prompt-lab/portfolio/", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

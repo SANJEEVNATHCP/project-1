@@ -73,6 +73,7 @@ if os.getenv("DB_ENGINE", "postgresql") == "sqlite":
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            "OPTIONS": {"timeout": 30},
         }
     }
 else:

@@ -11,6 +11,7 @@ from apps.simulators.models import (
     SimulatorResult,
     SimulatorSession,
 )
+from apps.simulators.simulation_engine import CampaignSimulationEngine
 from apps.students.models import PracticeBrand
 
 SUPPORTED_CAMPAIGN_TYPES = {
@@ -158,7 +159,11 @@ class GoogleAdsSimulatorService:
             for idx, rsa in enumerate(rsas, start=1):
                 headlines = rsa.get("headlines", []) if isinstance(rsa, dict) else []
                 descriptions = rsa.get("descriptions", []) if isinstance(rsa, dict) else []
-                valid_h = [h for h in headlines if isinstance(h, str) and 0 < len(h.strip()) <= 30]
+                valid_h = [
+                    h
+                    for h in headlines
+                    if 0 < len((h.get("text", "") if isinstance(h, dict) else str(h)).strip()) <= 30
+                ]
                 valid_d = [d for d in descriptions if isinstance(d, str) and 0 < len(d.strip()) <= 90]
                 if len(valid_h) < 3:
                     errors[f"rsa_{idx}_headlines"] = (
@@ -214,69 +219,16 @@ class GoogleAdsSimulatorService:
         if errors:
             raise ValidationError({"validation_errors": errors})
 
-        daily_budget = float(state["daily_budget"])
-        duration = int(state["duration_days"])
-        total_budget = round(daily_budget * duration, 2)
-
-        ad_groups = state.get("ad_groups", [])
-        total_keywords = sum(len(ag.get("keywords", [])) for ag in ad_groups)
-        negatives = state.get("negative_keywords", [])
-        rsas = state.get("responsive_search_ads", [])
-        assets = state.get("assets", {})
-        sitelink_count = len(assets.get("sitelinks", []))
-        callout_count = len(assets.get("callouts", []))
-
-        # Deterministic educational simulation formulas
-        quality_score = 5.0
-        if len(ad_groups) >= 2:
-            quality_score += 1.0
-        if len(negatives) >= 3:
-            quality_score += 1.0
-        if sitelink_count >= 2 or callout_count >= 2:
-            quality_score += 1.0
-        if rsas and len(rsas[0].get("headlines", [])) >= 5:
-            quality_score += 1.0
-        quality_score = min(10.0, quality_score)
-
-        base_cpc = 18.0 if state.get("bidding_strategy") == "target_cpa" else 15.0
-        simulated_cpc = round(max(8.0, base_cpc - (quality_score - 5.0) * 0.8), 2)
-        simulated_clicks = int(round(total_budget / simulated_cpc))
-        simulated_ctr = round(3.2 + (quality_score - 5.0) * 0.45, 2)
-        simulated_impressions = int(round(simulated_clicks / (simulated_ctr / 100)))
-        simulated_cvr = round(3.5 + (1.0 if len(negatives) >= 3 else 0.0) + (0.8 if len(ad_groups) >= 2 else 0.0), 2)
-        simulated_conversions = max(1, int(round(simulated_clicks * (simulated_cvr / 100))))
-        simulated_cpa = round(total_budget / simulated_conversions, 2)
-
-        performance_score = Decimal(str(round(min(100.0, quality_score * 10), 2)))
-
-        output_data = {
-            "is_simulated": True,
-            "disclaimer": "Educational simulation using deterministic estimates. No real Google Ads account or spend.",
-            "summary": {
-                "campaign_name": state["campaign_name"],
-                "objective": state["objective"],
-                "bidding_strategy": state["bidding_strategy"],
-                "total_budget": total_budget,
-                "duration_days": duration,
-                "ad_groups_count": len(ad_groups),
-                "keywords_count": total_keywords,
-                "negative_keywords_count": len(negatives),
-                "rsa_count": len(rsas),
-                "assets_count": sitelink_count + callout_count,
-            },
-            "metrics": {
-                "estimated_impressions": simulated_impressions,
-                "estimated_clicks": simulated_clicks,
-                "estimated_ctr_percent": simulated_ctr,
-                "estimated_avg_cpc": simulated_cpc,
-                "estimated_conversions": simulated_conversions,
-                "estimated_cpa": simulated_cpa,
-                "estimated_cvr_percent": simulated_cvr,
-                "simulated_quality_score": quality_score,
-            },
-        }
-
         next_run = (session.results.order_by("-run_number").first().run_number + 1) if session.results.exists() else 1
+        explicit_seed = (data or {}).get("seed") if isinstance(data, dict) else None
+        output_data = CampaignSimulationEngine.run(
+            student=student,
+            state=state,
+            campaign_version=next_run,
+            explicit_seed=explicit_seed,
+        )
+        performance_score = Decimal(str(output_data.get("performance_score", 0)))
+
         result = SimulatorResult.objects.create(
             session=session,
             run_number=next_run,
@@ -296,3 +248,26 @@ class GoogleAdsSimulatorService:
             "passed_rules": result.passed_rules,
             "created_at": result.created_at,
         }
+
+    @staticmethod
+    def get_simulation_history(student) -> list[dict]:
+        session = GoogleAdsSimulatorService._get_or_create_session(student)
+        runs = session.results.order_by("-run_number")
+        history = []
+        for r in runs:
+            meta = (r.output_data_json or {}).get("simulation_meta", {})
+            history.append(
+                {
+                    "id": str(r.id),
+                    "run_number": r.run_number,
+                    "campaign_version": meta.get("campaign_version", r.run_number),
+                    "simulation_version": meta.get("simulation_version", "1.0.0"),
+                    "seed": meta.get("seed", ""),
+                    "performance_score": float(r.performance_score),
+                    "passed_rules": r.passed_rules,
+                    "inputs_snapshot": r.validated_input_json,
+                    "results": r.output_data_json,
+                    "created_at": r.created_at.isoformat(),
+                }
+            )
+        return history

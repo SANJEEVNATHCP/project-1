@@ -43,6 +43,12 @@ class Assessment(models.Model):
 
 
 class AssessmentCriterion(models.Model):
+    class EvaluationMethod(models.TextChoices):
+        RULE = "rule", "Rule-Based"
+        RUBRIC = "rubric", "Rubric-Based"
+        SCENARIO = "scenario", "Scenario-Based"
+        AI_ASSISTED = "ai_assisted", "AI-Assisted (advisory)"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="criteria")
     code = models.CharField(max_length=60)
@@ -52,6 +58,14 @@ class AssessmentCriterion(models.Model):
     is_required = models.BooleanField(default=True)
     is_critical = models.BooleanField(default=False)
     recommended_topic = models.CharField(max_length=255, blank=True)
+    # Prompt 28 rubric structure
+    evaluation_method = models.CharField(
+        max_length=16, choices=EvaluationMethod.choices, default=EvaluationMethod.RUBRIC
+    )
+    scoring_scale = models.CharField(max_length=40, default="0 to weight")
+    expected_evidence = models.TextField(blank=True)
+    feedback_rules = models.JSONField(default=list, blank=True)  # [advice when below threshold]
+    check_spec = models.JSONField(default=dict, blank=True)  # deterministic server-side check
 
     class Meta:
         db_table = "assessments_assessmentcriterion"
