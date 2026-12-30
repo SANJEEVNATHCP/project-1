@@ -49,9 +49,12 @@
 .ml-nav{order:2;width:248px;flex-shrink:0;background:#fff;border-left:1px solid var(--ml-border);
   padding:16px 14px;display:flex;flex-direction:column;gap:14px;
   position:sticky;top:0;align-self:flex-start;max-height:100vh;overflow-y:auto}
-.ml-section-nav label{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--ml-muted)}
-.ml-section-nav select{margin:0;font-weight:650;cursor:pointer}
-.ml-section-current{color:var(--ml-muted);font-size:13px;margin:8px 0 0}
+.ml-section-heading{margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ml-muted)}
+.ml-menu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.ml-menu-list button{width:100%;text-align:left;border:0;background:transparent;padding:9px 10px;border-radius:8px;color:var(--ml-ink)}
+.ml-menu-list button:hover{background:#f3efff}
+.ml-menu-list button.on{background:var(--ml-plum);color:#fff;font-weight:650}
+.ml-menu-list button:focus-visible{outline:2px solid var(--ml-plum);outline-offset:2px}
 .ml-nav-score{margin-top:6px;border-top:1px solid var(--ml-border);padding:12px 6px 2px}
 .ml-nav-score small{color:var(--ml-muted);display:block}
 .ml-nav-score strong{font-size:20px}
@@ -120,6 +123,8 @@
 @media(max-width:900px){.ml-grid2,.ml-grid3{grid-template-columns:1fr}
   .ml-layout{flex-direction:column}
   .ml-nav{order:-1;width:auto;position:static;max-height:none;border-left:none;border-bottom:1px solid var(--ml-border)}
+  .ml-menu-list{flex-direction:row;flex-wrap:wrap}
+  .ml-menu-list button{width:auto}
   .maillab{width:100%}}
 
 .ml-checklist{list-style:none;margin:10px 0;padding:0}

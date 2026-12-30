@@ -196,11 +196,11 @@ export default function PromptStudio() {
       </div>
       <aside className="ps-rightpanel" aria-label="Navigation panel">
         <div className="ps-param-head">Navigate</div>
-        <label className="ps-navlabel">Section
-          <select value={view} onChange={e => setView(e.target.value as 'workspace' | 'tasks')}>
-            <option value="workspace">Prompt workspace</option>
-            <option value="tasks">Mini Tasks (5)</option>
-          </select></label>
+        <div className="ps-menu-label">Menu</div>
+        <div className="ps-menu" role="navigation" aria-label="Workspace menu">
+          <button type="button" className={view === 'workspace' ? 'active' : ''} aria-current={view === 'workspace' ? 'page' : undefined} onClick={() => setView('workspace')}>Prompt workspace</button>
+          <button type="button" className={view === 'tasks' ? 'active' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>Mini Tasks (5)</button>
+        </div>
         <label className="ps-navlabel">Mode
           <select value={mode} onChange={e => switchMode(e.target.value as 'guided' | 'independent')}>
             <option value="guided">Guided</option>

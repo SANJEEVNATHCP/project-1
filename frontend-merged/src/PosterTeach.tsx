@@ -183,11 +183,8 @@ export default function PosterTeach() {
         </div>
       </header>
 
-      <nav className="pt-nav" aria-label="Lesson sections">
-        {SECTIONS.map((s) => (
-          <button key={s.id} type="button" className={s.id === section ? 'on' : ''} onClick={() => go(s.id)}>{s.label}</button>
-        ))}
-      </nav>
+      <div className="pt-layout">
+      <div className="pt-main">
 
       {section === 'goodbad' && (
         <section className="pt-card">
@@ -404,6 +401,18 @@ export default function PosterTeach() {
         <button type="button" className="pt-btn pt-btn-main" disabled={idx === SECTIONS.length - 1}
           onClick={() => go(SECTIONS[idx + 1].id)}>Next lesson →</button>
       </footer>
+      </div>
+      <nav className="pt-nav pt-right-panel" aria-label="Lesson sections">
+        <div className="pt-nav-label">Menu</div>
+        <div className="pt-menu-list">
+          {SECTIONS.map((s) => (
+            <button key={s.id} type="button" className={s.id === section ? 'on' : visited.has(s.id) ? 'seen' : ''} aria-current={s.id === section ? 'page' : undefined} onClick={() => go(s.id)}>
+              <span>{s.label}</span>{visited.has(s.id) && <span aria-hidden="true">✓</span>}
+            </button>
+          ))}
+        </div>
+      </nav>
+      </div>
     </div>
   );
 }

@@ -594,15 +594,14 @@ export default function PromptEval() {
       </div>
       <aside className="pe-rail" aria-label="Workspace panel">
         <h3>Workspace</h3>
-        <label className="pe-rail-label" htmlFor="pe-section">Section</label>
-        <select id="pe-section" className="pe-section-select" value={tab}
-          onChange={e => setTab(e.target.value)}>
-          <option value="cases">Dataset</option>
-          <option value="variants">Prompts A/B</option>
-          <option value="results">Experiment results</option>
-          <option value="regression">Regression</option>
-          <option value="tasks">Tasks (5)</option>
-        </select>
+        <div className="pe-rail-label">Menu</div>
+        <div className="pe-menu" role="navigation" aria-label="Workspace menu">
+          <button type="button" className={tab === 'cases' ? 'active' : ''} aria-current={tab === 'cases' ? 'page' : undefined} onClick={() => setTab('cases')}>Dataset</button>
+          <button type="button" className={tab === 'variants' ? 'active' : ''} aria-current={tab === 'variants' ? 'page' : undefined} onClick={() => setTab('variants')}>Prompts A/B</button>
+          <button type="button" className={tab === 'results' ? 'active' : ''} aria-current={tab === 'results' ? 'page' : undefined} onClick={() => setTab('results')}>Experiment results</button>
+          <button type="button" className={tab === 'regression' ? 'active' : ''} aria-current={tab === 'regression' ? 'page' : undefined} onClick={() => setTab('regression')}>Regression</button>
+          <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>Tasks (5)</button>
+        </div>
         <button className="pe-run pe-rail-run" onClick={runApi}>▶ Run experiment</button>
         <label className="pe-passmark">Pass mark
           <input type="number" min={0} max={100} value={ws.pass_mark}

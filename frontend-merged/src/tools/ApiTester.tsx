@@ -331,13 +331,10 @@ export default function ApiTester() {
 
         <aside className="at-rail">
           <span className="at-rail-head">WORKSPACE</span>
-          <label>Section
-            <select value={section} onChange={e => setSection(e.target.value)}>
-              <option value="request">⇄ Request Builder</option>
-              <option value="webhooks">🪝 Webhooks</option>
-              <option value="history">🕘 History ({history.length})</option>
-              <option value="tasks">🎓 Mini Tasks ({passed.length}/5)</option>
-            </select></label>
+          <div className="at-menu-label">Menu</div>
+          <nav className="at-menu" aria-label="API Tester sections">
+            {[['request','⇄ Request Builder'],['webhooks','🪝 Webhooks'],['history',`🕘 History (${history.length})`],['tasks',`🎓 Mini Tasks (${passed.length}/5)`]].map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => setSection(v)}>{l}</button>)}
+          </nav>
           <label>Mode
             <select value={mode} onChange={e => switchMode(e.target.value as any)}>
               <option value="guided">Guided (starter loaded)</option>

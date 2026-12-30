@@ -204,3 +204,10 @@
 .sl-nav-label{display:block;font-size:12px;font-weight:650;color:var(--sl-muted);text-transform:uppercase;letter-spacing:.04em}
 .sl-nav-select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--sl-border);border-radius:8px;background:#fff;color:inherit;font:inherit;text-transform:none;letter-spacing:normal}
 @media (max-width:900px){.sl-layout{flex-direction:column}.sl-nav.sl-right-panel{order:0;width:auto;border-left:0;border-bottom:1px solid var(--sl-border);position:static;max-height:none}}
+
+/* Visible menu list in right panel (no dropdown) */
+.sl-menu-list{display:flex;flex-direction:column;gap:3px;margin-top:10px}
+.sl-nav.sl-right-panel .sl-menu-list button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:8px;color:var(--sl-ink);font:inherit;font-weight:600;cursor:pointer}
+.sl-nav.sl-right-panel .sl-menu-list button:hover{background:#e6f4f2}
+.sl-nav.sl-right-panel .sl-menu-list button.on{background:var(--sl-teal);color:#fff}
+.sl-nav.sl-right-panel .sl-nav-score{margin-top:16px}

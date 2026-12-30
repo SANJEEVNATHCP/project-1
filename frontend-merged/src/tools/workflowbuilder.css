@@ -63,3 +63,7 @@
 .wfb-ok{color:#5ad19a;font-weight:700}.wfb-bad{color:#ff8a7a}
 .wfb-msg{color:#ffb35a}
 @media(max-width:900px){.wfb-layout{flex-direction:column}.wfb-rail{order:0;width:100%;flex:none;min-height:0;position:static}.wfb-name{min-width:200px}}
+.wfb-menu-label{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#9a9ab0;margin:4px 0 6px}
+.wfb-menu{display:flex;flex-direction:column;gap:4px;width:100%}
+.wfb-menu button{width:100%;text-align:left;padding:10px 12px;border:1px solid transparent;border-radius:8px;background:transparent;color:#c9c9d8;font:inherit;font-size:14px;cursor:pointer}
+.wfb-menu button:hover{background:#2e2e3d}.wfb-menu button.active{background:#3b2f2f;border-color:#ff6d5a;color:#fff;font-weight:700}

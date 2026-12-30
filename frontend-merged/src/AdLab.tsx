@@ -1288,15 +1288,13 @@ export default function AdLab() {
 
       <div className="al-shell">
         <aside className="al-rail al-rightpanel">
-          <label className="al-navlabel" htmlFor="adlab-section">Section
-            <select id="adlab-section" className="al-navselect" value={view}
-              onChange={e => setView(e.target.value as View)}>
-              <option value="campaigns">▦ Campaigns</option>
-              <option value="tasks">✓ Tasks{tasks.length ? ` (${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</option>
-              <option value="builder">✎ Campaign builder</option>
-              <option value="results" disabled={!result}>▥ Reports{!result ? ' (publish first)' : ''}</option>
-            </select>
-          </label>
+          <nav className="al-navmenu" aria-label="Section">
+            <span className="al-navlabel">Section</span>
+            <button type="button" className={view === 'campaigns' ? 'on' : ''} aria-current={view === 'campaigns' ? 'page' : undefined} onClick={() => setView('campaigns')}>▦ Campaigns</button>
+            <button type="button" className={view === 'tasks' ? 'on' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>✓ Tasks{tasks.length ? ` (${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</button>
+            <button type="button" className={view === 'builder' ? 'on' : ''} aria-current={view === 'builder' ? 'page' : undefined} onClick={() => setView('builder')}>✎ Campaign builder</button>
+            <button type="button" className={view === 'results' ? 'on' : ''} aria-current={view === 'results' ? 'page' : undefined} disabled={!result} onClick={() => setView('results')}>▥ Reports{!result ? ' (publish first)' : ''}</button>
+          </nav>
           <div className="al-brief">
             <h4>Scenario brief</h4>
             <p><span>Business</span>{scenario.business || 'Fictional clothing store'}</p>
@@ -1509,16 +1507,18 @@ function Builder(p: BuilderProps) {
     <div className="al-builder">
       <div className="al-builder-side">
       <div className="al-stepper al-stepdrop">
-        <label className="al-navlabel" htmlFor="adlab-step">Builder step
-          <select id="adlab-step" className="al-navselect" value={step}
-            onChange={e => setStep(Number(e.target.value))}>
-            {steps.map((label, i) => (
-              <option key={label} value={i}>
-                {i < step ? '✓' : i + 1}. {label}{p.showErrors && stepErrors(i) > 0 ? ` (${stepErrors(i)} errors)` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        <span className="al-navlabel">Builder step</span>
+        <ol className="al-navmenu al-stepmenu" aria-label="Builder step">
+          {steps.map((label, i) => (
+            <li key={label}>
+              <button type="button" className={`${i === step ? 'on' : ''} ${i < step ? 'done' : ''}`}
+                aria-current={i === step ? 'step' : undefined} onClick={() => setStep(i)}>
+                <span className="al-stepnum">{i < step ? '✓' : i + 1}</span>
+                <span>{label}{p.showErrors && stepErrors(i) > 0 ? ` (${stepErrors(i)} errors)` : ''}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
         <p className="al-stepper-foot">
           Step {step + 1} of {steps.length} · Draft autosaved ({mode}).<br />
           <button className="al-linkbtn" onClick={p.resetDraft}>

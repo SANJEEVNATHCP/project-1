@@ -118,3 +118,14 @@
 .pt-footer{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:18px;font-weight:700}
 @media(max-width:820px){.pt-two,.pt-pairs,.pt-checks{grid-template-columns:1fr}.pt-hero h2{font-size:25px}.posterteach{padding:12px}.pt-card{padding:16px}}
 @media print{.pt-nav,.pt-footer,.pt-hero,.pt-row{display:none}.pt-card{box-shadow:none;border:0}}
+
+/* Visible menu list in right panel (no dropdown / top pills) */
+.pt-layout{display:flex;align-items:flex-start;gap:18px;margin-top:16px}
+.pt-main{order:1;flex:1;min-width:0}
+.pt-nav.pt-right-panel{order:2;width:230px;flex-shrink:0;display:block;margin:0;padding:16px;background:#fff;border:1px solid var(--pt-line);border-radius:16px;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto}
+.pt-nav-label{font-size:12px;font-weight:700;color:var(--pt-muted);text-transform:uppercase;letter-spacing:.05em}
+.pt-menu-list{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.pt-nav.pt-right-panel .pt-menu-list button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:1px solid transparent;background:transparent;color:var(--pt-ink);border-radius:9px;padding:10px 12px;cursor:pointer;font:inherit;font-weight:600;font-size:13.5px}
+.pt-nav.pt-right-panel .pt-menu-list button:hover{background:#f7ecff}
+.pt-nav.pt-right-panel .pt-menu-list button.on{background:var(--pt-brand);color:#fff;border-color:var(--pt-brand)}
+@media(max-width:900px){.pt-layout{flex-direction:column}.pt-nav.pt-right-panel{order:0;width:100%;position:static;max-height:none}.pt-main{width:100%}}

@@ -187,3 +187,10 @@
 .cl-nav-label{display:block;font-size:12px;font-weight:650;color:var(--cl-muted);text-transform:uppercase;letter-spacing:.04em;margin:0}
 .cl-nav-select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--cl-border);border-radius:8px;background:#fff;color:inherit;font:inherit;text-transform:none;letter-spacing:normal}
 @media (max-width:900px){.cl-layout{flex-direction:column}.cl-tabs.cl-right-panel{order:0;width:auto;border-left:0;position:static;max-height:none}}
+
+/* Visible menu list in right panel (no dropdown) */
+.cl-menu-list{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.cl-tabs.cl-right-panel .cl-menu-list button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--cl-ink,inherit);padding:10px 12px;font:inherit;font-weight:600;cursor:pointer}
+.cl-tabs.cl-right-panel .cl-menu-list button:hover{background:#e7efec}
+.cl-tabs.cl-right-panel .cl-menu-list button.on{background:var(--cl-teal);color:#fff;box-shadow:none}
+.cl-tabs.cl-right-panel .cl-menu-list button.on .cl-badge{background:#fff;color:var(--cl-coral)}

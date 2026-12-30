@@ -273,12 +273,12 @@ export default function AiChatAssistant() {
           <div className="cg-panel-head">
             <h3>Workspace</h3>
           </div>
-          <label>View</label>
-          <select aria-label="Workspace view" value={panel} onChange={e => setPanel(e.target.value as any)}>
-            <option value="none">💬 Chat</option>
-            <option value="tasks">🎓 Mini tasks (5)</option>
-            <option value="settings">⚙ Settings</option>
-          </select>
+          <div className="cg-menu-label">Menu</div>
+          <div className="cg-menu" role="navigation" aria-label="Workspace menu">
+            <button type="button" className={panel === 'none' ? 'active' : ''} aria-current={panel === 'none' ? 'page' : undefined} onClick={() => setPanel('none')}>💬 Chat</button>
+            <button type="button" className={panel === 'tasks' ? 'active' : ''} aria-current={panel === 'tasks' ? 'page' : undefined} onClick={() => setPanel('tasks')}>🎓 Mini tasks (5)</button>
+            <button type="button" className={panel === 'settings' ? 'active' : ''} aria-current={panel === 'settings' ? 'page' : undefined} onClick={() => setPanel('settings')}>⚙ Settings</button>
+          </div>
           {panel === 'none' ? (
             <div>
               <label>Model</label>

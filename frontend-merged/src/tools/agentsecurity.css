@@ -83,3 +83,7 @@
   .asec-layout{grid-template-columns:minmax(0,1fr)}
   .asec-rail{order:-1;min-height:0;border-left:0;border-bottom:1px solid #dde3e8}
 }
+.asec-menu-label{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#64748b;margin-bottom:6px}
+.asec-menu{display:flex;flex-direction:column;gap:4px;width:100%;margin-bottom:14px}
+.asec-menu button{width:100%;text-align:left;padding:10px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:#334155;font:inherit;font-size:14px;cursor:pointer}
+.asec-menu button:hover{background:#f1f5f9}.asec-menu button.active{background:#fee2e2;border-color:#fca5a5;color:#7f1d1d;font-weight:700}

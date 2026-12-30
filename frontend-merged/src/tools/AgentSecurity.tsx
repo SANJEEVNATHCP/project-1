@@ -442,16 +442,10 @@ export default function AgentSecurity() {
 
         <aside className="asec-rail">
           <h4>WORKSPACE</h4>
-          <label>Section
-            <select value={section} onChange={e => setSection(e.target.value)}>
-              <option value="overview">Overview &amp; risk</option>
-              <option value="permissions">Permissions</option>
-              <option value="approvals">Approvals ({sim.pending} pending)</option>
-              <option value="policies">Policies, PII &amp; secrets</option>
-              <option value="audit">Audit &amp; incidents</option>
-              <option value="tasks">Student Tasks (5)</option>
-            </select>
-          </label>
+          <div className="asec-menu-label">Menu</div>
+          <nav className="asec-menu" aria-label="Agent Security sections">
+            {[['overview','Overview & risk'],['permissions','Permissions'],['approvals',`Approvals (${sim.pending} pending)`],['policies','Policies, PII & secrets'],['audit','Audit & incidents'],['tasks','Student Tasks (5)']].map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => setSection(v)}>{l}</button>)}
+          </nav>
           <label>Mode
             <select value={ws.mode} onChange={e => switchMode(e.target.value)}>
               <option value="guided">Guided</option>

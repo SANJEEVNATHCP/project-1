@@ -35,3 +35,7 @@
 .aa-meter{height:8px;background:#e2e8f0;border-radius:99px;margin-top:8px;overflow:hidden}
 .aa-meter i{display:block;height:100%;background:#14b8a6;transition:width .3s}
 @media(max-width:900px){.aa-root{grid-template-columns:1fr}.aa-rail{position:static;height:auto;order:-1;border-left:0;border-bottom:1px solid #e3e8ef}}
+.aa-menu-label{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#64748b}
+.aa-menu{display:flex;flex-direction:column;gap:4px;width:100%}
+.aa-menu button{width:100%;text-align:left;padding:10px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:#334155;font:inherit;font-size:14px;cursor:pointer}
+.aa-menu button:hover{background:#f1f5f9}.aa-menu button.active{background:#dbeafe;border-color:#93c5fd;color:#1e3a8a;font-weight:700}

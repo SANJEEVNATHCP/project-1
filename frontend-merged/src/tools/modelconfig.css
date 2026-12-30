@@ -60,3 +60,7 @@
 .mc-railstats div{display:flex;justify-content:space-between}
 .mc-railstats span{color:#9aa3c7}
 @media(max-width:900px){.mc-root{flex-direction:column}.mc-rail{order:-1;width:100%;flex:none;height:auto;position:static;border-left:0;border-bottom:1px solid #262c4d}.mc-task{flex-direction:column}}
+.mc-menu-label{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#9aa3c7;margin:10px 0 6px}
+.mc-menu{display:flex;flex-direction:column;gap:4px;width:100%;margin-bottom:12px}
+.mc-menu button{width:100%;text-align:left;padding:10px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:#cbd5e1;font:inherit;font-size:14px;cursor:pointer}
+.mc-menu button:hover{background:#1e2547}.mc-menu button.active{background:#312e81;border-color:#6366f1;color:#fff;font-weight:700}

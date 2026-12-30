@@ -56,3 +56,8 @@
 .aiimage .rail-stat strong{color:#fff}
 .aiimage .ai-rail button{width:100%}
 @media(max-width:900px){.aiimage .ai-layout{grid-template-columns:1fr}.aiimage .ai-rail{position:static;order:-1}}
+.aiimage .ai-menu-label{font-size:12px;font-weight:700;color:#9a9ab0;margin:6px 0 -2px}
+.aiimage .ai-menu{display:flex;flex-direction:column;gap:4px}
+.aiimage .ai-rail .ai-menu button{width:100%;text-align:left;background:transparent;color:#ececf4;border:0;border-radius:10px;padding:10px 12px;font:inherit;cursor:pointer}
+.aiimage .ai-rail .ai-menu button:hover{background:#1d1d29}
+.aiimage .ai-rail .ai-menu button.active{background:#262636;font-weight:700;box-shadow:inset 3px 0 0 #a78bfa}

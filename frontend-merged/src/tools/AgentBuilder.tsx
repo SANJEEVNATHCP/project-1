@@ -122,9 +122,9 @@ export default function AgentBuilder(){
 
   <aside className="ab-rail">
    <h2>Workspace</h2>
-   <label>Section<select value={section} onChange={e=>setSection(e.target.value)}>
-    <option value="canvas">🕸 Workflow canvas</option><option value="configure">⚙ Configure agent</option>
-    <option value="test">💬 Test chat</option><option value="tasks">🎓 Mini tasks (5)</option></select></label>
+   <div className="ab-menu-label">Menu</div><nav className="ab-menu" aria-label="Agent Builder sections">
+    {[['canvas','🕸 Workflow canvas'],['configure','⚙ Configure agent'],['test','💬 Test chat'],['tasks','🎓 Mini tasks (5)']].map(([v,l])=><button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={()=>setSection(v)}>{l}</button>)}
+   </nav>
    <label>Mode<select value={mode} onChange={e=>switchMode(e.target.value as any)}>
     <option value="guided">Guided starter</option><option value="independent">Independent clean</option></select></label>
    <div className="ab-meter"><b>{sc.score}/100</b><div><i style={{width:sc.score+'%'}}/></div>

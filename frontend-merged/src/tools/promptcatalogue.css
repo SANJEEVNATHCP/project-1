@@ -155,3 +155,8 @@
 .pcat-filters select{min-width:0;max-width:100%}
 @media(max-width:1250px){.pcat-layout{grid-template-columns:minmax(0,1fr) minmax(260px,.9fr)}}
 @media(max-width:1000px){.pcat-workspace{grid-template-columns:minmax(0,1fr)}.pcat-rightpanel{width:100%}.pcat-layout{grid-template-columns:minmax(0,1fr)}}
+.pcat-menu-label{font-size:13px;font-weight:600}
+.pcat-menu{display:flex;flex-direction:column;gap:4px}
+.pcat-menu button{width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:10px;padding:10px 12px;font:inherit;cursor:pointer}
+.pcat-menu button:hover{background:#f1f0ff}
+.pcat-menu button.active{background:#e7e4ff;font-weight:700;box-shadow:inset 3px 0 0 #6d28d9}

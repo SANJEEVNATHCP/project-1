@@ -446,14 +446,16 @@ export default function CrmLab() {
 
       <div className="cl-layout">
       <nav className="cl-tabs cl-right-panel" aria-label="Section navigation">
-        <label className="cl-nav-label">Section
-          <select className="cl-nav-select" value={tab} onChange={e => setTab(e.target.value as Tab)}>
-            {TABS.map(t => <option key={t.id} value={t.id}>{t.label}
-              {t.id === 'tasks' && m.overdue.length > 0 ? ` (${m.overdue.length} overdue)` : ''}
-              {t.id === 'capture' && m.duplicatesLeft > 0 ? ` (${m.duplicatesLeft} duplicates)` : ''}
-            </option>)}
-          </select>
-        </label>
+        <div className="cl-nav-label">Menu</div>
+        <div className="cl-menu-list">
+          {TABS.map(t => (
+            <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+              <span>{t.label}</span>
+              {t.id === 'tasks' && m.overdue.length > 0 && <span className="cl-badge">{m.overdue.length} overdue</span>}
+              {t.id === 'capture' && m.duplicatesLeft > 0 && <span className="cl-badge">{m.duplicatesLeft} duplicates</span>}
+            </button>
+          ))}
+        </div>
       </nav>
 
       <main className="cl-main">

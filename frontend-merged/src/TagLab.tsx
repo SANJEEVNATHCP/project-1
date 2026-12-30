@@ -1531,13 +1531,13 @@ export default function TagLab() {
 
       <div className="al-shell">
         <aside className="al-rail al-rightpanel">
-          <label className="al-navlabel" htmlFor="taglab-section">Section
-            <select id="taglab-section" className="al-navselect" value={view}
-              onChange={e => setView(e.target.value as View)}>
-              {navItems.map(n => (
-                <option key={n.key} value={n.key}>{n.label}</option>))}
-            </select>
-          </label>
+          <nav className="al-navmenu" aria-label="Section">
+            <span className="al-navlabel">Section</span>
+            {navItems.map(n => (
+              <button key={n.key} type="button" className={view === n.key ? 'on' : ''}
+                aria-current={view === n.key ? 'page' : undefined}
+                onClick={() => setView(n.key)}>{n.label}</button>))}
+          </nav>
           <div className="al-brief">
             <h4>Workspace</h4>
             <p><strong>{container.name}</strong><span>{container.container_id} · {mode}</span></p>

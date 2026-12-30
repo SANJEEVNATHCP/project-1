@@ -99,12 +99,13 @@ export default function AiToolCompare(){
   </div>
   <aside className="cmp-rail">
     <h3>Workspace</h3>
-    <label>View<select aria-label="Workspace view" value={tab} onChange={e=>setTab(e.target.value)}>
-      <option value="catalogue">⌂ Discover</option>
-      <option value="compare">⚖ Compare ({compareIds.length})</option>
-      <option value="quiz">✦ Recommendation Quiz</option>
-      <option value="tasks">🎓 Tasks (5)</option>
-    </select></label>
+    <div className="cmp-menu-label">Menu</div>
+    <div className="cmp-menu" role="navigation" aria-label="Workspace menu">
+      <button type="button" className={tab==='catalogue'?'active':''} aria-current={tab==='catalogue'?'page':undefined} onClick={()=>setTab('catalogue')}>⌂ Discover</button>
+      <button type="button" className={tab==='compare'?'active':''} aria-current={tab==='compare'?'page':undefined} onClick={()=>setTab('compare')}>⚖ Compare ({compareIds.length})</button>
+      <button type="button" className={tab==='quiz'?'active':''} aria-current={tab==='quiz'?'page':undefined} onClick={()=>setTab('quiz')}>✦ Recommendation Quiz</button>
+      <button type="button" className={tab==='tasks'?'active':''} aria-current={tab==='tasks'?'page':undefined} onClick={()=>setTab('tasks')}>🎓 Tasks (5)</button>
+    </div>
     <label>Category<select aria-label="Category" value={cat} onChange={e=>{setCat(e.target.value);setTab('catalogue')}}>
       {CATS.map(c=><option key={c} value={c}>{c} ({c==='all'?tools.length:tools.filter(t=>t.category===c).length})</option>)}
     </select></label>

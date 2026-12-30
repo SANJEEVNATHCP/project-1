@@ -186,10 +186,10 @@ export default function AgentMonitor() {
         </main>
         <aside className="am-rail">
           <h4>WORKSPACE</h4>
-          <label>Section<select value={section} onChange={e => setSection(e.target.value)}>
-            <option value="overview">Overview</option><option value="runs">Runs / Logs</option>
-            <option value="traces">Traces</option><option value="alerts">Errors & Alerts</option>
-            <option value="tasks">Tasks (5)</option></select></label>
+          <div className="am-menu-label">Menu</div>
+          <nav className="am-menu" aria-label="Agent Monitor sections">
+            {[['overview','Overview'],['runs','Runs / Logs'],['traces','Traces'],['alerts','Errors & Alerts'],['tasks','Tasks (5)']].map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => setSection(v)}>{l}</button>)}
+          </nav>
           <div className="am-stats">
             <p>Runs <b>{runs.length}</b></p><p>Errors <b>{errors.length}</b></p>
             <p>Cost <b>₹{totalCost}</b></p><p>Tasks <b>{passed.length}/5</b></p>

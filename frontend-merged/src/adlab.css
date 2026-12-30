@@ -55,7 +55,7 @@
 .al-segment button.on.rate-average{color:var(--al-amber)}
 .al-segment button.on.rate-poor{color:var(--al-red)}
 
-/* shell: main content full remaining width + right side panel with section dropdown */
+/* shell: main content full remaining width + right side panel with visible section menu */
 .al-shell{display:flex;align-items:stretch;min-height:640px}
 .al-main{order:1}
 .al-rail{order:2;width:232px;flex-shrink:0;background:#fff;border-left:1px solid var(--al-border);
@@ -63,8 +63,15 @@
   max-height:100vh;overflow-y:auto}
 .al-navlabel{display:block;margin:0;font-size:12px;font-weight:700;text-transform:uppercase;
   letter-spacing:.06em;color:var(--al-muted)}
-.al-navselect{width:100%;margin-top:6px;padding:10px 11px;border:1px solid #bdc1c6;border-radius:10px;
-  background:#e8f0fe;color:var(--al-blue-dark);font:inherit;font-weight:700;cursor:pointer}
+.al-navmenu{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+.al-navmenu .al-navlabel{margin-bottom:4px}
+.al-navmenu>button,.al-navmenu>li>button{width:100%;display:flex;align-items:center;gap:9px;text-align:left;
+  padding:10px 11px;border:1px solid transparent;border-radius:10px;background:transparent;
+  color:var(--al-text,#202124);font:inherit;font-weight:600;cursor:pointer}
+.al-navmenu>button:hover:not(:disabled),.al-navmenu>li>button:hover{background:#f0f4fd}
+.al-navmenu>button.on,.al-navmenu>li>button.on{background:#e8f0fe;border-color:#bdc1c6;color:var(--al-blue-dark);font-weight:700}
+.al-navmenu>button:disabled{opacity:.45;cursor:not-allowed}
+.al-stepmenu{margin-top:6px}
 .al-brief{border:1px solid var(--al-border);border-radius:10px;padding:11px 12px;background:var(--al-bg)}
 .al-brief h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--al-muted)}
 .al-brief p{margin:7px 0;font-size:13px}

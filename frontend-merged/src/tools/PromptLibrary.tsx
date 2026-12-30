@@ -517,12 +517,12 @@ export default function PromptLibrary() {
       </div>
       <aside className="pl-rightpanel" aria-label="Navigation panel">
         <div className="pl-navhead">Navigate</div>
-        <label className="pl-navlabel">Section
-          <select value={tab} onChange={e => setTab(e.target.value as 'library' | 'export' | 'tasks')}>
-            <option value="library">📚 Library</option>
-            <option value="export">🎓 Export portfolio</option>
-            <option value="tasks">🎯 Tasks ({passed.length}/5)</option>
-          </select></label>
+        <div className="pl-menu-label">Menu</div>
+        <div className="pl-menu" role="navigation" aria-label="Workspace menu">
+          <button type="button" className={tab === 'library' ? 'active' : ''} aria-current={tab === 'library' ? 'page' : undefined} onClick={() => setTab('library')}>📚 Library</button>
+          <button type="button" className={tab === 'export' ? 'active' : ''} aria-current={tab === 'export' ? 'page' : undefined} onClick={() => setTab('export')}>🎓 Export portfolio</button>
+          <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>🎯 Tasks ({passed.length}/5)</button>
+        </div>
         <p className="pl-navnote">{ws.prompts.length} prompts · {xp} XP · {passed.length}/5 tasks passed</p>
       </aside>
       </div>

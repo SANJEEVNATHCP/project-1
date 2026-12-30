@@ -62,9 +62,12 @@
 .gl-rail{order:2;width:248px;flex-shrink:0;background:#fff;border-left:1px solid var(--gl-border);
   padding:16px 14px;display:flex;flex-direction:column;gap:14px;
   position:sticky;top:0;align-self:flex-start;max-height:100vh;overflow-y:auto}
-.gl-section-nav label{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--gl-muted)}
-.gl-section-nav select{margin:0;font-weight:650;cursor:pointer}
-.gl-section-current{color:var(--gl-muted);font-size:13px;margin:8px 0 0}
+.gl-section-heading{margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gl-muted)}
+.gl-menu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.gl-menu-list button{width:100%;display:flex;align-items:center;gap:8px;text-align:left;border:0;background:transparent;padding:9px 10px;border-radius:8px;color:var(--gl-ink)}
+.gl-menu-list button:hover{background:#e6f4f1}
+.gl-menu-list button.on{background:var(--gl-teal);color:#fff;font-weight:650}
+.gl-menu-list button:focus-visible{outline:2px solid var(--gl-teal);outline-offset:2px}
 .gl-navicon{width:18px;text-align:center;flex-shrink:0}
 .gl-navbadge{margin-left:auto;background:var(--gl-teal);color:#fff;border-radius:99px;
   font-size:11px;font-weight:700;padding:1px 8px}
@@ -206,4 +209,6 @@
   .gl-shell{flex-direction:column}
   .gl-rail{order:-1;width:auto;position:static;max-height:none;border-left:none;border-bottom:1px solid var(--gl-border)}
   .gl-rail-note{margin-top:0}
+  .gl-menu-list{flex-direction:row;flex-wrap:wrap}
+  .gl-menu-list button{width:auto}
 }

@@ -308,12 +308,12 @@ export default function PromptCatalogue() {
     </div>
     <aside className="pcat-rightpanel" aria-label="Navigation panel">
       <div className="pcat-navhead">Navigate</div>
-      <label className="pcat-navlabel">Section
-        <select value={tab} onChange={e => setTab(e.target.value as 'catalogue' | 'collection' | 'tasks')}>
-          <option value="catalogue">Catalogue</option>
-          <option value="collection">My Collection ({ws.collection.length})</option>
-          <option value="tasks">Mini Tasks (5)</option>
-        </select></label>
+      <div className="pcat-menu-label">Menu</div>
+      <div className="pcat-menu" role="navigation" aria-label="Workspace menu">
+        <button type="button" className={tab === 'catalogue' ? 'active' : ''} aria-current={tab === 'catalogue' ? 'page' : undefined} onClick={() => setTab('catalogue')}>Catalogue</button>
+        <button type="button" className={tab === 'collection' ? 'active' : ''} aria-current={tab === 'collection' ? 'page' : undefined} onClick={() => setTab('collection')}>My Collection ({ws.collection.length})</button>
+        <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>Mini Tasks (5)</button>
+      </div>
       <p className="pcat-navnote">{ws.favorites.length} favourites · {ws.collection.length} collected</p>
     </aside>
     </div>

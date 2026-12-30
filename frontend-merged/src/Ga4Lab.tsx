@@ -494,16 +494,20 @@ export default function Ga4Lab() {
 
       <div className="gl-shell">
         <aside className="gl-rail" aria-label="Section panel">
-          <nav className="gl-section-nav">
-            <label htmlFor="gl-section-select">Section</label>
-            <select id="gl-section-select" value={view} onChange={e => go(e.target.value as View)}>
+          <nav className="gl-section-nav" aria-label="Sections">
+            <p className="gl-section-heading">Menu</p>
+            <ul className="gl-menu-list">
               {NAV.map(n => (
-                <option key={n.id} value={n.id}>
-                  {n.icon} {n.label}{n.id === 'tasks' ? ` (${passedCount}/10)` : ''}{n.id === 'realtime' ? ' • live' : ''}
-                </option>
+                <li key={n.id}>
+                  <button type="button" className={view === n.id ? 'on' : ''} aria-current={view === n.id ? 'page' : undefined} onClick={() => go(n.id)}>
+                    <span className="gl-navicon" aria-hidden="true">{n.icon}</span>
+                    <span>{n.label}</span>
+                    {n.id === 'tasks' && <span className="gl-navbadge">{passedCount}/10</span>}
+                    {n.id === 'realtime' && <span className="gl-livedot" title="live" />}
+                  </button>
+                </li>
               ))}
-            </select>
-            <p className="gl-section-current">Now viewing: <strong>{NAV.find(n => n.id === view)?.label}</strong></p>
+            </ul>
           </nav>
           <div className="gl-brief">
             <h4>Property</h4>

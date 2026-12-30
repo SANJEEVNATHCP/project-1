@@ -144,10 +144,9 @@ export default function AiAnalytics(){
     </div>
     <aside className="aa-rail">
       <h4>WORKSPACE</h4>
-      <label>Section<select value={section} onChange={e=>setSection(e.target.value as Section)}>
-        <option value="ask">🤖 Ask AI insights</option><option value="anomalies">🚨 Anomalies ({flagged.length}/4)</option>
-        <option value="forecast">🔮 Forecast</option><option value="report">🧾 Report builder</option>
-        <option value="tasks">🎓 Tasks ({passed.length}/5)</option></select></label>
+      <div className="aa-menu-label">Menu</div><nav className="aa-menu" aria-label="AI Analytics sections">
+        {([['ask','🤖 Ask AI insights'],['anomalies',`🚨 Anomalies (${flagged.length}/4)`],['forecast','🔮 Forecast'],['report','🧾 Report builder'],['tasks',`🎓 Tasks (${passed.length}/5)`]] as [Section,string][]).map(([v,l])=><button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={()=>setSection(v)}>{l}</button>)}
+      </nav>
       <div className="aa-score"><b>{Math.min(100,score)}/100</b><span>report readiness</span>
         <div className="aa-meter"><i style={{width:`${Math.min(100,score)}%`}}/></div></div>
       <p>Asked: {asked.length} · Flagged: {flagged.length}/4<br/>Sections: {sections.length} · Charts: {charts.length}<br/>Exported: {exported?'yes':'no'}</p>

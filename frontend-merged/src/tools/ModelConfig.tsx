@@ -248,12 +248,10 @@ export default function ModelConfig() {
 
       <aside className="mc-rail">
         <h4>NAVIGATE</h4>
-        <label className="mc-field"><span>Section</span>
-          <select value={view} onChange={ev => setView(ev.target.value as typeof view)}>
-            <option value="configure">⚙️ Configure</option>
-            <option value="compare">⚖️ Compare models</option>
-            <option value="tasks">🎓 Mini tasks (5)</option>
-          </select></label>
+        <div className="mc-menu-label">Menu</div>
+        <nav className="mc-menu" aria-label="Model Configuration sections">
+          {([['configure','⚙️ Configure'],['compare','⚖️ Compare models'],['tasks','🎓 Mini tasks (5)']] as const).map(([v,l]) => <button key={v} className={view===v?'active':''} aria-current={view===v?'page':undefined} onClick={() => setView(v)}>{l}</button>)}
+        </nav>
         <label className="mc-field"><span>Mode</span>
           <select value={mode} onChange={ev => switchMode(ev.target.value as typeof mode)}>
             <option value="guided">Guided</option><option value="independent">Independent</option>

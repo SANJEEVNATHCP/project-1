@@ -553,15 +553,10 @@ export default function CrmAgent() {
 
       <aside className="ca-rail">
         <div className="ca-railcard">
-          <label className="ca-raillabel">Section</label>
-          <select className="ca-navselect" value={section}
-            onChange={e => setSection(e.target.value)}>
-            <option value="inbox">📥 Lead Inbox ({stats.lead_count})</option>
-            <option value="pipeline">🗂 Pipeline</option>
-            <option value="approvals">✅ Approval Queue ({stats.pending})</option>
-            <option value="settings">⚙️ Agent Settings</option>
-            <option value="tasks">🎓 Tasks ({passed.length}/5)</option>
-          </select>
+          <div className="ca-menu-label">Menu</div>
+          <nav className="ca-menu" aria-label="CRM Agent sections">
+            {[['inbox',`📥 Lead Inbox (${stats.lead_count})`],['pipeline','🗂 Pipeline'],['approvals',`✅ Approval Queue (${stats.pending})`],['settings','⚙️ Agent Settings'],['tasks',`🎓 Tasks (${passed.length}/5)`]].map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => setSection(v)}>{l}</button>)}
+          </nav>
           <label className="ca-raillabel">Mode</label>
           <select className="ca-navselect" value={ws.mode}
             onChange={e => setWs(w => ({ ...w,

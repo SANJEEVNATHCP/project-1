@@ -189,3 +189,7 @@
 .pe-rail-stats b{font-family:var(--pe-mono)}
 @media(max-width:900px){.pe-layout{grid-template-columns:1fr}.pe-rail{position:static;order:-1}}
 .prompteval{box-sizing:border-box;overflow-x:hidden}
+.pe-menu{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}
+.pe-menu button{width:100%;text-align:left;background:transparent;color:var(--pe-text,#17202b);border:0;border-radius:9px;padding:10px 12px;font:inherit;cursor:pointer}
+.pe-menu button:hover{background:var(--pe-teal-soft)}
+.pe-menu button.active{background:var(--pe-teal-soft);color:var(--pe-teal-dark);font-weight:700;box-shadow:inset 3px 0 0 var(--pe-teal)}

@@ -213,12 +213,10 @@ export default function WorkflowBuilder() {
         </main>
         <aside className="wfb-rail">
           <h4>NAVIGATE</h4>
-          <label>Section</label>
-          <select value={view} onChange={e => setView(e.target.value as any)}>
-            <option value="canvas">⬡ Workflow Canvas</option>
-            <option value="executions">▶ Execution Logs</option>
-            <option value="tasks">🎓 Student Tasks (5)</option>
-          </select>
+          <div className="wfb-menu-label">Menu</div>
+          <nav className="wfb-menu" aria-label="Workflow Builder sections">
+            {[['canvas','⬡ Workflow Canvas'],['executions','▶ Execution Logs'],['tasks','🎓 Student Tasks (5)']].map(([v,l]) => <button key={v} className={view===v?'active':''} aria-current={view===v?'page':undefined} onClick={() => setView(v as any)}>{l}</button>)}
+          </nav>
           <label>Mode</label>
           <select value={mode} onChange={e => switchMode(e.target.value as any)}>
             <option value="guided">Guided starter</option>

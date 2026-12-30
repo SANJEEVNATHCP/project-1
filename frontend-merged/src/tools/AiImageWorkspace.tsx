@@ -151,12 +151,12 @@ export default function AiImageWorkspace() {
       </div>
       <aside className="ai-rail">
         <h3>Workspace</h3>
-        <label>View</label>
-        <select aria-label="Workspace view" value={view} onChange={e => setView(e.target.value as any)}>
-          <option value="create">🎨 Create</option>
-          <option value="gallery">🖼 Gallery ({ws.gallery.length})</option>
-          <option value="tasks">🎓 Tasks (5)</option>
-        </select>
+        <div className="ai-menu-label">Menu</div>
+        <div className="ai-menu" role="navigation" aria-label="Workspace menu">
+          <button type="button" className={view === 'create' ? 'active' : ''} aria-current={view === 'create' ? 'page' : undefined} onClick={() => setView('create')}>🎨 Create</button>
+          <button type="button" className={view === 'gallery' ? 'active' : ''} aria-current={view === 'gallery' ? 'page' : undefined} onClick={() => setView('gallery')}>🖼 Gallery ({ws.gallery.length})</button>
+          <button type="button" className={view === 'tasks' ? 'active' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>🎓 Tasks (5)</button>
+        </div>
         <label>Mode</label>
         <select aria-label="Mode" value={ws.mode} onChange={e => set({ mode: e.target.value })}>
           <option value="guided">Guided</option>
