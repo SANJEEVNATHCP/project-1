@@ -4,8 +4,9 @@ import AdLab from './AdLab';
 import TagLab from './TagLab';
 import Ga4Lab from './Ga4Lab';
 import MailLab from './MailLab';
+import PosterTeach from './PosterTeach';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -39,6 +40,7 @@ export default function App() {
           <button className={page === 'taglab' ? 'active' : ''} onClick={() => setPage('taglab')}>TagLab Simulator</button>
           <button className={page === 'ga4lab' ? 'active' : ''} onClick={() => setPage('ga4lab')}>GA4 Lab Simulator</button>
           <button className={page === 'maillab' ? 'active' : ''} onClick={() => setPage('maillab')}>MailLab Simulator</button>
+          <button className={page === 'posterteach' ? 'active' : ''} onClick={() => setPage('posterteach')}>Poster Design Teaching</button>
           <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>Leaderboard</button>
           {isStaff && <button className={page === 'staff' ? 'active' : ''} onClick={() => setPage('staff')}>Staff Review Queue</button>}
         </nav>
@@ -56,6 +58,7 @@ export default function App() {
         {page === 'taglab' && <TagLab />}
         {page === 'ga4lab' && <Ga4Lab />}
         {page === 'maillab' && <MailLab />}
+        {page === 'posterteach' && <PosterTeach />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>
