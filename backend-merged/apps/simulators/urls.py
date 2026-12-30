@@ -4,6 +4,13 @@ from .crmlab import CRMLAB_URLPATTERNS
 from .maillab import MAILLAB_URLPATTERNS
 from .sociallab import SOCIALLAB_URLPATTERNS
 from .whatslab import WHATSLAB_URLPATTERNS
+from .tool_aichat import AICHAT_URLPATTERNS
+from .tool_aiimage import AIIMAGE_URLPATTERNS
+from .tool_aicompare import AICOMPARE_URLPATTERNS
+from .tool_promptstudio import PROMPTSTUDIO_URLPATTERNS
+from .tool_prompteval import PROMPTEVAL_URLPATTERNS
+from .tool_promptcatalogue import PROMPTCATALOGUE_URLPATTERNS
+from .tool_promptlibrary import PROMPTLIBRARY_URLPATTERNS
 from .views import (ScenarioView, SubmitView, TagLabPreviewView,
                     TagLabScenarioView, TagLabSubmitView, TagLabTaskGradeView,
                     TagLabTaskListView, TaskGradeView, TaskListView)
@@ -21,4 +28,4 @@ urlpatterns = [path("adlab/scenario/", ScenarioView.as_view()),
                path("taglab/submit/", TagLabSubmitView.as_view()),
                path("taglab/tasks/", TagLabTaskListView.as_view()),
                path("taglab/tasks/grade/", TagLabTaskGradeView.as_view()),
-               ] + GA4LAB_URLPATTERNS + MAILLAB_URLPATTERNS + WHATSLAB_URLPATTERNS + CRMLAB_URLPATTERNS + SOCIALLAB_URLPATTERNS
+               ] + GA4LAB_URLPATTERNS + MAILLAB_URLPATTERNS + WHATSLAB_URLPATTERNS + CRMLAB_URLPATTERNS + SOCIALLAB_URLPATTERNS + AICHAT_URLPATTERNS + AIIMAGE_URLPATTERNS + AICOMPARE_URLPATTERNS + PROMPTSTUDIO_URLPATTERNS + PROMPTEVAL_URLPATTERNS + PROMPTCATALOGUE_URLPATTERNS + PROMPTLIBRARY_URLPATTERNS
