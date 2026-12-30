@@ -8,8 +8,15 @@ import PosterTeach from './PosterTeach';
 import WhatsLab from './WhatsLab';
 import CrmLab from './CrmLab';
 import SocialLab from './SocialLab';
+import AiChatAssistant from './tools/AiChatAssistant';
+import AiImageWorkspace from './tools/AiImageWorkspace';
+import AiToolCompare from './tools/AiToolCompare';
+import PromptStudio from './tools/PromptStudio';
+import PromptEval from './tools/PromptEval';
+import PromptCatalogue from './tools/PromptCatalogue';
+import PromptLibrary from './tools/PromptLibrary';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -47,6 +54,13 @@ export default function App() {
           <button className={page === 'whatslab' ? 'active' : ''} onClick={() => setPage('whatslab')}>WhatsLab Simulator</button>
           <button className={page === 'crmlab' ? 'active' : ''} onClick={() => setPage('crmlab')}>CrmLab Simulator</button>
           <button className={page === 'sociallab' ? 'active' : ''} onClick={() => setPage('sociallab')}>SocialLab Simulator</button>
+          <button className={page === 'aichat' ? 'active' : ''} onClick={() => setPage('aichat')}>M10 · AI Chat Assistant</button>
+          <button className={page === 'aiimage' ? 'active' : ''} onClick={() => setPage('aiimage')}>M10 · AI Image Workspace</button>
+          <button className={page === 'aicompare' ? 'active' : ''} onClick={() => setPage('aicompare')}>M10 · AI Tool Comparison</button>
+          <button className={page === 'promptstudio' ? 'active' : ''} onClick={() => setPage('promptstudio')}>M11 · Prompt Studio</button>
+          <button className={page === 'prompteval' ? 'active' : ''} onClick={() => setPage('prompteval')}>M11 · Prompt Testing & Eval</button>
+          <button className={page === 'promptcatalogue' ? 'active' : ''} onClick={() => setPage('promptcatalogue')}>M11 · Prompt Catalogue</button>
+          <button className={page === 'promptlibrary' ? 'active' : ''} onClick={() => setPage('promptlibrary')}>M11 · My Prompt Library</button>
           <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>Leaderboard</button>
           {isStaff && <button className={page === 'staff' ? 'active' : ''} onClick={() => setPage('staff')}>Staff Review Queue</button>}
         </nav>
@@ -68,6 +82,13 @@ export default function App() {
         {page === 'whatslab' && <WhatsLab />}
         {page === 'crmlab' && <CrmLab />}
         {page === 'sociallab' && <SocialLab />}
+        {page === 'aichat' && <AiChatAssistant />}
+        {page === 'aiimage' && <AiImageWorkspace />}
+        {page === 'aicompare' && <AiToolCompare />}
+        {page === 'promptstudio' && <PromptStudio />}
+        {page === 'prompteval' && <PromptEval />}
+        {page === 'promptcatalogue' && <PromptCatalogue />}
+        {page === 'promptlibrary' && <PromptLibrary />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>

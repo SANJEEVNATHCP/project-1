@@ -1,0 +1,198 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, post } from '../api';
+import './promptstudio.css';
+
+type Var = { name: string; value: string };
+type WS = { role: string; context: string; task: string; audience: string; tone: string; format: string; constraints: string; examples: string; variables: Var[] };
+type Task = { id: number; title: string; xp: number; brief: string; pass_score: number; status?: string };
+
+const STARTER: WS = {
+  role: 'You are a senior digital marketing copywriter for an Indian clothing brand.',
+  context: 'Kavya Kurtis sells cotton kurtis online in India, AOV ₹1,499, festive collection launching, free shipping, 7-day returns.',
+  task: 'Write 5 Google Ads headlines for {{product}} targeting {{audience}} with a clear call to action.',
+  audience: 'Women 25-40 in Tamil Nadu who buy ethnic wear online', tone: 'Warm, confident, simple English',
+  format: 'Numbered list, each headline under 30 characters, then one 90-character description.',
+  constraints: 'No fake discounts or unverified claims. No excessive capitalisation. Mention free shipping once.',
+  examples: 'Example: Cotton Kurtis Sale | Festive Styles from ₹999 | Shop Online Today',
+  variables: [{ name: 'product', value: 'cotton kurtis' }, { name: 'audience', value: 'women 25-40' }],
+};
+const EMPTY: WS = { role: '', context: '', task: '', audience: '', tone: '', format: '', constraints: '', examples: '', variables: [{ name: 'brand', value: 'Kavya Kurtis' }] };
+const FIELDS: { key: keyof Omit<WS, 'variables'>; label: string; hint: string; rows: number }[] = [
+  { key: 'role', label: '🎭 Role', hint: 'You are a senior… expert persona', rows: 2 },
+  { key: 'context', label: '🏪 Context', hint: 'Brand, product, price, offer, market', rows: 3 },
+  { key: 'task', label: '🎯 Task', hint: 'Action verb + exact deliverable, use {{variables}}', rows: 3 },
+  { key: 'audience', label: '👥 Audience', hint: 'Who reads the output?', rows: 2 },
+  { key: 'tone', label: '🎨 Tone', hint: 'Warm / professional / playful…', rows: 1 },
+  { key: 'format', label: '📐 Format', hint: 'List/table/headings + length limits', rows: 2 },
+  { key: 'constraints', label: '🚧 Constraints', hint: 'No fake claims, must-include, maximum…', rows: 2 },
+  { key: 'examples', label: '⭐ Examples (few-shot)', hint: 'Show 1-2 good outputs to copy style', rows: 3 },
+];
+const LOCAL_TASKS: Task[] = [
+  { id: 1, title: 'Ad copy prompt', xp: 50, brief: 'Expert role, ad headlines task, audience, character format, {{product}} variable.', pass_score: 70 },
+  { id: 2, title: 'SEO blog outline prompt', xp: 60, brief: 'Context, heading format, word constraint, no fake statistics.', pass_score: 70 },
+  { id: 3, title: 'Few-shot caption prompt', xp: 70, brief: 'Caption task, 2+ examples, tone, hashtags, {{brand}} variable.', pass_score: 70 },
+  { id: 4, title: 'Email campaign prompt', xp: 80, brief: 'Subject format, {{first_name}}, unsubscribe constraint, CTA.', pass_score: 70 },
+  { id: 5, title: 'Capstone prompt system', xp: 120, brief: 'Independent complete prompt, score 85+, 2+ variables, example, zero criticals.', pass_score: 85 },
+];
+
+function assemble(ws: WS) {
+  const lines: string[] = [];
+  if (ws.role) lines.push(ws.role);
+  if (ws.context) lines.push('\nContext: ' + ws.context);
+  if (ws.audience) lines.push('Audience: ' + ws.audience);
+  if (ws.task) lines.push('\nTask: ' + ws.task);
+  if (ws.tone) lines.push('Tone: ' + ws.tone);
+  if (ws.format) lines.push('Format: ' + ws.format);
+  if (ws.constraints) lines.push('Constraints: ' + ws.constraints);
+  if (ws.examples) lines.push('\nExamples:\n' + ws.examples);
+  let text = lines.join('\n');
+  ws.variables.forEach(v => { if (v.name.trim()) text = text.split(`{{${v.name.trim()}}}`).join(v.value || `{{${v.name}}}`); });
+  return text;
+}
+function localScore(ws: WS) {
+  const has = (s: string, words: string[]) => words.some(w => s.toLowerCase().includes(w));
+  const parts = {
+    role: ws.role.length >= 30 && has(ws.role, ['you are', 'expert', 'senior', 'copywriter', 'marketer']) ? 15 : ws.role ? 8 : 0,
+    context: ws.context.length >= 60 ? 15 : ws.context.length >= 25 ? 9 : ws.context ? 4 : 0,
+    task: ws.task.length >= 50 && has(ws.task, ['write', 'create', 'generate', 'draft']) ? 20 : ws.task.length >= 25 ? 12 : ws.task ? 5 : 0,
+    audience_tone: ws.audience && ws.tone ? 10 : ws.audience || ws.tone ? 5 : 0,
+    format: ws.format.length >= 30 && has(ws.format, ['list', 'table', 'heading', 'character', 'word', 'subject']) ? 15 : ws.format ? 8 : 0,
+    constraints: ws.constraints.length >= 30 && has(ws.constraints, ['no ', 'avoid', 'must', 'maximum', 'never']) ? 15 : ws.constraints ? 8 : 0,
+    examples_variables: ws.examples && ws.variables.some(v => v.name) ? 10 : ws.examples || ws.variables.some(v => v.name) ? 5 : 0,
+  };
+  const all = Object.values(ws).flat().join(' ').toLowerCase();
+  const criticals: string[] = [];
+  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(all) || /\b[6-9]\d{9}\b/.test(all)) criticals.push('Personal data in prompt — remove email/phone');
+  if (all.includes('fake review')) criticals.push('Deceptive content requested');
+  return { score: Object.values(parts).reduce((a, b) => a + b, 0), parts, criticals };
+}
+function localOutput(ws: WS) {
+  const t = ws.task.toLowerCase();
+  if (t.includes('headline') || t.includes('ad')) return '1. Kavya Kurtis — Festive Sale Live\n2. Cotton Kurtis from ₹999\n3. Free Shipping Across India\n4. New Festive Collection\n5. Easy 7-Day Returns\n\nDescription: Shop breathable cotton kurtis. Free shipping, easy returns. Order today!';
+  if (t.includes('blog') || t.includes('seo')) return '# How to Choose Cotton Kurtis for Festive Season\n## Why cotton works in Indian weather\n## 5 styles for office and pooja\n## Size and fabric guide\n## FAQs + CTA';
+  if (t.includes('caption') || t.includes('instagram')) return 'Festive mornings feel better in cotton ✨ New collection live — breathable, bright, ready for pooja to office.\nShop link in bio.\n#KavyaKurtis #CottonKurtis #FestiveWear';
+  if (t.includes('email')) return 'Subject: {{first_name}}, your festive kurtis are here\nPreheader: Cotton styles from ₹999 + free shipping\n\nHi {{first_name}},\nOur festive collection just dropped.\nCTA: Shop the Collection\nFooter: Unsubscribe';
+  return 'Simulated output from your prompt structure. Fact-check every claim before publishing.';
+}
+function diffLines(a: string, b: string) {
+  const A = a.split('\n'), B = b.split('\n');
+  return B.map(line => ({ line, kind: A.includes(line) ? 'same' : 'added' }))
+    .concat(A.filter(l => !B.includes(l)).map(line => ({ line, kind: 'removed' })));
+}
+
+export default function PromptStudio() {
+  const [mode, setMode] = useState<'guided' | 'independent'>('guided');
+  const [ws, setWs] = useState<WS>(() => { try { return JSON.parse(localStorage.getItem('promptstudio-guided') || '') || STARTER; } catch { return STARTER; } });
+  const [output, setOutput] = useState('');
+  const [versions, setVersions] = useState<{ name: string; prompt: string; score: number }[]>(() => { try { return JSON.parse(localStorage.getItem('promptstudio-versions') || '[]'); } catch { return []; } });
+  const [compare, setCompare] = useState(0);
+  const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
+  const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [grade, setGrade] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  const sc = useMemo(() => localScore(ws), [ws]);
+  const prompt = useMemo(() => assemble(ws), [ws]);
+
+  useEffect(() => { localStorage.setItem(`promptstudio-${mode}`, JSON.stringify(ws)); }, [ws, mode]);
+  useEffect(() => { api('/simulators/promptstudio/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
+
+  const switchMode = (m: 'guided' | 'independent') => {
+    setMode(m);
+    try { setWs(JSON.parse(localStorage.getItem(`promptstudio-${m}`) || '') || (m === 'guided' ? STARTER : EMPTY)); }
+    catch { setWs(m === 'guided' ? STARTER : EMPTY); }
+    setGrade(null); setOutput('');
+  };
+  const run = async () => {
+    try { const d = await post('/simulators/promptstudio/run/', { workspace: ws }); setOutput(d.output); setMsg(`Ran simulated AI · ~${d.tokens_estimate} tokens · est ₹${d.cost_estimate_inr}`); }
+    catch { setOutput(localOutput(ws)); setMsg('Ran local simulation (backend not wired yet)'); }
+  };
+  const saveVersion = () => {
+    const v = [...versions, { name: `v${versions.length + 1}`, prompt, score: sc.score }];
+    setVersions(v); localStorage.setItem('promptstudio-versions', JSON.stringify(v)); setMsg(`Saved version v${v.length} (score ${sc.score})`);
+  };
+  const gradeTask = async (t: Task) => {
+    setActiveTask(t);
+    try { const d = await post('/simulators/promptstudio/tasks/grade/', { task_id: t.id, workspace: ws }); setGrade(d); if (d.passed) api('/simulators/promptstudio/tasks/').then(x => setTasks(x.tasks)).catch(() => {}); }
+    catch (e: any) { setGrade({ passed: false, score: sc.score, criteria: [], critical_failures: sc.criticals, note: e?.message || 'Backend not wired — local score only' }); }
+  };
+
+  return (
+    <div className="promptstudio">
+      <header className="ps-head">
+        <div><h2>✍️ Prompt Engineering Studio</h2><p>Module 11 · Tool 17 · Build reusable marketing prompts</p></div>
+        <span className="ps-badge">SIMULATED AI output</span>
+        <div className="ps-mode">
+          <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
+          <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
+        </div>
+      </header>
+      {msg && <div className="ps-toast">{msg}</div>}
+      <div className="ps-grid">
+        <section className="ps-card">
+          <h3>Prompt Builder</h3>
+          {FIELDS.map(f => (
+            <label key={f.key} className="ps-field"><span>{f.label} <small>{f.hint}</small></span>
+              <textarea rows={f.rows} value={ws[f.key]} onChange={e => setWs({ ...ws, [f.key]: e.target.value })} /></label>
+          ))}
+          <h4>🔤 Variables</h4>
+          {ws.variables.map((v, i) => (
+            <div className="ps-var" key={i}>
+              <input value={v.name} placeholder="name" onChange={e => { const vs = [...ws.variables]; vs[i] = { ...v, name: e.target.value }; setWs({ ...ws, variables: vs }); }} />
+              <input value={v.value} placeholder="value" onChange={e => { const vs = [...ws.variables]; vs[i] = { ...v, value: e.target.value }; setWs({ ...ws, variables: vs }); }} />
+              <button onClick={() => setWs({ ...ws, variables: ws.variables.filter((_, j) => j !== i) })}>✕</button>
+            </div>
+          ))}
+          <button className="ps-btn ghost" onClick={() => setWs({ ...ws, variables: [...ws.variables, { name: '', value: '' }] })}>+ Add variable</button>
+        </section>
+
+        <section className="ps-card">
+          <div className="ps-quality">
+            <div className="ps-ring" style={{ background: `conic-gradient(#7c3aed ${sc.score * 3.6}deg,#e5e7eb 0)` }}><span>{sc.score}</span></div>
+            <div><strong>Prompt quality {sc.score}/100</strong>
+              <p>{sc.score >= 85 ? 'Excellent — reusable system prompt' : sc.score >= 70 ? 'Good — mastery level' : sc.score >= 50 ? 'Average — add missing sections' : 'Weak — generic output risk'}</p>
+              {Object.entries(sc.parts).map(([k, v]) => <div key={k} className="ps-bar"><span>{k.replace('_', ' ')}</span><i style={{ width: `${v * 5}%` }} /><b>{v}</b></div>)}
+              {sc.criticals.map(c => <p key={c} className="ps-crit">⛔ {c}</p>)}
+            </div>
+          </div>
+          <h3>Live Prompt Preview</h3>
+          <pre className="ps-preview">{prompt || 'Start typing — your assembled prompt appears here…'}</pre>
+          <div className="ps-actions">
+            <button className="ps-btn" onClick={run}>▶ Run simulated AI</button>
+            <button className="ps-btn ghost" onClick={saveVersion}>Save version</button>
+            <button className="ps-btn ghost" onClick={() => { navigator.clipboard?.writeText(prompt); setMsg('Prompt copied'); }}>Copy prompt</button>
+          </div>
+          {output && <><h3>Simulated Output</h3><pre className="ps-output">{output}</pre><p className="ps-note">⚠️ Fact-check claims, prices and statistics before publishing.</p></>}
+          {versions.length > 0 && <>
+            <h3>Versions & Diff</h3>
+            <select value={compare} onChange={e => setCompare(Number(e.target.value))}>
+              {versions.map((v, i) => <option key={i} value={i}>{v.name} · score {v.score}</option>)}
+            </select>
+            <div className="ps-diff">{diffLines(versions[compare]?.prompt || '', prompt).map((d, i) => <div key={i} className={d.kind}>{d.kind === 'added' ? '+ ' : d.kind === 'removed' ? '− ' : '  '}{d.line || ' '}</div>)}</div>
+          </>}
+        </section>
+      </div>
+
+      <section className="ps-card">
+        <h3>🎓 Mini Tasks — 5 missions · 380 XP</h3>
+        <div className="ps-tasks">
+          {tasks.map(t => (
+            <div key={t.id} className={`ps-task ${t.status || ''}`}>
+              <strong>{t.id}. {t.title}</strong><span>+{t.xp} XP · pass {t.pass_score}+ {t.status ? `· ${t.status}` : ''}</span>
+              <p>{t.brief}</p>
+              <button className="ps-btn" disabled={t.status === 'locked'} onClick={() => gradeTask(t)}>Grade my prompt</button>
+            </div>
+          ))}
+        </div>
+        {grade && activeTask && (
+          <div className={`ps-grade ${grade.passed ? 'pass' : 'fail'}`}>
+            <strong>{grade.passed ? `✅ Task ${activeTask.id} passed +${grade.xp_awarded} XP` : `❌ Task ${activeTask.id} not yet`} · Score {grade.score}/100</strong>
+            {grade.note && <p>{grade.note}</p>}
+            {(grade.criteria || []).map((c: any, i: number) => <div key={i} className="ps-crit-row"><span>{c.met ? '✅' : '⬜'} {c.label}</span><span>Target: {c.target} · Now: {String(c.achieved)}</span></div>)}
+            {(grade.critical_failures || []).map((c: string) => <p key={c} className="ps-crit">⛔ {c}</p>)}
+            {(grade.feedback || []).map((f: string) => <p key={f}>💡 {f}</p>)}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

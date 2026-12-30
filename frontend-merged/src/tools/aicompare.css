@@ -1,0 +1,20 @@
+.aicompare{font-family:Inter,system-ui,sans-serif;color:#17202b;background:#f6f7fb;padding:20px;border-radius:16px}
+.aicompare h2{margin:0}.aicompare .sub{color:#5b6b7d;margin:6px 0 14px}
+.aicompare .badge{background:#fff3cd;border:1px solid #e6c65c;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700}
+.aicompare .tabs,.aicompare .filters{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.aicompare button{border:1px solid #ccd6e4;background:#fff;padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:600}
+.aicompare button.on{background:#5b4bdb;color:#fff;border-color:#5b4bdb}
+.aicompare button.primary{background:#5b4bdb;color:#fff}
+.aicompare select,.aicompare input,.aicompare textarea{padding:9px;border:1px solid #ccd6e4;border-radius:10px;background:#fff}
+.aicompare .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.aicompare .card{background:#fff;border:1px solid #e1e7f0;border-radius:14px;padding:16px;box-shadow:0 2px 8px rgba(20,30,60,.05)}
+.aicompare .card h3{margin:0 0 4px}.aicompare .cat{text-transform:capitalize;color:#5b4bdb;font-weight:800;font-size:12px;letter-spacing:.06em}
+.aicompare .price{font-size:20px;font-weight:800}.aicompare .free{color:#0a7d42;font-weight:800}
+.aicompare .bar{height:8px;background:#e8edf5;border-radius:6px;overflow:hidden}.aicompare .bar i{display:block;height:100%;background:linear-gradient(90deg,#5b4bdb,#00b3a4)}
+.aicompare .score{display:grid;grid-template-columns:74px 1fr 32px;gap:8px;align-items:center;font-size:12px;margin:5px 0}
+.aicompare table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
+.aicompare th,.aicompare td{padding:10px;border-bottom:1px solid #e8edf5;text-align:left;font-size:14px}
+.aicompare .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.aicompare .task{border-left:5px solid #5b4bdb}.aicompare .pass{color:#0a7d42;font-weight:800}.aicompare .fail{color:#c0392b;font-weight:800}
+.aicompare label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:700}
+.aicompare .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}

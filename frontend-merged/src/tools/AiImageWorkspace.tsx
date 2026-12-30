@@ -1,0 +1,166 @@
+import { useMemo, useState } from 'react';
+import { post } from '../api';
+import './aiimage.css';
+
+type GalleryItem = { aspect: string; seed: number; style: string; title: string };
+type WS = {
+  prompt: string; subject: string; style: string; lighting: string; composition: string;
+  aspect: string; negative_prompt: string; seed: number; variations: number;
+  brand_colors: string[]; use_case: string; headline_space: boolean;
+  copyright_checked: boolean; ai_labelled: boolean; gallery: GalleryItem[];
+  selected_variation: number | null; mode: string;
+};
+const GUIDED: WS = {
+  prompt: 'young woman wearing mustard cotton kurti smiling in a bright Coimbatore boutique, fabric texture visible, festive marigold background',
+  subject: 'woman in mustard cotton kurti', style: 'product photography', lighting: 'soft daylight',
+  composition: 'centered hero', aspect: '4:5',
+  negative_prompt: 'blurry, extra fingers, distorted hands, watermark, text, logo',
+  seed: 2026, variations: 4, brand_colors: ['#b45309', '#fef3c7', '#065f46'],
+  use_case: 'instagram post', headline_space: false, copyright_checked: true,
+  ai_labelled: true, gallery: [], selected_variation: 0, mode: 'guided',
+};
+const TASKS = [
+  { id: 1, title: 'Product hero image', xp: 50, brief: '4:5, detailed prompt, style+lighting, negative prompt, 4 variations, checks on.' },
+  { id: 2, title: 'Reel cover with headline space', xp: 60, brief: '9:16 reel cover, negative space top, headline space on.' },
+  { id: 3, title: 'Brand-consistent set', xp: 70, brief: 'Same seed/style, 2+ brand colours, save 3+ to gallery.' },
+  { id: 4, title: 'Copyright-safe rewrite', xp: 70, brief: 'Original subject, negative has watermark+logo, copyright checked.' },
+  { id: 5, title: 'Campaign image set capstone', xp: 100, brief: 'Gallery 3+ aspect ratios, score 85+, zero criticals.' },
+];
+function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return Math.abs(h); }
+
+export function SimulatedArt({ ws, index, small }: { ws: WS; index: number; small?: boolean }) {
+  const seed = ws.seed + index;
+  const h = hash(`${seed}:${ws.prompt}:${index}`);
+  const pal = ws.brand_colors.length >= 2 ? ws.brand_colors : ['#7c3aed', '#ede9fe', '#065f46'];
+  const ratio: Record<string, number> = { '1:1': 1, '4:5': 0.8, '9:16': 0.5625, '16:9': 1.78, '3:2': 1.5 };
+  const w = 300, ht = Math.round(w / (ratio[ws.aspect] || 1));
+  const circles = Array.from({ length: 7 }, (_, i) => ({
+    cx: (hash(`${h}-${i}`) % 260) + 20, cy: (hash(`${h}x${i}`) % Math.max(40, ht - 40)) + 20,
+    r: 14 + (hash(`${h}r${i}`) % 42),
+  }));
+  return (
+    <svg viewBox={`0 0 ${w} ${ht}`} width="100%" role="img" aria-label="Simulated AI illustration"
+      style={{ display: 'block', maxHeight: small ? 150 : 340 }}>
+      <defs><linearGradient id={`g${h % 9999}-${index}`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor={pal[1]} /><stop offset="100%" stopColor={pal[0]} />
+      </linearGradient></defs>
+      <rect width={w} height={ht} fill={`url(#g${h % 9999}-${index})`} />
+      {circles.map((c, i) => <circle key={i} cx={c.cx} cy={c.cy} r={c.r} fill={i % 2 ? pal[2] : pal[0]} opacity={0.28 + (i % 3) * 0.18} />)}
+      <ellipse cx={150} cy={ht * 0.46} rx={52} ry={ht * 0.3} fill={pal[0]} opacity="0.9" />
+      <circle cx={150} cy={ht * 0.24} r={26} fill="#f2c9a0" />
+      <path d={`M98 ${ht * 0.82} Q150 ${ht * 0.42} 202 ${ht * 0.82} Z`} fill={pal[2]} opacity="0.92" />
+      {ws.headline_space && <rect x={18} y={14} width={264} height={ht * 0.2} rx={10} fill="#ffffff" opacity="0.75" />}
+      <text x={150} y={ht - 14} textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff">
+        {(ws.subject || 'AI illustration').slice(0, 34)}
+      </text>
+    </svg>
+  );
+}
+
+export default function AiImageWorkspace() {
+  const [ws, setWs] = useState<WS>(() => {
+    try { return { ...GUIDED, ...JSON.parse(localStorage.getItem('aiimage-draft') || '{}') }; }
+    catch { return GUIDED; }
+  });
+  const [generated, setGenerated] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  const [taskId, setTaskId] = useState(1);
+  const [passed, setPassed] = useState<number[]>(() => JSON.parse(localStorage.getItem('aiimage-passed') || '[]'));
+  const set = (patch: Partial<WS>) => setWs(prev => {
+    const next = { ...prev, ...patch };
+    localStorage.setItem('aiimage-draft', JSON.stringify(next)); return next;
+  });
+  const score = useMemo(() => {
+    let s = Math.min(25, ws.prompt.split(/\s+/).filter(Boolean).length * 1.2 + (ws.subject ? 5 : 0));
+    s += (ws.style ? 10 : 0) + (ws.lighting ? 10 : 0) + (ws.composition ? 10 : 0) + 10;
+    s += Math.min(15, ws.negative_prompt.split(',').filter(x => x.trim()).length * 3);
+    s += (ws.brand_colors.length >= 2 ? 5 : 0) + (ws.copyright_checked ? 5 : 0) + (ws.ai_labelled ? 5 : 0);
+    s += Math.min(10, ws.variations + ws.gallery.length * 2);
+    return Math.round(s);
+  }, [ws]);
+  const copyrightHit = /mickey|disney|marvel|pokemon|harry potter|nike logo|celebrity face/i.test(ws.prompt);
+
+  async function generate() {
+    setGenerated(true);
+    try { setResult(await post('/simulators/aiimage/simulate/', { workspace: ws, attempt_id: `ui-${Date.now()}` })); }
+    catch { setResult({ score, feedback: ['Backend offline — local simulated score shown.'] }); }
+  }
+  function saveToGallery() {
+    set({ gallery: [...ws.gallery, { aspect: ws.aspect, seed: ws.seed, style: ws.style, title: ws.subject || 'AI image' }] });
+  }
+  async function grade() {
+    try {
+      const r: any = await post('/simulators/aiimage/tasks/grade/', { task_id: taskId, workspace: ws, attempt_id: `ui-${Date.now()}` });
+      setResult(r);
+      if (r.passed) { const p = [...new Set([...passed, taskId])]; setPassed(p); localStorage.setItem('aiimage-passed', JSON.stringify(p)); }
+    } catch (e: any) { setResult({ feedback: [e.message || 'Grade failed — pass previous task first / backend offline.'] }); }
+  }
+  const sel = (label: string, key: keyof WS, options: string[]) => (
+    <div><label>{label}</label><select value={String(ws[key])} onChange={e => set({ [key]: e.target.value } as Partial<WS>)}>
+      <option value="">Select…</option>{options.map(o => <option key={o}>{o}</option>)}</select></div>
+  );
+  return (
+    <div className="aiimage">
+      <h2>AI Image Generation Workspace <span className="sim">SIMULATED · Module 10</span></h2>
+      <p>Prompt → variations → select → gallery. Art below is simulated SVG from your prompt + seed, not a real image model.</p>
+      <div className="warn"><strong>Copyright warning:</strong> never prompt copyrighted characters, brand logos, or a real person's face.
+        Label saved images “AI-generated illustration”, never real product photos.
+        {copyrightHit && <strong style={{ color: '#b91c1c' }}> ⚠ Your prompt contains a copyrighted term — rewrite it.</strong>}</div>
+      <div className="grid">
+        <section className="card">
+          <label>Prompt</label>
+          <textarea rows={4} value={ws.prompt} onChange={e => set({ prompt: e.target.value })} />
+          <label>Subject</label><input value={ws.subject} onChange={e => set({ subject: e.target.value })} />
+          <div className="row">{sel('Style', 'style', ['product photography', 'lifestyle photography', 'flat illustration', '3d render', 'minimal poster', 'festive campaign'])}
+            {sel('Lighting', 'lighting', ['soft daylight', 'studio softbox', 'golden hour', 'bright ecommerce', 'moody rim light'])}</div>
+          <div className="row">{sel('Composition', 'composition', ['centered hero', 'rule of thirds', 'flat lay', 'close-up detail', 'negative space top for headline', 'negative space left for copy'])}
+            {sel('Aspect ratio', 'aspect', ['1:1', '4:5', '9:16', '16:9', '3:2'])}</div>
+          <div className="row">{sel('Use case', 'use_case', ['instagram post', 'reel cover', 'ad creative', 'website banner', 'product listing', 'story'])}
+            <div><label>Variations</label><input type="number" min={1} max={8} value={ws.variations}
+              onChange={e => set({ variations: Number(e.target.value) })} /></div></div>
+          <label>Negative prompt</label>
+          <input value={ws.negative_prompt} onChange={e => set({ negative_prompt: e.target.value })} placeholder="blurry, extra fingers, watermark, text, logo" />
+          <div className="row">
+            <div><label>Seed (same seed = consistent set)</label><input type="number" value={ws.seed} onChange={e => set({ seed: Number(e.target.value) })} /></div>
+            <div><label>Brand colours (comma hex)</label><input value={ws.brand_colors.join(',')}
+              onChange={e => set({ brand_colors: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} /></div>
+          </div>
+          <label className="check"><input type="checkbox" checked={ws.headline_space} onChange={e => set({ headline_space: e.target.checked })} /> Leave headline space</label>
+          <label className="check"><input type="checkbox" checked={ws.copyright_checked} onChange={e => set({ copyright_checked: e.target.checked })} /> Copyright checked — original subject</label>
+          <label className="check"><input type="checkbox" checked={ws.ai_labelled} onChange={e => set({ ai_labelled: e.target.checked })} /> Label as AI-generated illustration</label>
+          <button onClick={generate}>Generate variations</button>
+          <button className="ghost" onClick={() => set({ seed: ws.seed + 100 })}>New seed</button>
+          <button className="ghost" onClick={saveToGallery}>Save selected to gallery</button>
+          <p><strong>Prompt score: {score}/100</strong> {score >= 70 ? '· mastery level' : '· add detail/style/negative prompt'}</p>
+          {result?.feedback?.map((f: string, i: number) => <p key={i} className="unmet">{f}</p>)}
+          {result?.critical_failures?.map((c: any, i: number) => <p key={i} className="unmet">Critical: {c.message}</p>)}
+        </section>
+        <section>
+          <div className="card"><h3>Variations {generated ? '' : '(press Generate)'}</h3>
+            <div className="vars">{Array.from({ length: ws.variations }, (_, i) => (
+              <div key={i} className={`var ${ws.selected_variation === i ? 'sel' : ''}`} onClick={() => set({ selected_variation: i })}>
+                <SimulatedArt ws={ws} index={i} />
+                <footer>Variation {i + 1} · seed {ws.seed + i} · {ws.aspect}<br />AI-generated illustration (simulated)</footer>
+              </div>))}</div></div>
+          <div className="card" style={{ marginTop: 16 }}><h3>Gallery ({ws.gallery.length})</h3>
+            <div className="gallery">{ws.gallery.map((g, i) => (
+              <div className="gitem" key={i}><SimulatedArt ws={{ ...ws, aspect: g.aspect, seed: g.seed, style: g.style }} index={0} small />
+                <div style={{ padding: 6 }}>{g.title}<br />{g.aspect} · seed {g.seed}</div></div>))}
+              {!ws.gallery.length && <p>No saved images yet. Generate, select, save.</p>}</div></div>
+          <div className="card" style={{ marginTop: 16 }}><h3>Mini tasks — 5 missions, 350 XP</h3>
+            {TASKS.map(t => (
+              <div className="task" key={t.id}>
+                <strong>{t.id}. {t.title}</strong> · {t.xp} XP {passed.includes(t.id) ? '✅ Passed' : ''}
+                <div>{t.brief}</div>
+                <button className="ghost" onClick={() => setTaskId(t.id)}>Select task {t.id}</button>
+              </div>))}
+            <button onClick={grade}>Grade task {taskId}</button>
+            {result?.checks?.map((c: any, i: number) => (
+              <p key={i} className={c.met ? 'met' : 'unmet'}>{c.met ? '✓' : '✗'} {c.criterion} — target {String(c.target)}, achieved {String(c.achieved)}</p>))}
+            {result?.passed && <p className="met"><strong>Passed! +{result.xp} XP</strong></p>}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
