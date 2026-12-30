@@ -37,6 +37,7 @@ export default function App() {
   if (!user) return <AuthPage health={health} onLogin={setUser} />;
 
   const goModule = (n: number) => { setModuleNo(n); setPage('module'); };
+  const fullBleed = !['dashboard','module','assessment','leaderboard','staff'].includes(page);
   const isStaff = ['staff', 'faculty', 'college_admin', 'admin'].includes(user.role);
 
   return (
@@ -70,7 +71,7 @@ export default function App() {
           <button onClick={() => { clearTokens(); setUser(null); }}>Logout</button>
         </div>
       </aside>
-      <main>
+      <main className={fullBleed ? 'fullbleed' : ''}>
         {page === 'dashboard' && <Dashboard onOpen={goModule} />}
         {page === 'module' && <ModulePage n={moduleNo} onAssess={() => setPage('assessment')} onBack={() => setPage('dashboard')} />}
         {page === 'assessment' && <AssessmentPage n={moduleNo} onBack={() => setPage('dashboard')} />}

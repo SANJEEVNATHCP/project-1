@@ -4,10 +4,10 @@
   --sl-teal:#0f766e; --sl-teal-dark:#115e59; --sl-coral:#e05252;
   --sl-ink:#1f2430; --sl-muted:#5d6472; --sl-border:#dde3e0; --sl-bg:#f4f7f6;
   --sl-green:#137333; --sl-red:#b3261e; --sl-warn-bg:#fef3e2;
-  width:min(1280px,calc(100vw - 292px)); min-width:0; margin:-6px 0 0 -6px;
+  width:100%;min-width:0;min-height:100%;margin:0;
   background:var(--sl-bg); color:var(--sl-ink);
-  border:1px solid var(--sl-border); border-radius:14px; overflow:hidden;
-  font-size:14px; line-height:1.45; box-shadow:0 10px 34px rgba(0,0,0,.35);
+  border:1px solid var(--sl-border); border-radius:0; overflow:hidden;
+  font-size:14px; line-height:1.45; 
 }
 .sociallab *{box-sizing:border-box}
 .sociallab h2{font-size:21px;margin:0 0 12px;font-weight:650}

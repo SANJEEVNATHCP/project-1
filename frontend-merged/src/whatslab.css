@@ -6,10 +6,10 @@
   --wl-ink:#1f2a28; --wl-muted:#5b6b68; --wl-border:#d8e6e2; --wl-bg:#f2f7f5;
   --wl-green:#15803d; --wl-yellow:#b45309; --wl-red:#b3261e; --wl-warn-bg:#fef3e2;
   --wl-chat-bg:#ece5d8; --wl-bubble-me:#d9f2c2;
-  width:min(1280px,calc(100vw - 292px)); min-width:0; margin:-6px 0 0 -6px;
+  width:100%;min-width:0;min-height:100%;margin:0;
   background:var(--wl-bg); color:var(--wl-ink);
-  border:1px solid var(--wl-border); border-radius:14px; overflow:hidden;
-  font-size:14px; line-height:1.45; box-shadow:0 10px 34px rgba(0,0,0,.35);
+  border:1px solid var(--wl-border); border-radius:0; overflow:hidden;
+  font-size:14px; line-height:1.45; 
 }
 .whatslab *{box-sizing:border-box}
 .whatslab h2{font-size:21px;margin:0 0 12px;font-weight:650}

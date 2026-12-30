@@ -3,10 +3,10 @@
 .adlab{
   --al-blue:#1a73e8; --al-blue-dark:#1557b0; --al-ink:#202124; --al-muted:#5f6368;
   --al-border:#dadce0; --al-bg:#f8f9fa; --al-green:#137333; --al-red:#b3261e; --al-amber:#b06000;
-  width:min(1240px,calc(100vw - 292px)); margin:-6px 0 0 -6px;
+  width:100%;min-width:0;min-height:100%;margin:0;
   background:var(--al-bg); color:var(--al-ink); border:1px solid var(--al-border);
-  border-radius:14px; overflow:hidden; font-size:14px; line-height:1.45;
-  box-shadow:0 10px 34px rgba(0,0,0,.35);
+  border-radius:0; overflow:hidden; font-size:14px; line-height:1.45;
+  
 }
 .adlab *{box-sizing:border-box}
 .adlab h2{font-size:21px;margin:0;font-weight:600}

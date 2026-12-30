@@ -11,7 +11,7 @@
   --pe-green:#15803d; --pe-green-soft:#ecfdf3;
   --pe-amber:#b45309; --pe-amber-soft:#fffbeb;
   --pe-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  min-height:100%; padding:0 22px 28px; color:var(--pe-text);
+  width:100%;min-height:100%; padding:0 22px 28px; color:var(--pe-text);
   background:
     linear-gradient(90deg,rgba(15,118,110,.045) 1px,transparent 1px) 0 0/28px 28px,
     var(--pe-canvas);

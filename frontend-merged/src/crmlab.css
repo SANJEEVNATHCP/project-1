@@ -4,10 +4,10 @@
   --cl-teal:#0f766e; --cl-teal-dark:#134e4a; --cl-coral:#ea580c;
   --cl-ink:#1c2422; --cl-muted:#5b6b67; --cl-border:#d8e4e0; --cl-bg:#f4f8f7;
   --cl-green:#137333; --cl-red:#b3261e; --cl-warn-bg:#fef3e2;
-  width:min(1280px,calc(100vw - 292px)); min-width:0; margin:-6px 0 0 -6px;
+  width:100%;min-width:0;min-height:100%;margin:0;
   background:var(--cl-bg); color:var(--cl-ink);
-  border:1px solid var(--cl-border); border-radius:14px; overflow:hidden;
-  font-size:14px; line-height:1.45; box-shadow:0 10px 34px rgba(0,0,0,.35);
+  border:1px solid var(--cl-border); border-radius:0; overflow:hidden;
+  font-size:14px; line-height:1.45; 
 }
 .crmlab *{box-sizing:border-box}
 .crmlab h2{font-size:21px;margin:0 0 12px;font-weight:650}

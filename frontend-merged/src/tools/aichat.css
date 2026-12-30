@@ -3,7 +3,7 @@
    Dark: canvas #212121, sidebar #171717, composer #2f2f2f, text #ececec.
    Light: canvas #fff, sidebar #f9f9f9, composer #fff, text #0d0d0d. */
 .aichat{--bg:#212121;--side:#171717;--surface:#2f2f2f;--hover:#2a2a2a;--text:#ececec;--muted:#b4b4b4;--faint:#8e8e8e;--border:rgba(255,255,255,.1);--bubble:#2f2f2f;--send:#fff;--send-text:#000;
- display:flex;height:calc(100vh - 40px);min-height:640px;border-radius:16px;overflow:hidden;background:var(--bg);color:var(--text);
+ display:flex;width:100%;height:100vh;min-height:100vh;border-radius:0;overflow:hidden;background:var(--bg);color:var(--text);
  font-family:ui-sans-system,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px}
 .aichat.light{--bg:#fff;--side:#f9f9f9;--surface:#fff;--hover:#ececec;--text:#0d0d0d;--muted:#5d5d5d;--faint:#8e8e8e;--border:rgba(0,0,0,.1);--bubble:#f4f4f4;--send:#000;--send-text:#fff}
 .aichat *{box-sizing:border-box}

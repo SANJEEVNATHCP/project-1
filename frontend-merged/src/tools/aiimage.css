@@ -1,5 +1,5 @@
 /* Dark gallery theme tracing image-generation console workflow patterns; original styling, no logos/assets */
-.aiimage{font-family:Inter,system-ui,sans-serif;color:#ececf1;background:#0b0b10;padding:0 22px 190px;border-radius:16px;min-height:80vh}
+.aiimage{font-family:Inter,system-ui,sans-serif;color:#ececf1;background:#0b0b10;width:100%;padding:0 22px 190px;border-radius:0;min-height:100%}
 .aiimage .topbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:22px;padding:16px 4px;background:rgba(11,11,16,.92);backdrop-filter:blur(10px);border-bottom:1px solid #23232e}
 .aiimage .brand{font-size:19px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
 .aiimage .orb{width:22px;height:22px;border-radius:50%;background:conic-gradient(from 40deg,#f59e0b,#ec4899,#6366f1,#10b981,#f59e0b);display:inline-block}

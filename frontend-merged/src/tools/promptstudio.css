@@ -1,5 +1,5 @@
 /* Playground-style: white, hairline gray borders, black submit, monospace prompt/output. No vendor logo/assets. */
-.promptstudio{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;color:#0d0d0d;background:#fff;border:1px solid #e5e5e5;border-radius:8px;overflow:hidden;max-width:1440px;margin:auto;font-size:14px}
+.promptstudio{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;color:#0d0d0d;background:#fff;border:none;border-radius:0;overflow:hidden;width:100%;min-height:100%;max-width:none;margin:0;font-size:14px}
 .ps-topbar{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid #e5e5e5;background:#fff;flex-wrap:wrap}
 .ps-title{display:flex;flex-direction:column;line-height:1.25}.ps-title strong{font-size:15px;font-weight:600}.ps-title span{font-size:12px;color:#6e6e6e}
 .ps-badge{font-size:11px;font-weight:600;letter-spacing:.04em;color:#6e6e6e;border:1px solid #e5e5e5;border-radius:999px;padding:3px 9px;background:#f9f9f9}

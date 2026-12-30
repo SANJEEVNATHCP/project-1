@@ -1,7 +1,7 @@
 /* Personal Prompt Library — workspace/doc-editor style tracing:
    warm off-white sidebar, near-black warm text, hairline borders,
    pastel tags, blue primary. Own branding, no vendor logo/assets. */
-.promptlibrary{--pl-text:#37352f;--pl-muted:rgba(55,53,47,.65);--pl-faint:rgba(55,53,47,.45);--pl-hover:rgba(55,53,47,.08);--pl-active:rgba(55,53,47,.12);--pl-border:#e9e9e7;--pl-side:#f7f7f5;--pl-blue:#2383e2;font-family:ui-sans-system,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--pl-text);background:#fff;padding:0;border:1px solid var(--pl-border);border-radius:8px;overflow:hidden;font-size:14px;line-height:1.5}
+.promptlibrary{--pl-text:#37352f;--pl-muted:rgba(55,53,47,.65);--pl-faint:rgba(55,53,47,.45);--pl-hover:rgba(55,53,47,.08);--pl-active:rgba(55,53,47,.12);--pl-border:#e9e9e7;--pl-side:#f7f7f5;--pl-blue:#2383e2;font-family:ui-sans-system,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--pl-text);width:100%;min-height:100%;background:#fff;padding:0;border:none;border-radius:0;overflow:hidden;font-size:14px;line-height:1.5}
 .promptlibrary h2{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}
 .promptlibrary h3,.promptlibrary h4{font-weight:600}
 .promptlibrary p{color:var(--pl-muted)}

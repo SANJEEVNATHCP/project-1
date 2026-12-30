@@ -1,5 +1,5 @@
 /* PosterTeach — visual teaching lesson, scoped .posterteach */
-.posterteach{--pt-ink:#241332;--pt-muted:#6b5b7a;--pt-brand:#8e3a9e;--pt-accent:#e4572e;--pt-gold:#f2b705;--pt-card:#fff;--pt-line:#eadff2;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--pt-ink);padding:20px;max-width:1180px;margin:0 auto}
+.posterteach{--pt-ink:#241332;--pt-muted:#6b5b7a;--pt-brand:#8e3a9e;--pt-accent:#e4572e;--pt-gold:#f2b705;--pt-card:#fff;--pt-line:#eadff2;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--pt-ink);padding:20px;width:100%;max-width:none;margin:0;min-height:100%;background:#fdfaff}
 .posterteach *{box-sizing:border-box}
 .pt-hero{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;background:linear-gradient(120deg,#3b1450,#8e3a9e 60%,#e4572e);color:#fff;border-radius:18px;padding:26px 28px}
 .pt-hero h2{margin:8px 0;font-size:32px;line-height:1.15}

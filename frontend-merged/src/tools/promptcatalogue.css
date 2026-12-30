@@ -3,7 +3,7 @@
    search hero, category chips, thumbnail card grid, product-detail panel. */
 .pcat{--pc:#4f46e5;--pc2:#7c3aed;--bg:#ffffff;--soft:#f8f8fb;--card:#fff;--ink:#111118;
   --mut:#6b7280;--line:#e7e7ee;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
-  color:var(--ink);background:var(--bg);min-height:100%;padding:0 22px 28px;box-sizing:border-box}
+  color:var(--ink);background:var(--bg);width:100%;min-height:100%;padding:0 22px 28px;box-sizing:border-box}
 .pcat *{box-sizing:border-box}
 .pcat button{font:inherit}
 

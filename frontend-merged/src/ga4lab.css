@@ -4,10 +4,10 @@
   --gl-teal:#0f766e; --gl-teal-dark:#115e59; --gl-orange:#e8710a; --gl-ink:#1f2937;
   --gl-muted:#5f6b7a; --gl-border:#d9e2ec; --gl-bg:#f4f7f9; --gl-green:#137333;
   --gl-red:#b3261e; --gl-amber:#b06000; --gl-purple:#7c3aed;
-  width:min(1280px,calc(100vw - 292px)); min-width:0; margin:-6px 0 0 -6px;
+  width:100%;min-width:0;min-height:100%;margin:0;
   background:var(--gl-bg); color:var(--gl-ink); border:1px solid var(--gl-border);
-  border-radius:14px; overflow:hidden; font-size:14px; line-height:1.45;
-  box-shadow:0 10px 34px rgba(0,0,0,.35);
+  border-radius:0; overflow:hidden; font-size:14px; line-height:1.45;
+  
 }
 .ga4lab *{box-sizing:border-box}
 .ga4lab h2{font-size:21px;margin:0;font-weight:650}

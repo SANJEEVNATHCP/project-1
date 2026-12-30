@@ -1,7 +1,7 @@
 /* AI directory style traced from Futurepedia / There's An AI For That workflow:
    task-first hero search, category pills w/ counts, pricing filters,
    ranked tool cards w/ stars, saves, pricing badges. Own branding, no logos/assets. */
-.aicompare{font-family:Inter,system-ui,-apple-system,sans-serif;color:#111827;background:#fff;padding:0 0 24px;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb}
+.aicompare{font-family:Inter,system-ui,-apple-system,sans-serif;color:#111827;background:#fff;width:100%;min-height:100%;padding:0 0 24px;border-radius:0;overflow:hidden;border:none}
 .aicompare .dir-top{display:flex;gap:18px;align-items:center;padding:12px 20px;border-bottom:1px solid #eef0f4;font-size:14px;font-weight:600;color:#374151;flex-wrap:wrap}
 .aicompare .dir-brand{font-weight:900;font-size:17px;background:linear-gradient(90deg,#6d28d9,#2563eb);-webkit-background-clip:text;background-clip:text;color:transparent}
 .aicompare .dir-saved{margin-left:auto;color:#6d28d9}
