@@ -220,3 +220,114 @@ class AdLabApiTests(APITestCase):
         self.assertEqual(submit.status_code, 200)
         self.assertTrue(submit.data["result"]["mastery_eligible"])
         self.assertEqual(len(submit.data["result"]["daily_series"]), 30)
+
+
+def cheap_campaign():
+    """Efficient campaign that should pass every AdLab task."""
+    c = good_campaign()
+    c["campaign"].update(locations=["Coimbatore"], radius_km=25,
+                         daily_budget_inr=650)
+    c["ad_groups"][0]["keywords"] = [
+        kw("cotton saree for daily wear", "exact"),
+        kw("palazzo pants for women", "exact"),
+        kw("kids clothing online", "exact"),
+        kw("discount clothes online", "phrase")]
+    c["ad_groups"][1]["keywords"] = [
+        kw("linen shirt for men", "exact"),
+        kw("formal shirts for men", "phrase"),
+        kw("mens cotton shirt online", "exact"),
+        kw("women ethnic wear online", "phrase")]
+    c["negatives"] = ["free", "jobs", "wholesale", "diy", "stitching"]
+    return c
+
+
+class AdLabTaskTests(SimpleTestCase):
+    def test_ten_sequential_tasks_defined(self):
+        from apps.simulators.tasks import TASKS, TOTAL_XP, public_tasks
+        self.assertEqual([t["id"] for t in TASKS], list(range(1, 11)))
+        self.assertEqual(TOTAL_XP, sum(t["xp"] for t in TASKS))
+        self.assertEqual(public_tasks()["total_xp"], TOTAL_XP)
+        for task in TASKS:
+            self.assertTrue(task["brief"] and task["objective"])
+            self.assertGreater(task["xp"], 0)
+            self.assertGreaterEqual(len(task["criteria"]), 3)
+            for crit in task["criteria"]:
+                self.assertIn(crit["step"], range(7))
+                self.assertTrue(crit["hint"])
+
+    def test_good_campaign_passes_all_tasks(self):
+        from apps.simulators.tasks import grade_task
+        for task_id in range(1, 11):
+            campaign = cheap_campaign()
+            if task_id == 9:
+                winner = copy.deepcopy(campaign["ad_groups"][0])
+                winner["name"] = "Cotton Sarees (scaled)"
+                campaign["ad_groups"].append(winner)
+            report = grade_task(task_id, campaign, explanation_correct=True)
+            self.assertTrue(report["passed"],
+                            f"task {task_id}: {report['criteria']}")
+            self.assertEqual(report["score"], 100)
+            self.assertEqual(report["xp_awarded"], report["xp"])
+            self.assertTrue(all(c["passed"] for c in report["criteria"]))
+
+    def test_broken_campaign_fails_task_8_with_feedback(self):
+        from apps.simulators.tasks import grade_task
+        broken = cheap_campaign()
+        broken["campaign"]["daily_budget_inr"] = 1000
+        broken["tracking_enabled"] = False
+        broken["negatives"] = []
+        for group in broken["ad_groups"]:
+            for keyword in group["keywords"]:
+                keyword["match_type"] = "broad"
+            group["ad"]["headlines"] = ["Sale"]
+        report = grade_task(8, broken)
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["xp_awarded"], 0)
+        failed = [c for c in report["criteria"] if not c["passed"]]
+        self.assertTrue(failed)
+        self.assertTrue(all(c["feedback"] for c in failed))
+
+    def test_task10_needs_explanation_and_independent(self):
+        from apps.simulators.tasks import grade_task
+        no_explain = grade_task(10, cheap_campaign())
+        self.assertFalse(no_explain["passed"])
+        guided = cheap_campaign()
+        guided["mode"] = "guided"
+        self.assertFalse(grade_task(10, guided, explanation_correct=True)["passed"])
+        self.assertIsNone(grade_task(99, cheap_campaign()))
+
+
+class AdLabTaskApiTests(APITestCase):
+    def test_task_list_grade_unlock_and_progress(self):
+        user = get_user_model().objects.create_user(
+            username="tasks", email="tasks@test.com", password="StrongPass123!")
+        self.client.force_authenticate(user)
+        listing = self.client.get("/api/v1/simulators/adlab/tasks/")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.data["tasks"]), 10)
+        self.assertEqual(listing.data["xp_earned"], 0)
+        # Task 2 locked before task 1 passes.
+        locked = self.client.post("/api/v1/simulators/adlab/tasks/grade/",
+                                  {"task_id": 2, "inputs": cheap_campaign()},
+                                  format="json")
+        self.assertEqual(locked.status_code, 403)
+        # Pass task 1, then task 2 unlocks and progress/XP persist.
+        graded = self.client.post("/api/v1/simulators/adlab/tasks/grade/",
+                                  {"task_id": 1, "inputs": cheap_campaign(),
+                                   "attempt_id": "t1-a"},
+                                  format="json")
+        self.assertEqual(graded.status_code, 200)
+        self.assertTrue(graded.data["passed"])
+        self.assertEqual(graded.data["next_task_id"], 2)
+        graded2 = self.client.post("/api/v1/simulators/adlab/tasks/grade/",
+                                   {"task_id": 2, "inputs": cheap_campaign(),
+                                    "attempt_id": "t2-a"},
+                                   format="json")
+        self.assertEqual(graded2.status_code, 200)
+        self.assertTrue(graded2.data["passed"])
+        listing = self.client.get("/api/v1/simulators/adlab/tasks/")
+        self.assertEqual(listing.data["passed_count"], 2)
+        self.assertEqual(listing.data["xp_earned"], 50 + 60)
+        bad = self.client.post("/api/v1/simulators/adlab/tasks/grade/",
+                               {"task_id": 99, "inputs": {}}, format="json")
+        self.assertEqual(bad.status_code, 400)
