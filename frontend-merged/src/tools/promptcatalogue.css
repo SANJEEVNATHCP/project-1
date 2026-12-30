@@ -126,3 +126,7 @@
 .pcat-gradebar .pcat-primary{width:auto}
 @media(max-width:640px){.pcat{padding:0 14px 22px}.pcat-hero{padding:28px 4px 20px}
   .pcat-task{flex-direction:column;align-items:stretch}.pcat-preview{position:static}}
+.pcat-empty{grid-column:1/-1;text-align:center;padding:48px 20px;border:1.5px dashed #d4d4d8;border-radius:18px;background:#fafafa}
+.pcat-empty h3{margin:0 0 8px;font-size:20px}
+.pcat-empty p{color:#52525b;margin:0 0 18px}
+.pcat-clear{width:auto;padding:11px 22px;cursor:pointer;font-weight:700}

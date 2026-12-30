@@ -115,7 +115,24 @@ export default function PromptCatalogue() {
       : sort === 'module' ? a.module - b.module || b.rating - a.rating
       : sort === 'title' ? a.title.localeCompare(b.title) : b.rating - a.rating);
   }, [templates, ws.search, difficulty, sort]);
-  const sel = templates.find(t => t.id === selectedId) || filtered[0] || templates[0];
+  const visible = tab === 'collection'
+    ? filtered.filter(t => ws.collection.includes(t.id)) : filtered;
+  // Preview must always match the visible results: if the selected template
+  // is filtered out, auto-select the first result; if none, show no preview.
+  const sel = visible.find(t => t.id === selectedId) || visible[0];
+  useEffect(() => {
+    if (tab === 'tasks') return;
+    if (!visible.length) {
+      if (selectedId) { setSelectedId(''); setValues({}); setResult(null); }
+    } else if (!visible.some(t => t.id === selectedId)) {
+      setSelectedId(visible[0].id); setValues({}); setResult(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible.map(t => t.id).join(','), tab]);
+  const clearFilters = () => {
+    setDifficulty(''); setSort('rating'); setTab('catalogue');
+    setWs(w => ({ ...w, search: { query: '', module: '', category: '' } }));
+  };
   const toggle = (key: 'favorites' | 'collection', id: string) =>
     setWs(w => ({ ...w, [key]: w[key].includes(id) ? w[key].filter(x => x !== id) : [...w[key], id] }));
   const open = (id: string) => { setSelectedId(id); setValues({}); setResult(null);
@@ -189,7 +206,7 @@ export default function PromptCatalogue() {
 
     {tab !== 'tasks' && <>
       <section className="pcat-filters">
-        <span className="pcat-count">{(tab === 'collection' ? filtered.filter(t => ws.collection.includes(t.id)) : filtered).length} results</span>
+        <span className="pcat-count">{visible.length} results</span>
         <select value={ws.search.module} onChange={e => setWs(w => ({ ...w, search: { ...w.search, module: e.target.value } }))}>
           <option value="">All modules</option>
           {Array.from({ length: 18 }, (_, i) => i + 1).map(m =>
@@ -208,7 +225,7 @@ export default function PromptCatalogue() {
       </section>
       <div className="pcat-layout">
         <section className="pcat-grid">
-          {(tab === 'collection' ? filtered.filter(t => ws.collection.includes(t.id)) : filtered).map(t =>
+          {visible.map(t =>
             <article key={t.id} className={'pcat-card' + (sel?.id === t.id ? ' sel' : '')}>
               <button className="pcat-thumb" onClick={() => open(t.id)}
                 style={{ background: `linear-gradient(135deg, hsl(${thumbHue(t)} 85% 62%), hsl(${(thumbHue(t) + 70) % 360} 85% 45%))` }}
@@ -231,8 +248,15 @@ export default function PromptCatalogue() {
               </div>
               </div>
             </article>)}
-          {!filtered.length && <p>No templates match — clear search or filters.</p>}
-          {tab === 'collection' && !ws.collection.length && <p>Collection empty. Add templates from the catalogue.</p>}
+          {!visible.length && <div className="pcat-empty">
+            <h3>{tab === 'collection' && !ws.collection.length
+              ? 'Your collection is empty' : 'No templates match'}</h3>
+            <p>{tab === 'collection' && !ws.collection.length
+              ? 'Add templates from the catalogue to see them here.'
+              : 'No template matches this search + filter combination. Try removing one filter.'}</p>
+            <button className="pcat-primary pcat-clear" onClick={clearFilters}>
+              Clear search &amp; filters</button>
+          </div>}
         </section>
 
         {sel && <aside className="pcat-preview">
