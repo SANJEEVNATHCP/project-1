@@ -625,10 +625,12 @@ export default function SocialLab() {
         </div>
       </div>
       <div className="sl-layout">
-        <nav className="sl-nav">
-          {VIEWS.map(v => (
-            <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => setView(v.id)}>{v.label}</button>
-          ))}
+        <nav className="sl-nav sl-right-panel" aria-label="Section navigation">
+          <label className="sl-nav-label">Section
+            <select className="sl-nav-select" value={view} onChange={e => setView(e.target.value as View)}>
+              {VIEWS.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+            </select>
+          </label>
           <div className="sl-nav-score">
             <small>Rubric score</small><strong>{sim.total}/100</strong>
             <div className="sl-bar"><i style={{ width: `${sim.total}%` }} /></div>

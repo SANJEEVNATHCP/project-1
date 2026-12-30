@@ -90,6 +90,7 @@ export default function PromptStudio() {
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [grade, setGrade] = useState<any>(null);
   const [msg, setMsg] = useState('');
+  const [view, setView] = useState<'workspace' | 'tasks'>('workspace');
   const sc = useMemo(() => localScore(ws), [ws]);
   const prompt = useMemo(() => assemble(ws), [ws]);
 
@@ -121,14 +122,11 @@ export default function PromptStudio() {
       <header className="ps-topbar">
         <div className="ps-title"><strong>Prompt Studio</strong><span>Module 11 · Tool 17</span></div>
         <span className="ps-badge">SIMULATED</span>
-        <div className="ps-mode">
-          <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
-          <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-        </div>
         <button className="ps-submit" onClick={run}>Submit <span>⌘↵</span></button>
       </header>
       {msg && <div className="ps-toast">{msg}</div>}
-      <div className="ps-layout">
+      <div className="ps-workspace"><div className="ps-main">
+      {view === 'workspace' && <div className="ps-layout">
         <aside className="ps-params">
           <div className="ps-param-head">Parameters</div>
           <div className="ps-quality">
@@ -172,9 +170,9 @@ export default function PromptStudio() {
           {output ? <><pre className="ps-output">{output}</pre><p className="ps-note">⚠️ Fact-check claims, prices and statistics before publishing.</p></>
             : <div className="ps-empty">Run the prompt to see simulated output here.<br /><small>SIMULATED AI output — no real model call.</small></div>}
         </section>
-      </div>
+      </div>}
 
-      <section className="ps-tasks-wrap">
+      {view === 'tasks' && <section className="ps-tasks-wrap">
         <h3>Mini Tasks — 5 missions · 380 XP</h3>
         <div className="ps-tasks">
           {tasks.map(t => (
@@ -194,7 +192,23 @@ export default function PromptStudio() {
             {(grade.feedback || []).map((f: string) => <p key={f}>💡 {f}</p>)}
           </div>
         )}
-      </section>
+      </section>}
+      </div>
+      <aside className="ps-rightpanel" aria-label="Navigation panel">
+        <div className="ps-param-head">Navigate</div>
+        <label className="ps-navlabel">Section
+          <select value={view} onChange={e => setView(e.target.value as 'workspace' | 'tasks')}>
+            <option value="workspace">Prompt workspace</option>
+            <option value="tasks">Mini Tasks (5)</option>
+          </select></label>
+        <label className="ps-navlabel">Mode
+          <select value={mode} onChange={e => switchMode(e.target.value as 'guided' | 'independent')}>
+            <option value="guided">Guided</option>
+            <option value="independent">Independent</option>
+          </select></label>
+        <p className="ps-navnote">Quality {sc.score}/100 · {tasks.filter(t => t.status === 'passed').length}/5 tasks passed</p>
+      </aside>
+      </div>
     </div>
   );
 }

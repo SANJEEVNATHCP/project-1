@@ -45,3 +45,14 @@
 .aiimage .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding:0 6px}
 .aiimage .chips span{background:#1d1d29;border:1px solid #2d2d3d;color:#a5b4fc;border-radius:99px;padding:4px 10px;font-size:12px;font-family:ui-monospace,monospace}
 @media(max-width:760px){.aiimage{padding:0 12px 210px}.aiimage .topbar nav{display:none}.aiimage .vars{columns:2 150px}.aiimage .slash{display:none}}
+/* Right workspace rail with view/mode dropdowns */
+.aiimage .ai-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:20px;align-items:start}
+.aiimage .ai-main{min-width:0}
+.aiimage .ai-rail{position:sticky;top:76px;background:#12121a;border:1px solid #23232f;border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.aiimage .ai-rail h3{margin:0 0 2px;font-size:16px}
+.aiimage .ai-rail label{margin:6px 0 -4px}
+.aiimage .ai-rail select{width:100%}
+.aiimage .rail-stat{background:#17171f;border:1px solid #262633;border-radius:12px;padding:10px 12px;font-size:13px;color:#c9c9d6}
+.aiimage .rail-stat strong{color:#fff}
+.aiimage .ai-rail button{width:100%}
+@media(max-width:900px){.aiimage .ai-layout{grid-template-columns:1fr}.aiimage .ai-rail{position:static;order:-1}}

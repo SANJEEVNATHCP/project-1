@@ -493,15 +493,17 @@ export default function Ga4Lab() {
       </div>
 
       <div className="gl-shell">
-        <aside className="gl-rail">
-          <nav>
-            {NAV.map(n => (
-              <button key={n.id} className={view === n.id ? 'on' : ''} onClick={() => go(n.id)}>
-                <span className="gl-navicon">{n.icon}</span>{n.label}
-                {n.id === 'tasks' && <span className="gl-navbadge">{passedCount}/10</span>}
-                {n.id === 'realtime' && <span className="gl-livedot" />}
-              </button>
-            ))}
+        <aside className="gl-rail" aria-label="Section panel">
+          <nav className="gl-section-nav">
+            <label htmlFor="gl-section-select">Section</label>
+            <select id="gl-section-select" value={view} onChange={e => go(e.target.value as View)}>
+              {NAV.map(n => (
+                <option key={n.id} value={n.id}>
+                  {n.icon} {n.label}{n.id === 'tasks' ? ` (${passedCount}/10)` : ''}{n.id === 'realtime' ? ' • live' : ''}
+                </option>
+              ))}
+            </select>
+            <p className="gl-section-current">Now viewing: <strong>{NAV.find(n => n.id === view)?.label}</strong></p>
           </nav>
           <div className="gl-brief">
             <h4>Property</h4>

@@ -56,15 +56,15 @@
 .gl-segment button.on{background:#fff;color:var(--gl-teal-dark);box-shadow:0 1px 3px rgba(0,0,0,.2)}
 .gl-segment.small button{padding:4px 12px;font-size:13px}
 
-/* shell + rail */
+/* shell + right section panel */
 .gl-shell{display:flex;align-items:stretch;min-height:640px}
-.gl-rail{width:212px;flex-shrink:0;background:#fff;border-right:1px solid var(--gl-border);
-  padding:14px 10px;display:flex;flex-direction:column;gap:14px}
-.gl-rail nav{display:flex;flex-direction:column;gap:2px}
-.gl-rail nav button{display:flex;align-items:center;gap:9px;text-align:left;background:none;border:none;
-  border-radius:0 99px 99px 0;padding:8px 13px;font-weight:550;color:var(--gl-ink)}
-.gl-rail nav button:hover{background:#ecfdf5}
-.gl-rail nav button.on{background:#d7f0ec;color:var(--gl-teal-dark);font-weight:750}
+.gl-main{order:1}
+.gl-rail{order:2;width:248px;flex-shrink:0;background:#fff;border-left:1px solid var(--gl-border);
+  padding:16px 14px;display:flex;flex-direction:column;gap:14px;
+  position:sticky;top:0;align-self:flex-start;max-height:100vh;overflow-y:auto}
+.gl-section-nav label{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--gl-muted)}
+.gl-section-nav select{margin:0;font-weight:650;cursor:pointer}
+.gl-section-current{color:var(--gl-muted);font-size:13px;margin:8px 0 0}
 .gl-navicon{width:18px;text-align:center;flex-shrink:0}
 .gl-navbadge{margin-left:auto;background:var(--gl-teal);color:#fff;border-radius:99px;
   font-size:11px;font-weight:700;padding:1px 8px}
@@ -196,8 +196,14 @@
 .gl-utm span{color:var(--gl-muted);font-size:12.5px;font-weight:650}
 
 @media (max-width:1100px){
-  .ga4lab{width:calc(100vw - 24px)}
+  .ga4lab{width:100%}
   .gl-grid2,.gl-tasks{grid-template-columns:1fr}
-  .gl-rail{width:178px}
+  .gl-rail{width:216px}
   .gl-funnelrow>span{width:130px}.gl-funnelrow>small{width:150px}
+}
+
+@media (max-width:760px){
+  .gl-shell{flex-direction:column}
+  .gl-rail{order:-1;width:auto;position:static;max-height:none;border-left:none;border-bottom:1px solid var(--gl-border)}
+  .gl-rail-note{margin-top:0}
 }

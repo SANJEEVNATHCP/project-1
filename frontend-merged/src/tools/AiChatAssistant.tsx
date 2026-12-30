@@ -269,13 +269,31 @@ export default function AiChatAssistant() {
         </div>
       </main>
 
-      {panel !== 'none' && (
-        <aside className="cg-panel">
+      <aside className="cg-panel">
           <div className="cg-panel-head">
-            <h3>{panel === 'settings' ? 'Settings' : 'Mini Tasks (5)'}</h3>
-            <button className="cg-icon" onClick={() => setPanel('none')}>✕</button>
+            <h3>Workspace</h3>
           </div>
-          {panel === 'settings' ? (
+          <label>View</label>
+          <select aria-label="Workspace view" value={panel} onChange={e => setPanel(e.target.value as any)}>
+            <option value="none">💬 Chat</option>
+            <option value="tasks">🎓 Mini tasks (5)</option>
+            <option value="settings">⚙ Settings</option>
+          </select>
+          {panel === 'none' ? (
+            <div>
+              <label>Model</label>
+              <select value={model} onChange={e => setModel(e.target.value)}>
+                {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} — {m.best_for}</option>)}
+              </select>
+              <label>Template</label>
+              <select value={templateId} onChange={e => { const t = TEMPLATES.find(x => x.id === e.target.value); if (t) useTemplate(t); }}>
+                <option value="">Choose a template…</option>
+                {TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <p className="stat">Tokens used: <b>{tokens}</b> · Est. cost: <b>₹{cost.toFixed(4)}</b></p>
+              <p className="stat">Use the dropdown above to open Mini tasks or Settings without leaving the chat.</p>
+            </div>
+          ) : panel === 'settings' ? (
             <div>
               <label>Model</label>
               <select value={model} onChange={e => setModel(e.target.value)}>
@@ -323,7 +341,6 @@ export default function AiChatAssistant() {
             </div>
           )}
         </aside>
-      )}
     </div>
   );
 }

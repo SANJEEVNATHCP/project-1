@@ -64,3 +64,12 @@
 .aicompare label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:700;color:#374151}
 .aicompare .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end;padding:16px 20px 0}
 @media(max-width:640px){.aicompare .hero h2{font-size:30px}.aicompare .dir-top span:nth-child(2),.aicompare .dir-top span:nth-child(3),.aicompare .dir-top span:nth-child(4){display:none}}
+/* Right workspace rail with view dropdown (tabs moved here) */
+.aicompare .cmp-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:8px;align-items:start}
+.aicompare .cmp-main{min-width:0}
+.aicompare .cmp-rail{position:sticky;top:16px;margin:16px 20px 16px 0;background:#faf9ff;border:1px solid #e9e5ff;border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.aicompare .cmp-rail h3{margin:0;font-size:16px}
+.aicompare .cmp-rail select{width:100%}
+.aicompare .rail-stat{background:#fff;border:1px solid #eef0f4;border-radius:12px;padding:10px 12px;font-size:13px;color:#4b5563}
+.aicompare .rail-msg{color:#6d28d9;font-weight:700;font-size:13px;margin:0}
+@media(max-width:900px){.aicompare .cmp-layout{grid-template-columns:1fr}.aicompare .cmp-rail{position:static;order:-1;margin:16px 20px 0}}

@@ -618,10 +618,16 @@ export default function MailLab() {
       </div>
 
       <div className="ml-layout">
-        <nav className="ml-nav">
-          {VIEWS.map(v => (
-            <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => setView(v.id)}>{v.label}</button>
-          ))}
+        <nav className="ml-nav" aria-label="Section panel">
+          <div className="ml-section-nav">
+            <label htmlFor="ml-section-select">Section</label>
+            <select id="ml-section-select" value={view} onChange={e => setView(e.target.value as View)}>
+              {VIEWS.map(v => (
+                <option key={v.id} value={v.id}>{v.label}</option>
+              ))}
+            </select>
+            <p className="ml-section-current">Now viewing: <strong>{VIEWS.find(v => v.id === view)?.label}</strong></p>
+          </div>
           <div className="ml-nav-score">
             <small>Rubric score</small><strong>{sim.rub.total}/100</strong>
             <div className="ml-bar"><i style={{ width: `${sim.rub.total}%` }} /></div>

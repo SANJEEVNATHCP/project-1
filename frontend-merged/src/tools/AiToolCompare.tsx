@@ -48,7 +48,7 @@ export default function AiToolCompare(){
   <div className="hero-search"><span>⌕</span><input placeholder="What do you want to do? e.g. ad copy, poster, research…" value={query} onChange={e=>{setQuery(e.target.value);setTab('catalogue')}}/><button onClick={()=>setTab('catalogue')}>Search</button></div>
   <div className="trending">Trending:{['ad-copy','poster','research','automation','blog'].map(x=><button key={x} onClick={()=>{setTask(x);setTab('catalogue')}}>{x}</button>)}</div>
   <div className="hero-stats"><span><b>{tools.length}</b> tools</span><span><b>{CATS.length-1}</b> categories</span><span><b>{tools.filter(t=>t.free_tier).length}</b> with free tier</span><span><b>5</b> student tasks</span></div></div>
-  <div className="tabs">{['catalogue','compare','quiz','tasks'].map(x=><button key={x} className={tab===x?'on':''} onClick={()=>setTab(x)}>{x==='catalogue'?'⌂ Discover':x==='compare'?'⚖ Compare':x==='quiz'?'✦ Recommendation Quiz':'🎓 Tasks'}</button>)}</div>
+  <div className="cmp-layout"><div className="cmp-main">
 
   {tab==='catalogue'&&<><div className="filters">
     {CATS.map(c=><button key={c} className={cat===c?'on':''} onClick={()=>setCat(c)}>{c} <small>{c==='all'?tools.length:tools.filter(t=>t.category===c).length}</small></button>)}
@@ -96,5 +96,27 @@ export default function AiToolCompare(){
     {results[t.id]&&<div><p className={results[t.id].passed?'pass':'fail'}>{results[t.id].passed?'Passed':'Not yet'} · {results[t.id].score}/100</p>
       <ul>{results[t.id].criteria?.map((c:any,i:number)=><li key={i}>{c.met?'✅':'❌'} {c.criterion} — target {String(c.target)}, got {String(c.achieved)}</li>)}</ul></div>}
    </div>)}</div>}
+  </div>
+  <aside className="cmp-rail">
+    <h3>Workspace</h3>
+    <label>View<select aria-label="Workspace view" value={tab} onChange={e=>setTab(e.target.value)}>
+      <option value="catalogue">⌂ Discover</option>
+      <option value="compare">⚖ Compare ({compareIds.length})</option>
+      <option value="quiz">✦ Recommendation Quiz</option>
+      <option value="tasks">🎓 Tasks (5)</option>
+    </select></label>
+    <label>Category<select aria-label="Category" value={cat} onChange={e=>{setCat(e.target.value);setTab('catalogue')}}>
+      {CATS.map(c=><option key={c} value={c}>{c} ({c==='all'?tools.length:tools.filter(t=>t.category===c).length})</option>)}
+    </select></label>
+    <label>Sort by<select aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>
+      <option value="value">Best value</option><option value="quality">Top rated</option>
+      <option value="ease">Easiest</option><option value="price">Price low→high</option>
+    </select></label>
+    <div className="rail-stat">♡ Saved <b>{saved.length}</b></div>
+    <div className="rail-stat">⚖ In compare <b>{compareIds.length}</b></div>
+    <div className="rail-stat">⌂ Showing <b>{filtered.length}</b> tools</div>
+    {msg&&<p className="rail-msg">{msg}</p>}
+  </aside>
+  </div>
  </div>;
 }

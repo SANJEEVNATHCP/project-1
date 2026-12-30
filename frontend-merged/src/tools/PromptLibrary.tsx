@@ -282,14 +282,7 @@ export default function PromptLibrary() {
         </div>
       </header>
       {toast && <div className="pl-toast">{toast}</div>}
-      <nav className="pl-tabs">
-        {(['library', 'export', 'tasks'] as const).map(t => (
-          <button key={t} className={tab === t ? 'active' : ''}
-            onClick={() => setTab(t)}>
-            {t === 'library' ? '📚 Library' : t === 'export'
-              ? '🎓 Export portfolio' : `🎯 Tasks (${passed.length}/5)`}
-          </button>))}
-      </nav>
+      <div className="pl-workspace"><div className="pl-main">
 
       {tab === 'library' && (
         <div className="pl-grid">
@@ -521,6 +514,18 @@ export default function PromptLibrary() {
               {grade.feedback.map(f => <p key={f}>{f}</p>)}
             </section>)}
         </div>)}
+      </div>
+      <aside className="pl-rightpanel" aria-label="Navigation panel">
+        <div className="pl-navhead">Navigate</div>
+        <label className="pl-navlabel">Section
+          <select value={tab} onChange={e => setTab(e.target.value as 'library' | 'export' | 'tasks')}>
+            <option value="library">📚 Library</option>
+            <option value="export">🎓 Export portfolio</option>
+            <option value="tasks">🎯 Tasks ({passed.length}/5)</option>
+          </select></label>
+        <p className="pl-navnote">{ws.prompts.length} prompts · {xp} XP · {passed.length}/5 tasks passed</p>
+      </aside>
+      </div>
     </div>
   );
 }

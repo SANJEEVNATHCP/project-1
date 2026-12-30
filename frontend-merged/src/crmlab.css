@@ -179,3 +179,11 @@
   .cl-kanban{grid-template-columns:repeat(7,168px)}
   .cl-bar{grid-template-columns:92px 1fr auto}
 }
+
+/* Section navigation: dropdown in right side panel */
+.cl-layout{display:flex;align-items:stretch}
+.cl-main{order:1;flex:1;min-width:0}
+.cl-tabs.cl-right-panel{order:2;width:220px;flex-shrink:0;display:block;padding:16px;background:#fff;border-top:1px solid var(--cl-border);border-left:1px solid var(--cl-border);position:sticky;top:0;align-self:flex-start;max-height:100vh;overflow-y:auto}
+.cl-nav-label{display:block;font-size:12px;font-weight:650;color:var(--cl-muted);text-transform:uppercase;letter-spacing:.04em;margin:0}
+.cl-nav-select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--cl-border);border-radius:8px;background:#fff;color:inherit;font:inherit;text-transform:none;letter-spacing:normal}
+@media (max-width:900px){.cl-layout{flex-direction:column}.cl-tabs.cl-right-panel{order:0;width:auto;border-left:0;position:static;max-height:none}}

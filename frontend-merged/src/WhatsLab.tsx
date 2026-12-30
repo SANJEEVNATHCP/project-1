@@ -1084,10 +1084,12 @@ export default function WhatsLab() {
       </div>
 
       <div className="wl-layout">
-        <nav className="wl-nav">
-          {VIEWS.map(v => (
-            <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => setView(v.id)}>{v.label}</button>
-          ))}
+        <nav className="wl-nav wl-right-panel" aria-label="Section navigation">
+          <label className="wl-nav-label">Section
+            <select className="wl-nav-select" value={view} onChange={e => setView(e.target.value as View)}>
+              {VIEWS.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+            </select>
+          </label>
           <div className="wl-nav-score">
             <small>Rubric score</small><strong>{sim.rub.total}/100</strong>
             <div className="wl-bar"><i style={{ width: `${sim.rub.total}%` }} /></div>

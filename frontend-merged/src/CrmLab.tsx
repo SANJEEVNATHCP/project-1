@@ -444,11 +444,16 @@ export default function CrmLab() {
         </section>
       )}
 
-      <nav className="cl-tabs">
-        {TABS.map(t => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}
-          {t.id === 'tasks' && m.overdue.length > 0 && <span className="cl-badge">{m.overdue.length}</span>}
-          {t.id === 'capture' && m.duplicatesLeft > 0 && <span className="cl-badge">{m.duplicatesLeft}</span>}
-        </button>)}
+      <div className="cl-layout">
+      <nav className="cl-tabs cl-right-panel" aria-label="Section navigation">
+        <label className="cl-nav-label">Section
+          <select className="cl-nav-select" value={tab} onChange={e => setTab(e.target.value as Tab)}>
+            {TABS.map(t => <option key={t.id} value={t.id}>{t.label}
+              {t.id === 'tasks' && m.overdue.length > 0 ? ` (${m.overdue.length} overdue)` : ''}
+              {t.id === 'capture' && m.duplicatesLeft > 0 ? ` (${m.duplicatesLeft} duplicates)` : ''}
+            </option>)}
+          </select>
+        </label>
       </nav>
 
       <main className="cl-main">
@@ -489,6 +494,7 @@ export default function CrmLab() {
           </section>
         )}
       </main>
+      </div>
 
       {selected && (
         <LeadDrawer lead={selected} ws={ws} m={m} upd={upd} moveLead={moveLead}

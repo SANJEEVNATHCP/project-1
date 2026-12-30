@@ -190,11 +190,7 @@ export default function PromptCatalogue() {
         <span><strong>{ws.collection.length}</strong> in your collection</span>
       </div>
     </section>
-    <nav className="pcat-tabs">
-      {(['catalogue', 'collection', 'tasks'] as const).map(t =>
-        <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-          {t === 'catalogue' ? 'Catalogue' : t === 'collection' ? `My Collection (${ws.collection.length})` : 'Mini Tasks (5)'}</button>)}
-    </nav>
+    <div className="pcat-workspace"><div className="pcat-main">
     <nav className="pcat-chips" aria-label="Categories">
       <button className={!ws.search.category ? 'active' : ''}
         onClick={() => setWs(w => ({ ...w, search: { ...w.search, category: '' } }))}>All prompts</button>
@@ -309,5 +305,17 @@ export default function PromptCatalogue() {
           {!c.met && <em> — {c.fix}</em>}</p>)}
       </div>}
     </section>}
+    </div>
+    <aside className="pcat-rightpanel" aria-label="Navigation panel">
+      <div className="pcat-navhead">Navigate</div>
+      <label className="pcat-navlabel">Section
+        <select value={tab} onChange={e => setTab(e.target.value as 'catalogue' | 'collection' | 'tasks')}>
+          <option value="catalogue">Catalogue</option>
+          <option value="collection">My Collection ({ws.collection.length})</option>
+          <option value="tasks">Mini Tasks (5)</option>
+        </select></label>
+      <p className="pcat-navnote">{ws.favorites.length} favourites · {ws.collection.length} collected</p>
+    </aside>
+    </div>
   </div>;
 }

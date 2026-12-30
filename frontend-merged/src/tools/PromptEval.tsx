@@ -392,18 +392,8 @@ export default function PromptEval() {
           <li key={step} className={i === 2 ? 'current' : ''}><span>{i + 1}</span>{step}</li>))}
       </ol>
       {msg && <p className="pe-msg">{msg}</p>}
-      <nav className="pe-tabs">
-        {[['cases', 'Dataset'], ['variants', 'Prompts A/B'],
-          ['results', 'Experiment results'], ['regression', 'Regression'],
-          ['tasks', 'Tasks (5)']].map(([k, label]) => (
-          <button key={k} className={tab === k ? 'active' : ''}
-            onClick={() => setTab(k)}>{label}</button>))}
-        <button className="pe-run" onClick={runApi}>▶ Run experiment</button>
-        <label className="pe-passmark">Pass mark
-          <input type="number" min={0} max={100} value={ws.pass_mark}
-            onChange={e => patch({ pass_mark: Number(e.target.value) })} />
-        </label>
-      </nav>
+      <div className="pe-layout">
+      <div className="pe-main">
 
       {tab === 'cases' && (
         <div className="pe-card">
@@ -601,6 +591,31 @@ export default function PromptEval() {
           </div>
         </div>
       )}
+      </div>
+      <aside className="pe-rail" aria-label="Workspace panel">
+        <h3>Workspace</h3>
+        <label className="pe-rail-label" htmlFor="pe-section">Section</label>
+        <select id="pe-section" className="pe-section-select" value={tab}
+          onChange={e => setTab(e.target.value)}>
+          <option value="cases">Dataset</option>
+          <option value="variants">Prompts A/B</option>
+          <option value="results">Experiment results</option>
+          <option value="regression">Regression</option>
+          <option value="tasks">Tasks (5)</option>
+        </select>
+        <button className="pe-run pe-rail-run" onClick={runApi}>▶ Run experiment</button>
+        <label className="pe-passmark">Pass mark
+          <input type="number" min={0} max={100} value={ws.pass_mark}
+            onChange={e => patch({ pass_mark: Number(e.target.value) })} />
+        </label>
+        <div className="pe-rail-stats">
+          <div><span>Cases</span><b>{ws.test_cases.length}</b></div>
+          <div><span>Winner</span><b>{sim.winner}</b></div>
+          <div><span>B pass rate</span><b>{sim.variant_b.pass_rate}%</b></div>
+          <div><span>Ship gate</span><b>{sim.ship_ready ? 'READY' : 'NOT READY'}</b></div>
+        </div>
+      </aside>
+      </div>
     </div>
   );
 }

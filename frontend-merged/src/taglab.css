@@ -2,8 +2,7 @@
    Own branding: deep teal/violet accent, no Google logo/assets. */
 .taglab{--tl-teal:#0f766e;--tl-teal-dark:#115e59;--tl-violet:#6d28d9}
 .taglab .tl-logo{background:linear-gradient(135deg,var(--tl-teal),var(--tl-violet))}
-.taglab .al-rail nav button.on{background:#ccfbf1;color:var(--tl-teal-dark)}
-.taglab .al-rail nav button:hover{background:#f0fdfa}
+.taglab .al-navselect{background:#ccfbf1;color:var(--tl-teal-dark);border-color:#5eead4}
 
 .tl-grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
 .tl-fieldrow{display:flex;gap:8px;align-items:flex-start}

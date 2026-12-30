@@ -65,6 +65,7 @@ export default function AiImageWorkspace() {
   const [generated, setGenerated] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [taskId, setTaskId] = useState(1);
+  const [view, setView] = useState<'create'|'gallery'|'tasks'>('create');
   const [passed, setPassed] = useState<number[]>(() => JSON.parse(localStorage.getItem('aiimage-passed') || '[]'));
   const set = (patch: Partial<WS>) => setWs(prev => {
     const next = { ...prev, ...patch };
@@ -103,14 +104,14 @@ export default function AiImageWorkspace() {
     <div className="aiimage">
       <header className="topbar">
         <div className="brand"><span className="orb" /> ImageLab <span className="sim">SIMULATED · Module 10</span></div>
-        <nav><a href="#ai-create">Create</a><a href="#ai-gallery">Gallery</a><a href="#ai-tasks">Tasks</a></nav>
         <div className="scorepill">Prompt score <strong>{score}</strong>/100</div>
       </header>
       <p className="sub">Imagine → grid → upscale / vary → gallery. Art is simulated SVG from prompt + seed, not a real image model.</p>
       <div className="warn">Copyright: never prompt copyrighted characters, brand logos, or a real person's face. Label saved images “AI-generated illustration”.
         {copyrightHit && <strong> ⚠ Copyrighted term in prompt — rewrite it.</strong>}</div>
 
-      <section id="ai-create" className="feed">
+      <div className="ai-layout"><div className="ai-main">
+      {view === 'create' && <section id="ai-create" className="feed">
         <div className="feedhead"><span className="avatar">You</span><p><strong>/imagine</strong> {ws.prompt} <span className="params">--ar {ws.aspect} --seed {ws.seed} --style {ws.style || 'raw'} --v {ws.variations}</span></p></div>
         <div className="vars">
           {Array.from({ length: ws.variations }, (_, i) => (
@@ -127,16 +128,16 @@ export default function AiImageWorkspace() {
         {!generated && <p className="hint">Press ↑ Generate in the prompt bar below.</p>}
         {result?.feedback?.map((f: string, i: number) => <p key={i} className="unmet">{f}</p>)}
         {result?.critical_failures?.map((c: any, i: number) => <p key={i} className="unmet">Critical: {c.message}</p>)}
-      </section>
+      </section>}
 
-      <section id="ai-gallery" className="panel"><h3>Gallery ({ws.gallery.length})</h3>
+      {view === 'gallery' && <section id="ai-gallery" className="panel"><h3>Gallery ({ws.gallery.length})</h3>
         <div className="gallery">{ws.gallery.map((g, i) => (
           <div className="gitem" key={i}><SimulatedArt ws={{ ...ws, aspect: g.aspect, seed: g.seed, style: g.style }} index={0} small />
             <div>{g.title}<br />{g.aspect} · seed {g.seed}</div></div>))}
           {!ws.gallery.length && <p className="hint">No saved images yet. Hover a grid image and press U to save.</p>}</div>
-      </section>
+      </section>}
 
-      <section id="ai-tasks" className="panel"><h3>Mini tasks — 5 missions, 350 XP</h3>
+      {view === 'tasks' && <section id="ai-tasks" className="panel"><h3>Mini tasks — 5 missions, 350 XP</h3>
         <div className="tasks">{TASKS.map(t => (
           <div className={`task ${taskId === t.id ? 'active' : ''}`} key={t.id} onClick={() => setTaskId(t.id)}>
             <strong>{t.id}. {t.title}</strong> · {t.xp} XP {passed.includes(t.id) ? '✅ Passed' : ''}
@@ -146,7 +147,31 @@ export default function AiImageWorkspace() {
         {result?.checks?.map((c: any, i: number) => (
           <p key={i} className={c.met ? 'met' : 'unmet'}>{c.met ? '✓' : '✗'} {c.criterion} — target {String(c.target)}, achieved {String(c.achieved)}</p>))}
         {result?.passed && <p className="met"><strong>Passed! +{result.xp} XP</strong></p>}
-      </section>
+      </section>}
+      </div>
+      <aside className="ai-rail">
+        <h3>Workspace</h3>
+        <label>View</label>
+        <select aria-label="Workspace view" value={view} onChange={e => setView(e.target.value as any)}>
+          <option value="create">🎨 Create</option>
+          <option value="gallery">🖼 Gallery ({ws.gallery.length})</option>
+          <option value="tasks">🎓 Tasks (5)</option>
+        </select>
+        <label>Mode</label>
+        <select aria-label="Mode" value={ws.mode} onChange={e => set({ mode: e.target.value })}>
+          <option value="guided">Guided</option>
+          <option value="independent">Independent</option>
+        </select>
+        <label>Task</label>
+        <select aria-label="Active task" value={taskId} onChange={e => { setTaskId(Number(e.target.value)); setView('tasks'); }}>
+          {TASKS.map(t => <option key={t.id} value={t.id}>{t.id}. {t.title} · {t.xp} XP{passed.includes(t.id) ? ' ✅' : ''}</option>)}
+        </select>
+        <div className="rail-stat">Prompt score <strong>{score}</strong>/100</div>
+        <div className="rail-stat">Gallery <strong>{ws.gallery.length}</strong> saved</div>
+        <button className="primary" onClick={generate}>↑ Generate</button>
+        <button className="ghost" onClick={saveToGallery}>Save selected</button>
+      </aside>
+      </div>
 
       <div className="promptdock">
         <details className="params-panel">

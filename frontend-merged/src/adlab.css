@@ -55,16 +55,16 @@
 .al-segment button.on.rate-average{color:var(--al-amber)}
 .al-segment button.on.rate-poor{color:var(--al-red)}
 
-/* shell + left rail */
+/* shell: main content full remaining width + right side panel with section dropdown */
 .al-shell{display:flex;align-items:stretch;min-height:640px}
-.al-rail{width:196px;flex-shrink:0;background:#fff;border-right:1px solid var(--al-border);
-  padding:14px 10px;display:flex;flex-direction:column;gap:14px}
-.al-rail nav{display:flex;flex-direction:column;gap:4px}
-.al-rail nav button{text-align:left;background:none;border:none;border-radius:0 99px 99px 0;
-  padding:9px 14px;font-weight:500;color:var(--al-ink)}
-.al-rail nav button:hover{background:#f0f4fd}
-.al-rail nav button.on{background:#e8f0fe;color:var(--al-blue-dark);font-weight:700}
-.al-rail nav button:disabled{color:#9aa0a6;cursor:not-allowed;background:none}
+.al-main{order:1}
+.al-rail{order:2;width:232px;flex-shrink:0;background:#fff;border-left:1px solid var(--al-border);
+  padding:14px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;align-self:flex-start;
+  max-height:100vh;overflow-y:auto}
+.al-navlabel{display:block;margin:0;font-size:12px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.06em;color:var(--al-muted)}
+.al-navselect{width:100%;margin-top:6px;padding:10px 11px;border:1px solid #bdc1c6;border-radius:10px;
+  background:#e8f0fe;color:var(--al-blue-dark);font:inherit;font-weight:700;cursor:pointer}
 .al-brief{border:1px solid var(--al-border);border-radius:10px;padding:11px 12px;background:var(--al-bg)}
 .al-brief h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--al-muted)}
 .al-brief p{margin:7px 0;font-size:13px}
@@ -115,7 +115,11 @@
 .al-ok-text{color:var(--al-green);font-weight:600}
 
 /* builder */
-.al-builder{display:grid;grid-template-columns:205px 1fr;gap:16px;align-items:start}
+.al-builder{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:16px;align-items:start}
+.al-builder .al-panel{order:1;min-width:0}
+.al-builder-side{order:2}
+.al-stepdrop{padding:12px}
+.al-stepdrop .al-stepper-foot{border-top:none;margin-top:8px;padding:0}
 .al-stepper{list-style:none;margin:0;padding:6px;background:#fff;border:1px solid var(--al-border);
   border-radius:12px;position:sticky;top:12px}
 .al-stepper li button{width:100%;display:flex;align-items:center;gap:10px;text-align:left;
@@ -267,13 +271,12 @@
 @media(max-width:860px){
   .adlab{width:100%;margin:0}
   .al-shell{flex-direction:column}
-  .al-rail{width:100%;border-right:none;border-bottom:1px solid var(--al-border)}
-  .al-rail nav{flex-direction:row;flex-wrap:wrap}
+  .al-rail{order:2;width:100%;border-left:none;border-top:1px solid var(--al-border);
+    position:static;max-height:none}
   .al-brief{display:none}
   .al-builder{grid-template-columns:1fr}
-  .al-stepper{position:static;display:flex;flex-wrap:wrap}
-  .al-stepper li{flex:1 1 45%}
-  .al-stepper-foot{flex-basis:100%}
+  .al-builder-side{order:2}
+  .al-stepper{position:static}
   .al-chartgrid,.al-resultgrid{grid-template-columns:1fr}
   .al-main{padding:14px}
   .al-brand small{max-width:200px}

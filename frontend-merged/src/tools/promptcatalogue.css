@@ -130,3 +130,12 @@
 .pcat-empty h3{margin:0 0 8px;font-size:20px}
 .pcat-empty p{color:#52525b;margin:0 0 18px}
 .pcat-clear{width:auto;padding:11px 22px;cursor:pointer;font-weight:700}
+/* Right navigation panel */
+.pcat-workspace{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:22px;align-items:start}
+.pcat-main{min-width:0}
+.pcat-rightpanel{position:sticky;top:14px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;margin-top:18px}
+.pcat-navhead{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.pcat-navlabel{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.pcat-navlabel select{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;font-weight:600;cursor:pointer}
+.pcat-navnote{font-size:12px;color:var(--mut);line-height:1.5;margin:0}
+@media(max-width:1000px){.pcat-workspace{grid-template-columns:1fr}.pcat-rightpanel{position:static;order:-1}}

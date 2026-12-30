@@ -1287,14 +1287,16 @@ export default function AdLab() {
       </header>
 
       <div className="al-shell">
-        <aside className="al-rail">
-          <nav>
-            <button className={view === 'campaigns' ? 'on' : ''} onClick={() => setView('campaigns')}>▦ Campaigns</button>
-            <button className={view === 'tasks' ? 'on' : ''} onClick={() => setView('tasks')}>
-              ✓ Tasks {tasks.length ? `(${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</button>
-            <button className={view === 'builder' ? 'on' : ''} onClick={() => setView('builder')}>✎ Campaign builder</button>
-            <button className={view === 'results' ? 'on' : ''} disabled={!result} onClick={() => setView('results')}>▥ Reports</button>
-          </nav>
+        <aside className="al-rail al-rightpanel">
+          <label className="al-navlabel" htmlFor="adlab-section">Section
+            <select id="adlab-section" className="al-navselect" value={view}
+              onChange={e => setView(e.target.value as View)}>
+              <option value="campaigns">▦ Campaigns</option>
+              <option value="tasks">✓ Tasks{tasks.length ? ` (${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</option>
+              <option value="builder">✎ Campaign builder</option>
+              <option value="results" disabled={!result}>▥ Reports{!result ? ' (publish first)' : ''}</option>
+            </select>
+          </label>
           <div className="al-brief">
             <h4>Scenario brief</h4>
             <p><span>Business</span>{scenario.business || 'Fictional clothing store'}</p>
@@ -1506,23 +1508,24 @@ function Builder(p: BuilderProps) {
   return (
     <div className="al-builder">
       <div className="al-builder-side">
-      <ol className="al-stepper">
-        {steps.map((label, i) => (
-          <li key={label}>
-            <button className={i === step ? 'on' : i < step ? 'done' : ''} onClick={() => setStep(i)}>
-              <span className="al-stepnum">{i < step ? '✓' : i + 1}</span>
-              <span>{label}</span>
-              {p.showErrors && stepErrors(i) > 0 && <span className="al-errbadge">{stepErrors(i)}</span>}
-            </button>
-          </li>
-        ))}
-        <li className="al-stepper-foot">
-          Draft autosaved ({mode}).<br />
+      <div className="al-stepper al-stepdrop">
+        <label className="al-navlabel" htmlFor="adlab-step">Builder step
+          <select id="adlab-step" className="al-navselect" value={step}
+            onChange={e => setStep(Number(e.target.value))}>
+            {steps.map((label, i) => (
+              <option key={label} value={i}>
+                {i < step ? '✓' : i + 1}. {label}{p.showErrors && stepErrors(i) > 0 ? ` (${stepErrors(i)} errors)` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="al-stepper-foot">
+          Step {step + 1} of {steps.length} · Draft autosaved ({mode}).<br />
           <button className="al-linkbtn" onClick={p.resetDraft}>
             {mode === 'guided' ? 'Restore template' : 'Clear draft'}
           </button>
-        </li>
-      </ol>
+        </p>
+      </div>
       <div className="al-sidecard">
         <h3>Recommendations</h3>
         <RecommendationsPanel score={p.optimisation.score}
