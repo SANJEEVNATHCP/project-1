@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, post, patch, ApiError, clearTokens, setTokens, getToken, API, type User, type ModuleSummary } from './api';
+import AdLab from './AdLab';
 
 type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'leaderboard' | 'staff';
 
@@ -31,7 +32,7 @@ export default function App() {
         <p className="sub">Digital Marketing<br />with AI Agents</p>
         <nav>
           <button className={page === 'dashboard' ? 'active' : ''} onClick={() => setPage('dashboard')}>Dashboard</button>
-          <button className={page === 'simulator' ? 'active' : ''} onClick={() => setPage('simulator')}>Google Ads Simulator</button>
+          <button className={page === 'simulator' ? 'active' : ''} onClick={() => setPage('simulator')}>AdLab Simulator</button>
           <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>Leaderboard</button>
           {isStaff && <button className={page === 'staff' ? 'active' : ''} onClick={() => setPage('staff')}>Staff Review Queue</button>}
         </nav>
@@ -45,7 +46,7 @@ export default function App() {
         {page === 'dashboard' && <Dashboard onOpen={goModule} />}
         {page === 'module' && <ModulePage n={moduleNo} onAssess={() => setPage('assessment')} onBack={() => setPage('dashboard')} />}
         {page === 'assessment' && <AssessmentPage n={moduleNo} onBack={() => setPage('dashboard')} />}
-        {page === 'simulator' && <SimulatorPage />}
+        {page === 'simulator' && <AdLab />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>
@@ -158,54 +159,6 @@ function AssessmentPage({ n, onBack }: { n: number; onBack: () => void }) {
     {result && <div className="card"><h3>{result.passed ? '🎉 Passed!' : 'Not yet — try again'}</h3>
       <p>Score: <strong>{result.score}/100</strong> (pass ≥{result.pass_score})</p>
       {result.passed && <p>Next module unlocked on the dashboard.</p>}</div>}
-  </>);
-}
-
-function SimulatorPage() {
-  const [scenario, setScenario] = useState<any>(null); const [result, setResult] = useState<any>(null);
-  const [err, setErr] = useState(''); const [budget, setBudget] = useState(650);
-  const [keywords, setKeywords] = useState('buy kurtis online|exact\ncotton kurtis|phrase\nwomen ethnic wear|broad');
-  const [headlines, setHeadlines] = useState('Cotton Kurtis Sale\nFree Shipping India\nNew Festive Collection\nEasy 7-Day Returns\nShop Kurtis Online');
-  const [negatives, setNegatives] = useState('free, jobs, wholesale');
-  useEffect(() => { api('/simulators/google-ads/scenario/').then(setScenario).catch(e => setErr(errMsg(e))); }, []);
-  async function run() {
-    setErr('');
-    const inputs = {
-      daily_budget_inr: budget,
-      keywords: keywords.split('\n').filter(Boolean).map(line => {
-        const [text, mt] = line.split('|'); return { text: (text || '').trim(), match_type: (mt || 'broad').trim() }; }),
-      headlines: headlines.split('\n').filter(Boolean),
-      negatives: negatives.split(',').map(s => s.trim()).filter(Boolean),
-    };
-    try { const r = await post('/simulators/google-ads/submit/',
-      { inputs, idempotency_key: `web-sim:${JSON.stringify(inputs)}` }); setResult(r.result); }
-    catch (e) { setErr(errMsg(e)); }
-  }
-  return (<>
-    <h2>Google Ads Simulator — Module 06</h2>
-    {scenario && <p className="badge-row"><span className="badge">{scenario.label}</span>
-      {scenario.business} · Budget ₹{scenario.budget_inr_30d}/30 days · {scenario.conversion} · AOV ₹{scenario.aov_inr}</p>}
-    <div className="card">
-      <label>Daily budget (₹)<input type="number" value={budget} onChange={e => setBudget(Number(e.target.value))} /></label>
-      <label>Keywords (one per line: text|exact/phrase/broad)<textarea rows={4} value={keywords} onChange={e => setKeywords(e.target.value)} /></label>
-      <label>Headlines (one per line, aim 5+)<textarea rows={5} value={headlines} onChange={e => setHeadlines(e.target.value)} /></label>
-      <label>Negative keywords (comma separated)<input value={negatives} onChange={e => setNegatives(e.target.value)} /></label>
-      {err && <p className="error">{err}</p>}
-      <button className="primary big" onClick={run}>Run simulation</button>
-    </div>
-    {result && <div className="card"><h3>Simulated Results</h3>
-      <div className="stats">
-        <div><span>Quality</span><strong>{result.quality_score}/100</strong></div>
-        <div><span>Spend 30d</span><strong>₹{result.spend_30d_inr}</strong></div>
-        <div><span>CPC</span><strong>₹{result.cpc_inr}</strong></div>
-        <div><span>Clicks</span><strong>{result.clicks}</strong></div>
-        <div><span>Orders</span><strong>{result.orders}</strong></div>
-        <div><span>Revenue</span><strong>₹{result.revenue_inr}</strong></div>
-        <div><span>CPA</span><strong>{result.cpa_inr ? `₹${result.cpa_inr}` : '—'}</strong></div>
-        <div><span>Mastery eligible</span><strong>{result.mastery_eligible ? 'Yes ✓' : 'No'}</strong></div>
-      </div>
-      {result.critical_failures?.length > 0 && <p className="error">Critical failures: {result.critical_failures.join(', ')}</p>}
-      <p className="hint">{result.label}. Same inputs always give the same result.</p></div>}
   </>);
 }
 
