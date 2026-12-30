@@ -1,146 +1,42 @@
-from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from django.contrib.auth import get_user_model
+from django.db.models import Sum
+from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
-from apps.students.models import StudentProfile
-
-from .services import ProgressionService, WorkspaceIncompleteError
-
-
-def _get_student_profile(user):
-    profile, _ = StudentProfile.objects.get_or_create(user=user)
-    return profile
-
-
-class ProgressOverviewView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        student = _get_student_profile(request.user)
-        return Response(ProgressionService.get_overview(student), status=status.HTTP_200_OK)
-
-
-class CurrentModuleView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        student = _get_student_profile(request.user)
-        overview = ProgressionService.get_overview(student)
-        detail = ProgressionService.get_module_detail(student, overview["current_module_number"])
-        return Response(detail, status=status.HTTP_200_OK)
-
-
-class ModuleDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, module_number: int):
-        student = _get_student_profile(request.user)
-        return Response(
-            ProgressionService.get_module_detail(student, module_number),
-            status=status.HTTP_200_OK,
-        )
-
-
-class CurrentStepView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, module_number: int):
-        student = _get_student_profile(request.user)
-        detail = ProgressionService.get_module_detail(student, module_number)
-        current = next(
-            (s for s in detail["steps"] if s["step_type"] == detail["current_step"]),
-            detail["steps"][0] if detail["steps"] else None,
-        )
-        return Response(
-            {
-                "module_number": module_number,
-                "current_step": detail["current_step"],
-                "step": current,
-            },
-            status=status.HTTP_200_OK,
-        )
-
+from apps.curriculum.models import Topic
+from .models import Note, StepCompletion, VideoProgress, XPLedger
+from .services import award_xp, is_unlocked
 
 class CompleteStepView(APIView):
-    permission_classes = [IsAuthenticated]
+    def post(self, request):
+        topic = get_object_or_404(Topic.objects.select_related("module"), id=request.data.get("topic_id"))
+        step = (request.data.get("step") or "learn")[:40]
+        if not is_unlocked(request.user, topic.module.number):
+            return Response({"detail": "Module locked."}, status=403)
+        _, created = StepCompletion.objects.get_or_create(user=request.user, topic=topic, step=step)
+        award_xp(request.user, 10, f"Step {step} topic {topic.id}",
+                 f"step:{request.user.id}:{topic.id}:{step}")
+        total = XPLedger.objects.filter(user=request.user).aggregate(s=Sum("amount"))["s"] or 0
+        return Response({"completed": True, "new": created, "xp_total": total})
 
-    def post(self, request, module_number: int, step_type: str):
-        student = _get_student_profile(request.user)
-        activity_state = request.data.get("activity_state")
-        try:
-            detail = ProgressionService.complete_step(
-                student,
-                module_number,
-                step_type,
-                activity_state=activity_state,
-            )
-            return Response(detail, status=status.HTTP_200_OK)
-        except WorkspaceIncompleteError as exc:
-            return Response(exc.payload, status=status.HTTP_409_CONFLICT)
-
-
-class StartAssessmentView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, module_number: int):
-        student = _get_student_profile(request.user)
-        data = ProgressionService.start_assessment(student, module_number)
-        return Response(data, status=status.HTTP_201_CREATED)
-
-
-class SubmitAssessmentView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, module_number: int):
-        student = _get_student_profile(request.user)
-        data = ProgressionService.submit_assessment(
-            student,
-            module_number,
-            attempt_id=request.data.get("attempt_id"),
-            answers=request.data.get("answers"),
-            score=request.data.get("score"),
-            critical_failure=bool(request.data.get("critical_failure", False)),
-            feedback_summary=request.data.get("feedback_summary", ""),
-        )
-        return Response(data, status=status.HTTP_200_OK)
-
-
-class AssessmentAttemptsView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, module_number: int):
-        student = _get_student_profile(request.user)
-        return Response(
-            {"attempts": ProgressionService.get_attempts(student, module_number)},
-            status=status.HTTP_200_OK,
-        )
-
-
-class RetryAssessmentView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, module_number: int):
-        student = _get_student_profile(request.user)
-        data = ProgressionService.start_assessment(student, module_number)
-        return Response(data, status=status.HTTP_201_CREATED)
-
-
-class CompleteModuleView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, module_number: int):
-        student = _get_student_profile(request.user)
-        overview = ProgressionService.complete_module(student, module_number)
-        return Response(overview, status=status.HTTP_200_OK)
-
-
-class UnlockedModulesView(APIView):
-    permission_classes = [IsAuthenticated]
-
+class LeaderboardView(APIView):
     def get(self, request):
-        student = _get_student_profile(request.user)
-        return Response(
-            {"modules": ProgressionService.get_unlocked_modules(student)},
-            status=status.HTTP_200_OK,
-        )
+        rows = (get_user_model().objects.filter(leaderboard_opt_in=True, role="student")
+                .annotate(xp=Sum("xp_entries__amount")).order_by("-xp")[:50])
+        return Response([{"username": u.username, "xp": u.xp or 0} for u in rows])
+
+class NoteView(APIView):
+    def put(self, request):
+        topic = get_object_or_404(Topic, id=request.data.get("topic_id"))
+        note, _ = Note.objects.update_or_create(user=request.user, topic=topic,
+                                                defaults={"text": request.data.get("text", "")})
+        return Response({"topic_id": topic.id, "text": note.text})
+
+class VideoProgressView(APIView):
+    def put(self, request):
+        topic = get_object_or_404(Topic, id=request.data.get("topic_id"))
+        vp, _ = VideoProgress.objects.update_or_create(
+            user=request.user, topic=topic,
+            defaults={"seconds_watched": int(request.data.get("seconds_watched", 0)),
+                      "completed": bool(request.data.get("completed", False))})
+        return Response({"topic_id": topic.id, "seconds_watched": vp.seconds_watched, "completed": vp.completed})

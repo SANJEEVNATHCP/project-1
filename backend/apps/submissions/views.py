@@ -1,75 +1,60 @@
+import os
+from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from apps.curriculum.models import Assignment
+from .models import Submission
 
-from apps.students.models import StudentProfile
+ALLOWED_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".txt", ".md"}
+MAX_BYTES = 10 * 1024 * 1024
 
-from .services import SubmissionService
+def serialize(s):
+    return {"id": s.id, "assignment_id": s.assignment_id, "student": s.user.email,
+            "status": s.status, "feedback": s.feedback, "text": s.text,
+            "file": s.file.url if s.file else None}
 
+class CreateView(APIView):
+    def post(self, request):
+        assignment = get_object_or_404(Assignment, id=request.data.get("assignment_id"))
+        f = request.FILES.get("file")
+        if f:
+            if os.path.splitext(f.name)[1].lower() not in ALLOWED_EXT:
+                return Response({"detail": "File type not allowed."}, status=400)
+            if f.size > MAX_BYTES:
+                return Response({"detail": "File over 10 MB."}, status=400)
+        s = Submission.objects.create(user=request.user, assignment=assignment, file=f,
+                                      text=request.data.get("text", ""))
+        return Response(serialize(s), status=status.HTTP_201_CREATED)
 
-def _get_student(user):
-    profile, _ = StudentProfile.objects.get_or_create(user=user)
-    return profile
-
-
-class ProjectWorkspaceView(APIView):
-    permission_classes = [IsAuthenticated]
-
+class StaffQueueView(APIView):
+    """Staff see ONLY submissions from students assigned to them (admin sees all)."""
     def get(self, request):
-        student = _get_student(request.user)
-        return Response(SubmissionService.get_workspace_overview(student), status=status.HTTP_200_OK)
+        if not request.user.is_staff_role:
+            return Response({"detail": "Staff only."}, status=403)
+        qs = Submission.objects.select_related("user", "assignment").filter(status=Submission.Status.PENDING)
+        if request.user.role != "admin":
+            qs = qs.filter(user__assigned_staff=request.user)
+        page = self.paginate(qs)
+        return page
+    def paginate(self, qs):
+        from rest_framework.pagination import PageNumberPagination
+        paginator = PageNumberPagination()
+        items = paginator.paginate_queryset(qs.order_by("-created_at"), self.request)
+        return paginator.get_paginated_response([serialize(s) for s in items])
 
-
-class SubmissionDraftView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def put(self, request, module_number: int, submission_type: str):
-        student = _get_student(request.user)
-        sub = SubmissionService.save_draft(
-            student, module_number, submission_type, request.data.get("payload_json", {})
-        )
-        return Response(sub, status=status.HTTP_200_OK)
-
-
-class SubmissionSubmitView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, module_number: int, submission_type: str):
-        student = _get_student(request.user)
-        sub = SubmissionService.submit_deliverable(
-            student, module_number, submission_type, request.data.get("payload_json", {})
-        )
-        return Response(sub, status=status.HTTP_200_OK)
-
-
-class SubmissionAttachmentView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, submission_id):
-        att = SubmissionService.add_attachment(request.user, str(submission_id), request.data)
-        return Response(att, status=status.HTTP_201_CREATED)
-
-
-class SubmissionDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, submission_id):
-        sub = SubmissionService.get_submission_for_user(request.user, str(submission_id))
-        return Response(sub, status=status.HTTP_200_OK)
-
-
-class SubmissionReviewView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, submission_id):
-        sub = SubmissionService.submit_review(request.user, str(submission_id), request.data)
-        return Response(sub, status=status.HTTP_200_OK)
-
-
-class Module06ChecklistView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        student = _get_student(request.user)
-        return Response(SubmissionService.get_module06_checklist(student), status=status.HTTP_200_OK)
+class ReviewView(APIView):
+    def post(self, request, pk):
+        if not request.user.is_staff_role:
+            return Response({"detail": "Staff only."}, status=403)
+        qs = Submission.objects.select_related("user")
+        if request.user.role != "admin":
+            qs = qs.filter(user__assigned_staff=request.user)
+        s = get_object_or_404(qs, id=pk)
+        s.status = request.data.get("status", Submission.Status.APPROVED)
+        if s.status not in Submission.Status.values:
+            return Response({"detail": "Invalid status."}, status=400)
+        s.feedback = request.data.get("feedback", "")
+        s.reviewer = request.user
+        s.save(update_fields=["status", "feedback", "reviewer"])
+        return Response(serialize(s))

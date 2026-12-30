@@ -1,143 +1,82 @@
-from django.test import TestCase
-from rest_framework.test import APIClient
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from rest_framework.test import APITestCase
+from apps.curriculum.models import Assignment, Module
+from apps.progress.models import ModuleProgress, XPLedger
+from apps.simulators.engine import run_google_ads
+from apps.submissions.models import Submission
 
-from apps.progress.models import LEARNING_STEP_SEQUENCE
+User = get_user_model()
+PW = "StrongPass123!"
 
+class MergedBackendTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_curriculum")
 
-class SequentialProgressionTests(TestCase):
-    def setUp(self):
-        self.client = APIClient()
-        self.reg_payload = {
-            "full_name": "Karan Mehta",
-            "email": "karan@example.com",
-            "password": "StrongPassword#2026",
-            "password_confirm": "StrongPassword#2026",
-        }
-        reg = self.client.post("/api/v1/auth/register/", self.reg_payload, format="json").json()
-        self.access = reg["tokens"]["access"]
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {self.access}")
+    def make_user(self, email, role="student", **kw):
+        return User.objects.create_user(username=email.split("@")[0], email=email, password=PW, role=role, **kw)
 
-    def _complete_first_seven_steps(self, module_number: int):
-        for step_key, _ in LEARNING_STEP_SEQUENCE[:7]:
-            res = self.client.post(
-                f"/api/v1/progress/modules/{module_number}/steps/{step_key}/complete/",
-                {"activity_state": {"saved": True}},
-                format="json",
-            )
-            self.assertEqual(res.status_code, 200)
+    def test_registration_forces_student_role(self):
+        r = self.client.post("/api/v1/auth/register/",
+                             {"email": "a@test.com", "password": PW, "role": "admin"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data["role"], "student")
+        self.assertEqual(User.objects.get(email="a@test.com").role, "student")
 
-    def test_new_student_starts_at_module_01_and_module_02_locked(self):
-        overview = self.client.get("/api/v1/progress/overview/").json()
-        self.assertEqual(overview["current_module_number"], 1)
-        self.assertEqual(overview["current_step"], "business_scenario")
-        self.assertEqual(overview["total_modules_count"], 18)
-        self.assertTrue(overview["modules"][0]["is_unlocked"])
-        self.assertFalse(overview["modules"][1]["is_unlocked"])
-        self.assertEqual(overview["modules"][1]["display_label"], "Locked")
+    def test_locked_module_403(self):
+        u = self.make_user("b@test.com"); self.client.force_authenticate(u)
+        self.assertEqual(self.client.get("/api/v1/curriculum/modules/2/").status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/curriculum/modules/1/").status_code, 200)
 
-        # Direct API access to locked Module 02 is denied
-        res_m2 = self.client.get("/api/v1/progress/modules/2/")
-        self.assertEqual(res_m2.status_code, 403)
+    def test_mastery_unlock_and_xp_idempotency(self):
+        u = self.make_user("c@test.com"); self.client.force_authenticate(u)
+        module = Module.objects.get(number=1)
+        answers = {str(q.id): q.correct_index for q in module.questions.all()}
+        payload = {"answers": answers, "idempotency_key": "test-attempt-1"}
+        r1 = self.client.post("/api/v1/assessments/modules/1/submit/", payload, format="json")
+        r2 = self.client.post("/api/v1/assessments/modules/1/submit/", payload, format="json")
+        self.assertEqual((r1.data["score"], r1.data["passed"]), (100, True))
+        self.assertTrue(r2.data["duplicate"])
+        self.assertEqual(XPLedger.objects.filter(user=u, idempotency_key=f"mastery:{u.id}:1").count(), 1)
+        self.assertTrue(ModuleProgress.objects.filter(user=u, module__number=1, status="mastered").exists())
+        self.assertEqual(self.client.get("/api/v1/curriculum/modules/2/").status_code, 200)
 
-    def test_cannot_unlock_modules_through_direct_api_requests(self):
-        # Attempt to complete Module 01 without steps or mastery
-        res_complete = self.client.post("/api/v1/progress/modules/1/complete/")
-        self.assertEqual(res_complete.status_code, 400)
+    def test_questions_hide_answers(self):
+        u = self.make_user("d@test.com"); self.client.force_authenticate(u)
+        r = self.client.get("/api/v1/assessments/modules/1/questions/")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(all("correct_index" not in q for q in r.data))
 
-        # Attempt to complete Module 02 directly
-        res_m2_complete = self.client.post("/api/v1/progress/modules/2/complete/")
-        self.assertEqual(res_m2_complete.status_code, 403)
+    def test_staff_sees_only_assigned_students(self):
+        staff = self.make_user("staff@test.com", role="staff")
+        mine = self.make_user("mine@test.com", assigned_staff=staff)
+        other = self.make_user("other@test.com")
+        assignment = Assignment.objects.first()
+        Submission.objects.create(user=mine, assignment=assignment, text="mine")
+        Submission.objects.create(user=other, assignment=assignment, text="other")
+        self.client.force_authenticate(staff)
+        r = self.client.get("/api/v1/submissions/staff/queue/")
+        texts = [s["text"] for s in r.data["results"]]
+        self.assertEqual(texts, ["mine"])
 
-        # Attempt to skip directly to module_completion step
-        res_skip = self.client.post(
-            "/api/v1/progress/modules/1/steps/module_completion/complete/",
-            {},
-            format="json",
-        )
-        self.assertEqual(res_skip.status_code, 400)
+    def test_google_ads_deterministic(self):
+        inputs = {"daily_budget_inr": 650,
+                  "keywords": [{"text": "cotton kurti", "match_type": "exact"},
+                               {"text": "kurti online", "match_type": "phrase"},
+                               {"text": "women clothing", "match_type": "broad"}],
+                  "headlines": ["A", "B", "C", "D", "E"], "negatives": ["free"]}
+        self.assertEqual(run_google_ads(inputs), run_google_ads(inputs))
+        over = run_google_ads({**inputs, "daily_budget_inr": 1000})
+        self.assertIn("budget_over_cap", over["critical_failures"])
 
-    def test_score_below_70_and_critical_failure_prevent_progression_and_record_retries(self):
-        self._complete_first_seven_steps(1)
-
-        # Attempt 1: Score below 70
-        self.client.post("/api/v1/progress/modules/1/assessments/start/")
-        fail_res = self.client.post(
-            "/api/v1/progress/modules/1/assessments/submit/",
-            {"score": 65},
-            format="json",
-        ).json()
-        self.assertFalse(fail_res["passed"])
-        self.assertEqual(fail_res["attempt_number"], 1)
-
-        # Module 01 cannot be completed yet
-        self.assertEqual(self.client.post("/api/v1/progress/modules/1/complete/").status_code, 400)
-
-        # Attempt 2: Retry with score >= 70 BUT critical_failure=True
-        self.client.post("/api/v1/progress/modules/1/assessments/retry/")
-        crit_res = self.client.post(
-            "/api/v1/progress/modules/1/assessments/submit/",
-            {"score": 85, "critical_failure": True},
-            format="json",
-        ).json()
-        self.assertFalse(crit_res["passed"])
-        self.assertTrue(crit_res["critical_failure"])
-        self.assertEqual(crit_res["attempt_number"], 2)
-
-        # Attempt 3: Retry and pass
-        self.client.post("/api/v1/progress/modules/1/assessments/retry/")
-        pass_res = self.client.post(
-            "/api/v1/progress/modules/1/assessments/submit/",
-            {"score": 88, "critical_failure": False},
-            format="json",
-        ).json()
-        self.assertTrue(pass_res["passed"])
-        self.assertEqual(pass_res["attempt_number"], 3)
-
-        # Historical attempts are preserved
-        attempts = self.client.get("/api/v1/progress/modules/1/assessments/attempts/").json()["attempts"]
-        self.assertEqual(len(attempts), 3)
-        self.assertEqual([a["result"]["final_score"] for a in attempts], [65.0, 85.0, 88.0])
-
-    def test_completing_module_01_unlocks_module_02_and_resumes_after_relogin(self):
-        # Complete first 3 steps, then logout and login again
-        for step_key, _ in LEARNING_STEP_SEQUENCE[:3]:
-            self.client.post(
-                f"/api/v1/progress/modules/1/steps/{step_key}/complete/",
-                {},
-                format="json",
-            )
-
-        login_res = self.client.post(
-            "/api/v1/auth/login/",
-            {"email": "karan@example.com", "password": "StrongPassword#2026"},
-            format="json",
-        ).json()
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login_res['tokens']['access']}")
-
-        step_res = self.client.get("/api/v1/progress/modules/1/current-step/").json()
-        self.assertEqual(step_res["current_step"], "guided_practice")
-
-        # Complete remaining steps + pass assessment
-        for step_key, _ in LEARNING_STEP_SEQUENCE[3:7]:
-            self.client.post(
-                f"/api/v1/progress/modules/1/steps/{step_key}/complete/",
-                {},
-                format="json",
-            )
-        self.client.post("/api/v1/progress/modules/1/assessments/start/")
-        self.client.post(
-            "/api/v1/progress/modules/1/assessments/submit/",
-            {"score": 90},
-            format="json",
-        )
-
-        # Complete Module 01 -> unlocks Module 02
-        overview = self.client.post("/api/v1/progress/modules/1/complete/").json()
-        self.assertEqual(overview["current_module_number"], 2)
-        self.assertEqual(overview["completed_modules_count"], 1)
-        self.assertTrue(overview["modules"][1]["is_unlocked"])
-
-        # Completed Module 01 remains accessible in read-only mode
-        m1_revisit = self.client.get("/api/v1/progress/modules/1/")
-        self.assertEqual(m1_revisit.status_code, 200)
-        self.assertTrue(m1_revisit.json()["is_read_only"])
+    def test_step_xp_idempotent_and_leaderboard_opt_in(self):
+        u = self.make_user("e@test.com"); self.client.force_authenticate(u)
+        topic_id = Module.objects.get(number=1).topics.first().id
+        for _ in range(2):
+            self.client.post("/api/v1/progress/steps/complete/",
+                             {"topic_id": topic_id, "step": "learn"}, format="json")
+        self.assertEqual(XPLedger.objects.filter(user=u).count(), 1)
+        self.assertEqual(self.client.get("/api/v1/progress/leaderboard/").data, [])
+        self.client.patch("/api/v1/auth/me/", {"leaderboard_opt_in": True}, format="json")
+        self.assertEqual(len(self.client.get("/api/v1/progress/leaderboard/").data), 1)

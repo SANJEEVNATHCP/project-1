@@ -1,82 +1,43 @@
-from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from apps.curriculum.models import Module
+from apps.notifications.models import Notification
+from apps.progress.services import is_unlocked, record_mastery
+from .models import AssessmentAttempt
 
-from apps.students.models import StudentProfile
+class QuestionsView(APIView):
+    """Questions WITHOUT correct answers — scoring is server-side only."""
+    def get(self, request, number):
+        module = get_object_or_404(Module, number=number)
+        if not is_unlocked(request.user, number):
+            return Response({"detail": "Module locked."}, status=403)
+        return Response([{"id": q.id, "text": q.text, "choices": q.choices}
+                         for q in module.questions.all()])
 
-from .services import AssessmentEngineService
-
-
-def _get_student(user):
-    profile, _ = StudentProfile.objects.get_or_create(user=user)
-    return profile
-
-
-class ModuleAssessmentDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, module_number: int):
-        student = _get_student(request.user)
-        return Response(
-            AssessmentEngineService.get_assessment_detail(student, module_number),
-            status=status.HTTP_200_OK,
-        )
-
-
-class AssessmentStartView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, module_number: int):
-        student = _get_student(request.user)
-        return Response(
-            AssessmentEngineService.start_attempt(student, module_number),
-            status=status.HTTP_201_CREATED,
-        )
-
-
-class SimulationEvaluateView(APIView):
-    """Prompt 28: server-side evaluation of a simulation execution.
-    Scores are computed from execution evidence — client criterion_scores
-    are deliberately not accepted here."""
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, execution_id: str):
-        from apps.simulator_engine.evaluation import SimulationEvaluationService
-        result = SimulationEvaluationService.evaluate_execution(_get_student(request.user), execution_id)
-        return Response(result, status=status.HTTP_201_CREATED)
-
-
-class ModuleRubricView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, module_number: int):
-        from apps.simulator_engine.evaluation import SimulationEvaluationService
-        return Response(SimulationEvaluationService.get_rubric(module_number))
-
-
-class ModuleFeedbackHistoryView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, module_number: int):
-        from apps.simulator_engine.evaluation import SimulationEvaluationService
-        return Response(SimulationEvaluationService.feedback_history(_get_student(request.user), module_number))
-
-
-class AssessmentSubmitView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, module_number: int):
-        student = _get_student(request.user)
-        result = AssessmentEngineService.submit_attempt(
-            student,
-            module_number,
-            attempt_id=request.data.get("attempt_id"),
-            answers=request.data.get("answers"),
-            criterion_scores=request.data.get("criterion_scores"),
-            triggered_critical_failures=request.data.get("triggered_critical_failures"),
-            score=request.data.get("score"),
-            critical_failure=bool(request.data.get("critical_failure", False)),
-            reviewer_feedback=request.data.get("reviewer_feedback", ""),
-        )
-        return Response(result, status=status.HTTP_200_OK)
+class SubmitView(APIView):
+    """Boss challenge / mastery assessment. Idempotent via idempotency_key."""
+    def post(self, request, number):
+        module = get_object_or_404(Module, number=number)
+        if not is_unlocked(request.user, number):
+            return Response({"detail": "Module locked."}, status=403)
+        key = request.data.get("idempotency_key") or f"assess:{request.user.id}:{number}:{request.data.get('attempt_token','')}"
+        existing = AssessmentAttempt.objects.filter(idempotency_key=key).first()
+        if existing:
+            return Response({"score": existing.score, "passed": existing.passed, "duplicate": True})
+        answers = request.data.get("answers") or {}
+        questions = list(module.questions.all())
+        if not questions:
+            return Response({"detail": "No questions seeded for this module."}, status=400)
+        correct = sum(1 for q in questions if str(answers.get(str(q.id), answers.get(q.id))) == str(q.correct_index))
+        score = round(100 * correct / len(questions))
+        with transaction.atomic():
+            attempt = AssessmentAttempt.objects.create(
+                user=request.user, module=module, score=score,
+                passed=score >= module.boss_pass_score, answers=answers, idempotency_key=key)
+            _, passed = record_mastery(request.user, module, score)
+            if passed:
+                Notification.objects.create(user=request.user, title=f"Module {number} mastered",
+                                            body=f"Score {score}. Next module unlocked.")
+        return Response({"score": score, "passed": passed, "pass_score": module.boss_pass_score})

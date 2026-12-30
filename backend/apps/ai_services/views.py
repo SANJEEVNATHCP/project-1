@@ -1,75 +1,21 @@
-from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from django.conf import settings
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from .models import AIInteraction
 
-from apps.students.models import StudentProfile
-
-from .services import AIToolExplorationService
-
-
-def _get_student(user):
-    profile, _ = StudentProfile.objects.get_or_create(user=user)
-    return profile
-
-
-class AIToolCategoryListView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        student = _get_student(request.user)
-        return Response(AIToolExplorationService.list_categories(student), status=status.HTTP_200_OK)
-
-
-class AIToolCategoryDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, category_id):
-        student = _get_student(request.user)
-        return Response(
-            AIToolExplorationService.get_category_detail(student, str(category_id)),
-            status=status.HTTP_200_OK,
-        )
-
-
-class AIToolCatalogueListView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        category_slug = request.query_params.get("category")
-        return Response(AIToolExplorationService.list_catalogue(category_slug), status=status.HTTP_200_OK)
-
-
-class AIToolCatalogueDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, tool_id):
-        return Response(AIToolExplorationService.get_catalogue_entry(str(tool_id)), status=status.HTTP_200_OK)
-
-
-class AIToolExploreView(APIView):
-    permission_classes = [IsAuthenticated]
-
+class ChatView(APIView):
+    """Demo mode by default — runs with no API key. Live provider is env-gated;
+    wire the real provider call here only when AI_LIVE_PROVIDER_ENABLED=1 and a key exists.
+    AI gives feedback commentary only; it never scores or unlocks anything."""
     def post(self, request):
-        student = _get_student(request.user)
-        return Response(AIToolExplorationService.explore_interaction(student, request.data), status=status.HTTP_200_OK)
-
-
-class AIToolReflectionView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        student = _get_student(request.user)
-        return Response(AIToolExplorationService.list_reflections(student), status=status.HTTP_200_OK)
-
-    def post(self, request):
-        student = _get_student(request.user)
-        return Response(AIToolExplorationService.save_reflection(student, request.data), status=status.HTTP_200_OK)
-
-
-class AIToolProgressView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        student = _get_student(request.user)
-        return Response(AIToolExplorationService.get_progress(student), status=status.HTTP_200_OK)
+        prompt = (request.data.get("prompt") or "")[:4000]
+        if not prompt:
+            return Response({"detail": "prompt required"}, status=400)
+        live = settings.AI_LIVE_PROVIDER_ENABLED and bool(settings.AI_PROVIDER_API_KEY)
+        if live:
+            return Response({"detail": "Live provider enabled but not wired in this merged skeleton."}, status=501)
+        reply = ("[Demo AI tutor] Good question. Break it into: goal, audience, "
+                 "one measurable next step. (Live AI is disabled; this is a simulated reply.)")
+        AIInteraction.objects.create(user=request.user, feature=request.data.get("feature", "tutor"),
+                                     prompt=prompt, response=reply, mode="demo")
+        return Response({"mode": "demo", "response": reply})
