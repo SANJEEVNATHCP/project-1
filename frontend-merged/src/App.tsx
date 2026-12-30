@@ -5,8 +5,11 @@ import TagLab from './TagLab';
 import Ga4Lab from './Ga4Lab';
 import MailLab from './MailLab';
 import PosterTeach from './PosterTeach';
+import WhatsLab from './WhatsLab';
+import CrmLab from './CrmLab';
+import SocialLab from './SocialLab';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -41,6 +44,9 @@ export default function App() {
           <button className={page === 'ga4lab' ? 'active' : ''} onClick={() => setPage('ga4lab')}>GA4 Lab Simulator</button>
           <button className={page === 'maillab' ? 'active' : ''} onClick={() => setPage('maillab')}>MailLab Simulator</button>
           <button className={page === 'posterteach' ? 'active' : ''} onClick={() => setPage('posterteach')}>Poster Design Teaching</button>
+          <button className={page === 'whatslab' ? 'active' : ''} onClick={() => setPage('whatslab')}>WhatsLab Simulator</button>
+          <button className={page === 'crmlab' ? 'active' : ''} onClick={() => setPage('crmlab')}>CrmLab Simulator</button>
+          <button className={page === 'sociallab' ? 'active' : ''} onClick={() => setPage('sociallab')}>SocialLab Simulator</button>
           <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>Leaderboard</button>
           {isStaff && <button className={page === 'staff' ? 'active' : ''} onClick={() => setPage('staff')}>Staff Review Queue</button>}
         </nav>
@@ -59,6 +65,9 @@ export default function App() {
         {page === 'ga4lab' && <Ga4Lab />}
         {page === 'maillab' && <MailLab />}
         {page === 'posterteach' && <PosterTeach />}
+        {page === 'whatslab' && <WhatsLab />}
+        {page === 'crmlab' && <CrmLab />}
+        {page === 'sociallab' && <SocialLab />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>
