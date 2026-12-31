@@ -93,17 +93,24 @@ def _bootstrap_once():
         from django.core.management import call_command
         from django.db import connection
 
-        tables = connection.introspection.table_names()
+        # Migrate whenever any migration is unapplied (a killed cold
+        # start can leave a partial schema; checking two tables is not
+        # enough).
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
         tables_newly_created = False
-        if "accounts_user" not in tables or "curriculum_module" not in tables:
+        if plan:
             call_command("migrate", run_syncdb=True, verbosity=0, interactive=False)
             tables_newly_created = True
 
-        from apps.curriculum.models import Module
+        from apps.curriculum.models import Module, Topic
 
         if (tables_newly_created
                 or os.environ.get("SEED_CURRICULUM") == "1"
-                or not Module.objects.exists()):
+                or Module.objects.count() < 15
+                or Topic.objects.count() < 124):
             call_command("seed_curriculum", verbosity=0)
 
         if os.environ.get("DEMO_SEED") == "1":
