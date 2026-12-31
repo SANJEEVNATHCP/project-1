@@ -15,6 +15,7 @@ MODULES = [
     (17, 3, "AI Security and Governance"), (18, 4, "Capstone Portfolio Delivery"),
 ]
 
+
 class Command(BaseCommand):
     help = "Idempotent seed: 4 phases, 18 modules, placeholder DRAFT lesson/activity/questions/assignment per module. Trainer must replace/verify draft content."
     @transaction.atomic
@@ -39,4 +40,4 @@ class Command(BaseCommand):
                              correct_index=0)])
             Assignment.objects.get_or_create(module=module, title=f"{title} deliverable",
                                              defaults={"instructions": "DRAFT placeholder assignment."})
-        self.stdout.write(self.style.SUCCESS("Seeded 4 phases / 18 modules (draft placeholder content)."))
+        self.stdout.write(self.style.SUCCESS("Seeded 4 phases / 18 modules (draft content, trainer verification required)."))
