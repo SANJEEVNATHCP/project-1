@@ -47,11 +47,11 @@ const COURSES = [
   { id: 'c-meta-ads', title: 'Meta Ads Fundamentals', module: 'M07', path: 'associate', hours: 5 },
   { id: 'c-email-whatsapp', title: 'Email, WhatsApp & Lead Generation', module: 'M08', path: 'associate', hours: 5 },
   { id: 'c-ga4', title: 'GA4 Analytics & Tag Manager', module: 'M09', path: 'associate', hours: 6 },
-  { id: 'c-ai-prompt', title: 'AI Fundamentals & Prompt Engineering', module: 'M10–M11', path: 'professional', hours: 6 },
-  { id: 'c-agents', title: 'AI Agents for Marketing', module: 'M12–M14', path: 'professional', hours: 8 },
-  { id: 'c-analytics-agent', title: 'Analytics, CRM & Reporting Agents', module: 'M15–M16', path: 'professional', hours: 7 },
-  { id: 'c-security', title: 'AI Security, Approvals & Governance', module: 'M17', path: 'professional', hours: 4 },
-  { id: 'c-capstone', title: 'Capstone: Full-Funnel Client Campaign', module: 'M18', path: 'professional', hours: 10 },
+  { id: 'c-ai-prompt', title: 'AI Marketing Tools & Prompt Development', module: 'M10–M11', path: 'professional', hours: 6 },
+  { id: 'c-agents', title: 'AI Agent Development & Workflow Automation', module: 'M12–M13', path: 'professional', hours: 8 },
+  { id: 'c-analytics-agent', title: 'Analytics, CRM & Reporting Agents', module: 'M14A–M14B', path: 'professional', hours: 7 },
+  { id: 'c-security', title: 'AI Security, Approvals & Governance', module: 'M14C', path: 'professional', hours: 4 },
+  { id: 'c-capstone', title: 'Capstone: Complete AI-Powered Digital Marketing Project', module: 'M15', path: 'professional', hours: 10 },
 ];
 const LABS = [
   { id: 'lab-adlab', title: 'AdLab: Launch a Search Campaign', tool: 'AdLab Simulator', credits: 7, path: 'associate' },

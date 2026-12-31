@@ -74,12 +74,12 @@ export default function App() {
           <button className={page === 'promptlibrary' ? 'active' : ''} onClick={() => setPage('promptlibrary')}>M11 · My Prompt Library</button>
           <button className={page === 'agentbuilder' ? 'active' : ''} onClick={() => setPage('agentbuilder')}>M12 · AI Agent Builder</button>
           <button className={page === 'modelconfig' ? 'active' : ''} onClick={() => setPage('modelconfig')}>M12 · Model Configuration</button>
-          <button className={page === 'workflowbuilder' ? 'active' : ''} onClick={() => setPage('workflowbuilder')}>M13-14 · Workflow Automation Builder</button>
-          <button className={page === 'apitester' ? 'active' : ''} onClick={() => setPage('apitester')}>M14 · API & Webhook Tester</button>
-          <button className={page === 'aianalytics' ? 'active' : ''} onClick={() => setPage('aianalytics')}>M15 · AI Analytics & Reporting</button>
-          <button className={page === 'crmagent' ? 'active' : ''} onClick={() => setPage('crmagent')}>M16 · AI CRM Agent</button>
-          <button className={page === 'agentmonitor' ? 'active' : ''} onClick={() => setPage('agentmonitor')}>M17 · Agent Monitoring & Logs</button>
-          <button className={page === 'agentsecurity' ? 'active' : ''} onClick={() => setPage('agentsecurity')}>M17 · Agent Security & Approvals</button>
+          <button className={page === 'workflowbuilder' ? 'active' : ''} onClick={() => setPage('workflowbuilder')}>M13 · Workflow Automation Builder</button>
+          <button className={page === 'apitester' ? 'active' : ''} onClick={() => setPage('apitester')}>M13 · API & Webhook Tester</button>
+          <button className={page === 'aianalytics' ? 'active' : ''} onClick={() => setPage('aianalytics')}>M14A · AI Analytics & Reporting</button>
+          <button className={page === 'crmagent' ? 'active' : ''} onClick={() => setPage('crmagent')}>M14B · AI CRM Agent</button>
+          <button className={page === 'agentmonitor' ? 'active' : ''} onClick={() => setPage('agentmonitor')}>M14C · Agent Monitoring & Logs</button>
+          <button className={page === 'agentsecurity' ? 'active' : ''} onClick={() => setPage('agentsecurity')}>M14C · Agent Security & Approvals</button>
           <div className="nav-section">CERTIFICATION</div>
           <button className={page === 'certpath' ? 'active' : ''} onClick={() => setPage('certpath')}>Certification Path & Badges</button>
           <button className={page === 'certexam' ? 'active' : ''} onClick={() => setPage('certexam')}>Certification Practice Exam</button>
@@ -147,7 +147,7 @@ function AuthPage({ health, onLogin }: { health: string; onLogin: (u: User) => v
   return (
     <div className="center">
       <form className="card auth" onSubmit={submit}>
-        <h1>LASAK EDU</h1><p>Digital Marketing with AI Agents — 18 modules, simulated practice.</p>
+        <h1>LASAK EDU</h1><p>Digital Marketing with AI Agents — 15 modules, simulated practice.</p>
         <p className={health === 'ok' ? 'ok' : 'bad'}>Backend {health === 'ok' ? 'connected ✓' : health === 'down' ? 'not reachable — start Django on port 8000' : 'checking…'}</p>
         <label>Email<input value={email} onChange={e => setEmail(e.target.value)} required type="email" /></label>
         <label>Password<input value={password} onChange={e => setPassword(e.target.value)} required type="password" /></label>
@@ -171,8 +171,8 @@ function Dashboard({ onOpen }: { onOpen: (n: number) => void }) {
   const mastered = mods.filter(m => m.status === 'mastered').length;
   const total = mods.length;
   const phaseLabels: Record<number, string> = {
-    1: 'Digital Marketing Foundations', 2: 'Understand and Apply AI',
-    3: 'AI Agents and Automation', 4: 'Capstone',
+    1: 'Digital Marketing Execution', 2: 'AI-Powered Marketing',
+    3: 'AI Agent Development & Automation', 4: 'Final Practical Capstone',
   };
   const phases = [...new Set(mods.map(m => m.phase))].sort((a, b) => a - b);
   return (<>
