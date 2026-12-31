@@ -67,7 +67,7 @@ export const MICRO_GUIDE: Record<string, MicroStepDef[][]> = {
   // ── Proof tool: exact counts [4,5,5,3,4], exact targets ──────────────
   metalab: [
     [
-      { say: 'Select the Sales objective', example: 'Sales', target: 'meta-objective' },
+      { say: 'Tap + Create, then select the Sales objective', example: 'Sales', target: 'meta-objective|meta-create' },
       { say: 'Set the daily budget within the ₹20,000 cap', example: '₹500/day', target: 'meta-budget' },
       { say: 'Name the campaign', example: 'Kavya Festival Sale — Sales', target: 'meta-campaign-name' },
       { say: 'Tap Next to build the audience', target: 'meta-next-audience' },
@@ -102,7 +102,7 @@ export const MICRO_GUIDE: Record<string, MicroStepDef[][]> = {
   // ── Proof tool (AdLab · Google Ads): exact counts [5,5,5,5,4] ─────────
   simulator: [
     [
-      { say: 'Select the Sales objective', example: 'Sales', target: 'ad-objective' },
+      { say: 'Tap + New campaign, then select the Sales objective', example: 'Sales', target: 'ad-objective|ad-create-campaign' },
       { say: 'Set the daily budget within the ₹20,000 / 30-day cap', example: '₹650/day', target: 'ad-budget' },
       { say: 'Choose the bidding strategy for purchases', example: 'Maximise conversions', target: 'ad-bidding' },
       { say: 'Tap Create campaign to open the builder', target: 'ad-create-campaign' },

@@ -806,10 +806,14 @@ function microDefsFor(sim: SimInfo, missionIndex: number): MicroStepDef[] {
 }
 
 function guideSelector(target: string): string {
-  const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-    ? CSS.escape(target)
-    : target.replace(/["\\]/g, '\\$&');
-  return `.sf-tool [data-guide="${esc}"]`;
+  // target may list alternatives "a|b": first existing element wins
+  // (e.g. objective button, or the +Create button that opens it).
+  return target.split('|').map(t => {
+    const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(t.trim())
+      : t.trim().replace(/["\\]/g, '\\$&');
+    return `.sf-tool [data-guide="${esc}"]`;
+  }).join(', ');
 }
 
 function isVisibleEl(el: HTMLElement): boolean {

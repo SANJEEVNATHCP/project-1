@@ -173,11 +173,9 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
   // Guide ticks itself and shows next step; no manual checkbox.
   useEffect(() => {
     if (actual) return; // guided only: actual mode stays unguided
-    // Stage 1 ticks only at 100% (all fields) so the guide auto-advances
-    // exactly when the form is complete; other stages keep the 80% rule.
-    const done = progress.map((pct, i) => i === 0
-      ? completed.includes(1) || pct >= 100
-      : completed.includes(i + 1) || pct >= 80);
+    // A mission ticks only when its Save step is really done, so Milo
+    // shows every micro-step including "Tap Save" before advancing.
+    const done = progress.map((_, i) => completed.includes(i + 1));
     const missing = missingBusinessFields(state.business);
     emitScenarioProgress({ toolId: 'brandlab', stepsDone: done,
       microStepsDone: micro.microStepsDone,

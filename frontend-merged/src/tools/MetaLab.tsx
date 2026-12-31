@@ -327,7 +327,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
       <div className="mt-top-r">
         {!scenario && <select value={ws.mode} onChange={e => upd(w => { w.mode = e.target.value as any; return w; })}>
           <option value="guided">Guided</option><option value="independent">Independent</option></select>}
-        <button className="mt-create" onClick={() => setSection('create')}>+ Create</button>
+        <button className="mt-create" data-guide="meta-create" data-guide-label="Tap + Create to start your campaign" onClick={() => setSection('create')}>+ Create</button>
         <button className="mt-publish" data-guide="meta-publish" data-guide-label="Publish your campaign here" onClick={publish}>Publish</button>
       </div>
     </header>

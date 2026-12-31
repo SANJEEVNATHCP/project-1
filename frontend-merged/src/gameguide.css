@@ -64,7 +64,7 @@
   border-bottom: 2px dashed #99f6e4;
 }
 .gg-strip-mascot { flex: 0 0 auto; line-height: 0; }
-.gg-strip-mascot .gg-mascot { width: 50px; }
+.gg-strip-mascot .gg-mascot { width: 38px; }
 .gg-collapsed .gg-strip-mascot .gg-mascot { width: 46px; }
 .gg-strip-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /* Mission title lives here, once, small. */
@@ -93,8 +93,8 @@
 .gg-icon-btns { flex: 0 0 auto; display: inline-flex; gap: 5px; }
 .gg-icon-btn {
   appearance: none;
-  width: 32px;
-  height: 32px;
+  width: 27px;
+  height: 27px;
   display: grid;
   place-items: center;
   border: 2px solid #99f6e4;
