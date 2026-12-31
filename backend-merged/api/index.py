@@ -42,10 +42,11 @@ def _bootstrap_once():
 
             from apps.curriculum.models import Module
 
-            if not Module.objects.exists():
-                from django.core.management import call_command
+            # Always sync curriculum: seed is idempotent and removes
+            # superseded modules, so curriculum updates reach warm DBs.
+            from django.core.management import call_command
 
-                call_command("seed_curriculum", verbosity=0)
+            call_command("seed_curriculum", verbosity=0)
 
             User = get_user_model()
             staff, _ = User.objects.get_or_create(

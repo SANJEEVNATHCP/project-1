@@ -7,11 +7,11 @@ from .tool_certexam import (CERTEXAM_URLPATTERNS, QUESTIONS, SCENARIO, TASKS,
 
 class EngineTests(SimpleTestCase):
     def test_bank_and_no_answers_leaked(self):
-        self.assertEqual(len(QUESTIONS), 36)
-        self.assertEqual(len({q["module"] for q in QUESTIONS}), 18)
+        self.assertEqual(len(QUESTIONS), 30)
+        self.assertEqual(len({q["module"] for q in QUESTIONS}), 16)
         for q in SCENARIO["mock_questions"]:
             self.assertNotIn("answer", q); self.assertNotIn("explanation", q)
-        self.assertEqual(len(SCENARIO["practice_questions"]), 18)
+        self.assertEqual(len(SCENARIO["practice_questions"]), 15)
         self.assertEqual(len(CERTEXAM_URLPATTERNS), 4); self.assertEqual(TOTAL_XP, 390)
     def test_reference_pass_certificate(self):
         r = simulate(reference_workspace())
