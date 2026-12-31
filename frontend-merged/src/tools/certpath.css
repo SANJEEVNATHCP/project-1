@@ -1,0 +1,119 @@
+/* Certification Path — Google Skills style: white/blue cards, progress,
+   badges, credits. Full workspace, visible menu list in right panel. */
+.cp-root { display: grid; grid-template-columns: minmax(0, 1fr) 250px;
+  width: 100%; min-height: 100%; background: #f8fafd; color: #202124;
+  font-family: "Google Sans", Roboto, Arial, sans-serif; }
+.cp-main { min-width: 0; padding: 22px 26px 40px; overflow-x: hidden; }
+.cp-head { display: flex; justify-content: space-between; gap: 16px;
+  align-items: flex-start; flex-wrap: wrap; }
+.cp-head h1 { margin: 0; font-size: 28px; font-weight: 500; }
+.cp-head p { margin: 6px 0 0; color: #5f6368; }
+.cp-sim { font-size: 11px; font-weight: 700; color: #b3261e;
+  border: 1px solid #b3261e; border-radius: 4px; padding: 2px 6px;
+  vertical-align: middle; }
+.cp-readiness { background: #e8f0fe; border-radius: 12px; padding: 12px 18px;
+  text-align: center; }
+.cp-readiness strong { display: block; font-size: 26px; color: #1a73e8; }
+.cp-readiness span { color: #3c4043; font-size: 13px; }
+
+.cp-stages { display: flex; gap: 10px; margin: 18px 0; flex-wrap: wrap; }
+.cp-stage { flex: 1 1 150px; display: flex; gap: 10px; align-items: flex-start;
+  background: #fff; border: 1px solid #dadce0; border-radius: 12px;
+  padding: 12px; }
+.cp-stage b { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%;
+  background: #e8f0fe; color: #1a73e8; display: grid; place-items: center; }
+.cp-stage.done { border-color: #34a853; }
+.cp-stage.done b { background: #34a853; color: #fff; }
+.cp-stage strong { display: block; font-size: 15px; }
+.cp-stage small { color: #5f6368; }
+
+.cp-notice { background: #fef7e0; border: 1px solid #f9ab00; color: #7a4d00;
+  border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.cp-critical { background: #fce8e6; border: 1px solid #d93025; color: #a50e0e;
+  border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+
+.cp-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px; margin-bottom: 14px; }
+.cp-card { background: #fff; border: 1px solid #dadce0; border-radius: 12px;
+  padding: 18px; margin-bottom: 14px; text-align: left; }
+.cp-card h2 { margin: 0 0 10px; font-size: 20px; font-weight: 500; }
+.cp-path { cursor: pointer; font: inherit; color: inherit; margin-bottom: 0; }
+.cp-path small { color: #1a73e8; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .04em; }
+.cp-path.active { border: 2px solid #1a73e8; box-shadow: 0 1px 6px rgba(26,115,232,.25); }
+.cp-chip { display: inline-block; background: #e8f0fe; color: #1a73e8;
+  border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; }
+.cp-muted { color: #5f6368; font-size: 14px; }
+
+.cp-bar { height: 8px; background: #e8eaed; border-radius: 999px;
+  overflow: hidden; flex: 1; min-width: 80px; }
+.cp-bar span { display: block; height: 100%; background: #1a73e8;
+  border-radius: 999px; transition: width .3s; }
+.cp-rubric { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+.cp-rubric span { width: 190px; }
+.cp-rubric b { width: 48px; text-align: right; }
+
+.cp-row { display: flex; align-items: center; gap: 12px; padding: 12px 4px;
+  border-bottom: 1px solid #e8eaed; }
+.cp-row > span:first-of-type { flex: 1; min-width: 0; }
+.cp-row strong { display: block; }
+.cp-row small { color: #5f6368; display: block; }
+.cp-btn { background: #1a73e8; color: #fff; border: 0; border-radius: 999px;
+  padding: 8px 16px; font: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; }
+.cp-btn:hover { background: #1765cc; }
+.cp-btn:disabled { background: #dadce0; color: #80868b; cursor: not-allowed; }
+
+.cp-credits { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  background: #e8f0fe; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+.cp-credits strong { color: #1a73e8; font-size: 18px; }
+
+.cp-badge { border: 1px solid #dadce0; border-radius: 12px; padding: 16px;
+  text-align: center; background: #fff; }
+.cp-badge.earned { border-color: #f9ab00; background: #fffdf5; }
+.cp-medal { width: 56px; height: 56px; margin: 0 auto 10px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 28px;
+  background: #e8eaed; color: #80868b; }
+.cp-badge.earned .cp-medal { background: #f9ab00; color: #fff; }
+.cp-badge ul { list-style: none; padding: 0; margin: 10px 0; text-align: left;
+  color: #3c4043; font-size: 14px; }
+
+.cp-field { display: block; margin: 14px 0; font-weight: 600; }
+.cp-field input, .cp-field select { display: block; margin-top: 6px; width: 100%;
+  max-width: 420px; padding: 8px 10px; border: 1px solid #dadce0;
+  border-radius: 8px; font: inherit; }
+.cp-cert { border: 2px dashed #dadce0; border-radius: 12px; padding: 18px;
+  margin-top: 16px; text-align: center; }
+.cp-cert.ready { border: 2px solid #34a853; background: #e6f4ea; }
+.cp-cert strong { display: block; font-size: 20px; margin-bottom: 6px; }
+.cp-cert span { color: #5f6368; }
+
+.cp-task { display: flex; justify-content: space-between; gap: 14px;
+  align-items: center; padding: 12px 4px; border-bottom: 1px solid #e8eaed; }
+.cp-task strong, .cp-task small { display: block; }
+.cp-task small { color: #5f6368; }
+.cp-grade { margin-top: 14px; border: 1px solid #dadce0; border-radius: 12px;
+  padding: 14px 16px; }
+.cp-grade.pass { border-color: #34a853; background: #e6f4ea; }
+.cp-grade ul { margin: 8px 0; padding-left: 18px; }
+
+/* Right side panel: visible menu list (platform rule, no dropdown nav). */
+.cp-panel { border-left: 1px solid #dadce0; background: #fff; padding: 20px 16px;
+  min-width: 0; }
+.cp-panel h3 { margin: 0 0 12px; font-size: 16px; }
+.cp-menu { display: flex; flex-direction: column; gap: 6px; }
+.cp-menu button { text-align: left; background: transparent; border: 0;
+  border-radius: 999px; padding: 10px 14px; font: inherit; font-size: 14px;
+  color: #3c4043; cursor: pointer; }
+.cp-menu button:hover { background: #f1f3f4; }
+.cp-menu button.active { background: #e8f0fe; color: #1a73e8; font-weight: 700; }
+.cp-panel-box { background: #f8fafd; border: 1px solid #e8eaed;
+  border-radius: 12px; padding: 14px; margin: 16px 0; display: grid; gap: 8px; }
+.cp-panel-box strong { color: #1a73e8; }
+.cp-panel-box span { color: #5f6368; font-size: 13px; }
+
+@media (max-width: 900px) {
+  .cp-root { grid-template-columns: minmax(0, 1fr); }
+  .cp-panel { border-left: 0; border-top: 1px solid #dadce0; }
+  .cp-rubric span { width: 130px; }
+}

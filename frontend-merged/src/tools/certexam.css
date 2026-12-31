@@ -1,0 +1,26 @@
+.certexam{display:flex;width:100%;min-height:100%;background:#f8f9fa;color:#202124;font-family:Arial,sans-serif;box-sizing:border-box}
+.certexam *{box-sizing:border-box}.ce-main{flex:1;min-width:0;padding:24px}
+.ce-main header{display:flex;justify-content:space-between;align-items:start}.ce-main h1{margin:0;color:#1a73e8}
+.ce-sim{background:#fef7e0;color:#b06000;padding:4px 10px;border-radius:12px;font-weight:700;font-size:12px}
+.ce-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.ce-card{background:#fff;border:1px solid #dadce0;border-radius:12px;padding:20px;margin:14px 0}
+.ce-card button,.ce-side button{cursor:pointer;border:1px solid #dadce0;background:#fff;border-radius:8px;padding:9px 14px}
+.ce-primary{background:#1a73e8!important;color:#fff;border-color:#1a73e8!important}
+.ce-meta{display:flex;justify-content:space-between;gap:12px;color:#5f6368;flex-wrap:wrap}.ce-red{color:#d93025}
+.ce-opt{display:block;border:1px solid #dadce0;border-radius:8px;padding:12px;margin:10px 0;cursor:pointer}
+.ce-opt.sel{border-color:#1a73e8;background:#e8f0fe}
+.ce-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.ce-palette{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}.ce-palette button{width:38px;padding:7px 0}
+.ce-palette .done{background:#ceead6}.ce-palette .cur{outline:2px solid #1a73e8}.ce-palette .flag{background:#fef7e0}
+.ce-pass{color:#137333}.ce-fail{color:#d93025}
+.ce-bar{display:grid;grid-template-columns:150px minmax(0,1fr) 50px;gap:10px;align-items:center;margin:8px 0}
+.ce-bar div{background:#e8eaed;height:12px;border-radius:6px}.ce-bar i{display:block;height:100%;background:#1a73e8;border-radius:6px}
+.ce-review{border-top:1px solid #e8eaed;padding:10px 0}.ce-review p{margin:4px 0;color:#3c4043}
+.ce-field{display:block;margin:14px 0}.ce-field input{display:block;width:100%;margin-top:6px;padding:9px}
+.ce-cert{border:3px double #1a73e8;border-radius:8px;text-align:center;padding:32px;margin-top:20px;background:#fff}
+.ce-cert h3{font-size:28px;color:#1a73e8}
+.ce-task{display:flex;justify-content:space-between;gap:16px;align-items:center}
+.ce-side{width:230px;flex:0 0 230px;background:#fff;border-left:1px solid #dadce0;padding:20px;display:flex;flex-direction:column;gap:8px}
+.ce-side button{text-align:left}.ce-side button.active{background:#e8f0fe;color:#1a73e8;font-weight:700}
+.ce-sidebox{background:#f8f9fa;border-radius:8px;padding:12px;line-height:1.7;margin-top:12px}
+@media(max-width:800px){.certexam{flex-direction:column}.ce-side{width:100%;flex:none;order:-1}}

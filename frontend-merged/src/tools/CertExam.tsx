@@ -1,0 +1,99 @@
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../api';
+import './certexam.css';
+/* Practice Exam & Certificate — digital marketing, certification style. SIMULATED. */
+type Q={id:number;module:string;domain:string;question:string;options:string[];answer:number;explanation:string};
+const BANK:Q[] = [{"id": 1, "module": "M01 Fundamentals", "domain": "Foundations", "question": "A clothing brand wants online sales. First step?", "options": ["Buy followers", "Define audience, offer and goal", "Post daily randomly", "Copy competitor logo"], "answer": 1, "explanation": "Strategy starts with audience, offer and a measurable goal."}, {"id": 2, "module": "M01 Fundamentals", "domain": "Foundations", "question": "Which is a SMART goal?", "options": ["Get famous", "More sales soon", "40 orders/month at CPA under \u20b9550 in 30 days", "Post more"], "answer": 2, "explanation": "Specific, measurable, time-bound with a cost limit."}, {"id": 3, "module": "M02 Website/Landing", "domain": "Foundations", "question": "Landing page converts poorly. First check?", "options": ["Logo colour only", "Message match, speed, CTA, trust proof", "Add popups", "Remove price"], "answer": 1, "explanation": "Relevance, speed, clear CTA and proof drive conversion."}, {"id": 4, "module": "M02 Website/Landing", "domain": "Foundations", "question": "Above-the-fold must show?", "options": ["Full company history", "Headline, benefit, CTA", "Only banner image", "Footer links"], "answer": 1, "explanation": "Visitor must know offer and next action immediately."}, {"id": 5, "module": "M03 SEO", "domain": "Organic", "question": "Search intent for 'best kurti under 999' is?", "options": ["Navigational", "Transactional/commercial", "Informational only", "Local job search"], "answer": 1, "explanation": "Price + best signals buying comparison intent."}, {"id": 6, "module": "M03 SEO", "domain": "Organic", "question": "Good title tag practice?", "options": ["Keyword stuffing", "Unique, keyword + benefit, readable", "Same title all pages", "Only brand name"], "answer": 1, "explanation": "Unique descriptive titles help ranking and clicks."}, {"id": 7, "module": "M04 Content", "domain": "Organic", "question": "Content pillar means?", "options": ["One viral post", "Core topic cluster supporting business goal", "Paid ad set", "Hashtag list"], "answer": 1, "explanation": "Pillars organise content around audience needs and offers."}, {"id": 8, "module": "M04 Content", "domain": "Organic", "question": "Best hook for a reel?", "options": ["Hello guys welcome", "Stop wasting ad budget on broad keywords", "Long intro logo", "No text"], "answer": 1, "explanation": "Specific pain-point hook in first seconds."}, {"id": 9, "module": "M05 Social", "domain": "Organic", "question": "Social calendar should balance?", "options": ["Only offers", "Educate, entertain, proof, offer", "Only memes", "Repost competitors"], "answer": 1, "explanation": "Balanced pillars build trust and sales."}, {"id": 10, "module": "M05 Social", "domain": "Organic", "question": "Caption CTA example?", "options": ["Nice post", "DM 'KURTI' for price and sizes", "Like please please", "No CTA ever"], "answer": 1, "explanation": "One clear keyword CTA drives enquiries."}, {"id": 11, "module": "M06 Google Ads", "domain": "Paid Ads", "question": "RSA minimum good practice?", "options": ["1 headline", "10+ varied headlines, keyword in copy", "Copy competitor ads", "No descriptions"], "answer": 1, "explanation": "Varied headlines improve relevance and ad strength."}, {"id": 12, "module": "M06 Google Ads", "domain": "Paid Ads", "question": "Negative keywords help by?", "options": ["Increasing CPC", "Blocking irrelevant searches and waste", "Hiding ads", "Raising budget"], "answer": 1, "explanation": "Negatives cut waste spend."}, {"id": 13, "module": "M07 Meta Ads", "domain": "Paid Ads", "question": "Meta campaign structure is?", "options": ["Ad > Campaign", "Campaign > Ad Set > Ad", "Only posts", "Page > Group"], "answer": 1, "explanation": "Objective at campaign, audience/budget at ad set, creative at ad."}, {"id": 14, "module": "M07 Meta Ads", "domain": "Paid Ads", "question": "Retargeting audience example?", "options": ["Cold lookalike only", "Website visitors last 30 days", "Random city", "Followers of competitor"], "answer": 1, "explanation": "Warm visitors retargeted with proof/offer."}, {"id": 15, "module": "M08 Email/WhatsApp", "domain": "Lifecycle", "question": "Email list rule in India (DPDP)?", "options": ["Buy lists", "Explicit opt-in, easy unsubscribe", "Pre-ticked consent", "Spam daily"], "answer": 1, "explanation": "Consent and withdrawal are required."}, {"id": 16, "module": "M08 Email/WhatsApp", "domain": "Lifecycle", "question": "WhatsApp marketing message needs?", "options": ["Any text anytime", "Opt-in + approved template outside 24h window", "Personal number blast", "No opt-out"], "answer": 1, "explanation": "Template + opt-in rules apply outside session window."}, {"id": 17, "module": "M09 GA4", "domain": "Analytics", "question": "GA4 key event for ecommerce?", "options": ["Page view only", "Purchase", "Scroll", "Session start"], "answer": 1, "explanation": "Purchase is primary revenue conversion."}, {"id": 18, "module": "M09 GA4", "domain": "Analytics", "question": "UTM parameters are used to?", "options": ["Speed site", "Track campaign source/medium/campaign", "Hide traffic", "Replace GA4"], "answer": 1, "explanation": "UTMs attribute traffic correctly."}, {"id": 19, "module": "M10 AI Fundamentals", "domain": "AI", "question": "LLM hallucination means?", "options": ["Fast answer", "Confident but wrong output", "Image generation", "Token limit"], "answer": 1, "explanation": "Verify facts; AI can invent."}, {"id": 20, "module": "M10 AI Fundamentals", "domain": "AI", "question": "Best AI use in marketing?", "options": ["Fake reviews", "Draft variants, human checks facts", "Auto-send spam", "Copy competitor site"], "answer": 1, "explanation": "AI drafts, human owns accuracy and ethics."}, {"id": 21, "module": "M11 Prompt Engineering", "domain": "AI", "question": "Strong prompt includes?", "options": ["Write something", "Role, context, task, format, constraints", "Only keyword", "No audience"], "answer": 1, "explanation": "Structure improves output quality."}, {"id": 22, "module": "M11 Prompt Engineering", "domain": "AI", "question": "Few-shot prompting means?", "options": ["Few words", "Give examples of desired output", "No examples", "Ask many times"], "answer": 1, "explanation": "Examples teach pattern/format."}, {"id": 23, "module": "M12 Agent Fundamentals", "domain": "Agents", "question": "AI agent differs from chatbot by?", "options": ["Bigger font", "Goal + tools + multi-step actions", "Only chat", "No memory ever"], "answer": 1, "explanation": "Agents plan and act with tools toward a goal."}, {"id": 24, "module": "M12 Agent Fundamentals", "domain": "Agents", "question": "Agent guardrail example?", "options": ["Unlimited spend", "Human approval before sending/paying", "Share passwords", "No logs"], "answer": 1, "explanation": "Approval gates prevent costly mistakes."}, {"id": 25, "module": "M13 Agents for Marketing", "domain": "Agents", "question": "Marketing agent task example?", "options": ["Delete CRM", "Research competitors and draft report", "Fake testimonials", "Buy followers"], "answer": 1, "explanation": "Research + draft with human review."}, {"id": 26, "module": "M13 Agents for Marketing", "domain": "Agents", "question": "Agent output must be?", "options": ["Trusted blindly", "Checked against source data", "Posted instantly", "Hidden"], "answer": 1, "explanation": "Verify before publishing."}, {"id": 27, "module": "M14 Workflow Automation", "domain": "Agents", "question": "Webhook is?", "options": ["Website logo", "HTTP callback when event happens", "Email subject", "Ad format"], "answer": 1, "explanation": "Webhooks push event data to another system."}, {"id": 28, "module": "M14 Workflow Automation", "domain": "Agents", "question": "Automation error handling should include?", "options": ["Ignore failures", "Retry, log, alert human", "Delete workflow", "Spam retry forever"], "answer": 1, "explanation": "Retries with limits + alerts."}, {"id": 29, "module": "M15 Analytics Agent", "domain": "Agents", "question": "CPA rises 46%. Agent should first?", "options": ["Double budget", "Check tracking, CPC, conversion rate, landing page", "Stop all ads", "Change logo"], "answer": 1, "explanation": "Diagnose funnel before spending more."}, {"id": 30, "module": "M15 Analytics Agent", "domain": "Agents", "question": "Good report insight format?", "options": ["Numbers only", "What happened, why, next action", "Long raw table", "Blame algorithm"], "answer": 1, "explanation": "Insight + cause + action."}, {"id": 31, "module": "M16 CRM/Lead Agent", "domain": "Agents", "question": "Hot lead SLA best practice?", "options": ["Reply next week", "Fast response, minutes not days", "Ignore duplicates", "No owner"], "answer": 1, "explanation": "Speed-to-lead improves conversion."}, {"id": 32, "module": "M16 CRM/Lead Agent", "domain": "Agents", "question": "Lead scoring uses?", "options": ["Name length", "Fit + intent signals", "Random", "Only city"], "answer": 1, "explanation": "Fit and behaviour predict quality."}, {"id": 33, "module": "M17 Security", "domain": "Agents", "question": "API key safety?", "options": ["Paste in chat", "Store in secret manager/env, rotate if exposed", "Share in screenshot", "Commit to GitHub"], "answer": 1, "explanation": "Secrets stay out of code/chat."}, {"id": 34, "module": "M17 Security", "domain": "Agents", "question": "Least privilege means?", "options": ["Owner for everyone", "Only access needed for the job", "No passwords", "Shared admin login"], "answer": 1, "explanation": "Minimum necessary access."}, {"id": 35, "module": "M18 Capstone", "domain": "Capstone", "question": "Capstone portfolio should show?", "options": ["Only certificate", "Strategy, campaigns, results, learnings with proof", "Copied work", "Fake metrics"], "answer": 1, "explanation": "Evidence of real work and honest numbers."}, {"id": 36, "module": "M18 Capstone", "domain": "Capstone", "question": "Client report ROAS 2.5 means?", "options": ["Profit guaranteed", "\u20b92.50 revenue per \u20b91 ad spend", "2.5% CTR", "250 orders"], "answer": 1, "explanation": "ROAS = revenue / ad spend."}];
+type Task={id:number;title:string;xp:number;brief:string;criteria:string[];status?:string};
+const LOCAL_TASKS:Task[]=[
+ {id:1,xp:50,title:'Complete a practice exam',brief:'Answer all 18 practice questions (M01–M18).',criteria:['18 answered']},
+ {id:2,xp:70,title:'Pass practice at 70%+',brief:'Score 70% or more in practice.',criteria:['Score 70+']},
+ {id:3,xp:60,title:'Flag and review',brief:'Flag 2+ questions, submit, read explanations.',criteria:['2+ flagged','Submitted']},
+ {id:4,xp:90,title:'Complete full mock exam',brief:'All 36 mock questions, all domains.',criteria:['36 answered']},
+ {id:5,xp:120,title:'Certificate ready',brief:'Pass mock, readiness 85+, name on preview.',criteria:['Mock 70+','Readiness 85+','Name set']},
+];
+export default function CertExam(){
+ const [section,setSection]=useState<'exam'|'result'|'certificate'|'tasks'>('exam');
+ const [examType,setExamType]=useState<'practice'|'mock'>('practice');
+ const qs=useMemo(()=>examType==='mock'?BANK:BANK.filter((_,i)=>i%2===0),[examType]);
+ const minutes=examType==='mock'?60:25;
+ const [idx,setIdx]=useState(0); const [answers,setAnswers]=useState<Record<number,number>>({});
+ const [flagged,setFlagged]=useState<number[]>([]); const [started,setStarted]=useState(false);
+ const [secondsLeft,setSecondsLeft]=useState(25*60); const [result,setResult]=useState<any>(null);
+ const [name,setName]=useState(''); const [modules,setModules]=useState(12);
+ const [labs,setLabs]=useState(10); const [badges,setBadges]=useState(5);
+ const [tasks,setTasks]=useState<Task[]>(LOCAL_TASKS); const [grade,setGrade]=useState<any>(null);
+ const startRef=useRef(0);
+ useEffect(()=>{api('/simulators/certexam/tasks/').then(d=>d.tasks&&setTasks(d.tasks)).catch(()=>{});},[]);
+ useEffect(()=>{if(!started||result)return; const t=setInterval(()=>setSecondsLeft(s=>{if(s<=1){clearInterval(t);submit();return 0;}return s-1;}),1000);return ()=>clearInterval(t);},[started,result,answers,examType]);
+ const workspace=()=>({mode:'independent',exam_type:examType,
+   answers:Object.fromEntries(Object.entries(answers)),flagged,
+   time_used_sec:Math.max(0,minutes*60-secondsLeft),student_name:name,
+   modules_mastered:modules,labs_completed:labs,badges_earned:badges});
+ function localResult(){const correct=qs.filter(q=>answers[q.id]===q.answer).length;
+   const score=Math.round(correct*100/qs.length); const domains:any={};
+   qs.forEach(q=>{domains[q.domain]=domains[q.domain]||{correct:0,total:0};domains[q.domain].total++;if(answers[q.id]===q.answer)domains[q.domain].correct++;});
+   Object.values(domains).forEach((d:any)=>d.score=Math.round(d.correct*100/d.total));
+   const readiness=Math.round(score*.4+modules/18*30+labs/20*20+badges/10*10);
+   return {score,correct,total:qs.length,passed:score>=70,domains,readiness,
+     certificate_eligible:score>=70&&readiness>=85&&!!name,
+     review:qs.map(q=>({...q,your_answer:answers[q.id]??null,correct_answer:q.answer,is_correct:answers[q.id]===q.answer}))};}
+ async function submit(){let r=localResult();
+   try{r=await api('/simulators/certexam/simulate/',{method:'POST',body:JSON.stringify({workspace:workspace()})});}catch{}
+   setResult(r);setSection('result');}
+ function start(type:'practice'|'mock'){setExamType(type);setAnswers({});setFlagged([]);setIdx(0);setResult(null);setSecondsLeft((type==='mock'?60:25)*60);setStarted(true);setSection('exam');}
+ const q=qs[idx]; const answered=Object.keys(answers).length;
+ const readiness=result?.readiness??Math.round(modules/18*30+labs/20*20+badges/10*10);
+ async function gradeTask(id:number){try{const g=await api('/simulators/certexam/tasks/grade/',{method:'POST',body:JSON.stringify({task_id:id,workspace:workspace()})});setGrade(g);
+   api('/simulators/certexam/tasks/').then(d=>d.tasks&&setTasks(d.tasks)).catch(()=>{});}
+  catch(e:any){setGrade({passed:false,feedback:[e.message||'Locked — finish previous task']});}}
+ return <div className="certexam">
+  <div className="ce-main">
+   <header><div><h1>Practice Exam &amp; Certificate</h1><p>Digital Marketing with AI Agents · M01–M18 · Pass 70%</p></div><span className="ce-sim">SIMULATED</span></header>
+   {section==='exam'&&(!started?<div className="ce-cards">
+     <div className="ce-card"><h2>Practice Exam</h2><p>18 questions · 25 minutes · one per module</p><button onClick={()=>start('practice')}>Start practice</button></div>
+     <div className="ce-card"><h2>Mock Certification Exam</h2><p>36 questions · 60 minutes · all domains</p><button onClick={()=>start('mock')}>Start mock</button></div>
+    </div>:q&&<div className="ce-card">
+     <div className="ce-meta"><span>{q.module} · {q.domain}</span><span>Q {idx+1}/{qs.length} · Answered {answered}</span>
+     <b className={secondsLeft<300?'ce-red':''}>{String(Math.floor(secondsLeft/60)).padStart(2,'0')}:{String(secondsLeft%60).padStart(2,'0')}</b></div>
+     <h2>{q.question}</h2>
+     {q.options.map((o,i)=><label key={i} className={answers[q.id]===i?'ce-opt sel':'ce-opt'}>
+       <input type="radio" name={'q'+q.id} checked={answers[q.id]===i} onChange={()=>setAnswers({...answers,[q.id]:i})}/> {o}</label>)}
+     <div className="ce-row">
+       <button disabled={idx===0} onClick={()=>setIdx(idx-1)}>Previous</button>
+       <button onClick={()=>setFlagged(flagged.includes(q.id)?flagged.filter(f=>f!==q.id):[...flagged,q.id])}>{flagged.includes(q.id)?'★ Flagged':'☆ Flag for review'}</button>
+       <button disabled={idx>=qs.length-1} onClick={()=>setIdx(idx+1)}>Next</button>
+       <button className="ce-primary" onClick={submit}>Submit exam</button></div>
+     <div className="ce-palette">{qs.map((x,i)=><button key={x.id} className={(i===idx?'cur ':'')+(answers[x.id]!==undefined?'done ':'')+(flagged.includes(x.id)?'flag':'')} onClick={()=>setIdx(i)}>{i+1}</button>)}</div>
+    </div>)}
+   {section==='result'&&(result?<div className="ce-card">
+     <h2 className={result.passed?'ce-pass':'ce-fail'}>{result.passed?'PASS':'FAIL'} — {result.score}% ({result.correct}/{result.total})</h2>
+     {Object.entries(result.domains).map(([d,v]:any)=><div key={d} className="ce-bar"><span>{d}</span><div><i style={{width:v.score+'%'}}/></div><b>{v.score}%</b></div>)}
+     <h3>Review with explanations</h3>
+     {result.review.map((r:any)=><div key={r.id} className="ce-review"><b>{r.is_correct?'✓':'✗'} {r.module} — {r.question}</b>
+       <p>Your answer: {r.your_answer==null?'—':r.options[r.your_answer]} · Correct: {r.options[r.correct_answer]}</p><p>{r.explanation}</p></div>)}
+    </div>:<div className="ce-card">No result yet. Start an exam.</div>)}
+   {section==='certificate'&&<div className="ce-card">
+     <h2>Certificate readiness: {readiness}/100</h2>
+     <label className="ce-field">Student name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Name on certificate"/></label>
+     <label className="ce-field">Modules mastered {modules}/18<input type="range" min={0} max={18} value={modules} onChange={e=>setModules(+e.target.value)}/></label>
+     <label className="ce-field">Labs completed {labs}/20<input type="range" min={0} max={20} value={labs} onChange={e=>setLabs(+e.target.value)}/></label>
+     <label className="ce-field">Skill badges {badges}/10<input type="range" min={0} max={10} value={badges} onChange={e=>setBadges(+e.target.value)}/></label>
+     <div className="ce-cert"><small>LASAK EDU · SIMULATED PREVIEW</small><h2>Certificate of Completion</h2>
+       <p>Digital Marketing with AI Agents</p><h3>{name||'Your Name'}</h3>
+       <p>Exam score {result?result.score+'%':'—'} · Readiness {readiness}/100</p>
+       <p>{result?.certificate_eligible?'Eligible — issued after trainer verification.':'Not eligible yet: pass mock 70%+ and readiness 85+.'}</p></div>
+    </div>}
+   {section==='tasks'&&<div>{tasks.map(t=><div key={t.id} className="ce-card ce-task">
+     <div><b>{t.id}. {t.title}</b> <span>{t.xp} XP · {t.status||'available'}</span><p>{t.brief}</p><small>{t.criteria.join(' · ')}</small></div>
+     <button onClick={()=>gradeTask(t.id)}>Check task</button></div>)}
+     {grade&&<div className="ce-card">{grade.passed?'✅ Passed +'+grade.xp+' XP':'Not yet'} {(grade.feedback||[]).join(' ')}</div>}</div>}
+  </div>
+  <aside className="ce-side"><h3>Menu</h3>
+   {[['exam','Practice Exam'],['result','Result & Review'],['certificate','Certificate'],['tasks','Student Tasks']].map(([k,l])=>
+    <button key={k} className={section===k?'active':''} onClick={()=>setSection(k as any)}>{l}</button>)}
+   <div className="ce-sidebox">Pass mark <b>70%</b><br/>Answered <b>{answered}/{qs.length}</b><br/>Flagged <b>{flagged.length}</b><br/>Readiness <b>{readiness}/100</b></div>
+  </aside>
+ </div>;
+}

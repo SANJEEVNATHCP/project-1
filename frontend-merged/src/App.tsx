@@ -23,8 +23,10 @@ import AiAnalytics from './tools/AiAnalytics';
 import CrmAgent from './tools/CrmAgent';
 import AgentMonitor from './tools/AgentMonitor';
 import AgentSecurity from './tools/AgentSecurity';
+import CertPath from './tools/CertPath';
+import CertExam from './tools/CertExam';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'certpath' | 'certexam' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -78,6 +80,9 @@ export default function App() {
           <button className={page === 'crmagent' ? 'active' : ''} onClick={() => setPage('crmagent')}>M16 · AI CRM Agent</button>
           <button className={page === 'agentmonitor' ? 'active' : ''} onClick={() => setPage('agentmonitor')}>M17 · Agent Monitoring & Logs</button>
           <button className={page === 'agentsecurity' ? 'active' : ''} onClick={() => setPage('agentsecurity')}>M17 · Agent Security & Approvals</button>
+          <div className="nav-section">CERTIFICATION</div>
+          <button className={page === 'certpath' ? 'active' : ''} onClick={() => setPage('certpath')}>Certification Path & Badges</button>
+          <button className={page === 'certexam' ? 'active' : ''} onClick={() => setPage('certexam')}>Certification Practice Exam</button>
           <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>Leaderboard</button>
           {isStaff && <button className={page === 'staff' ? 'active' : ''} onClick={() => setPage('staff')}>Staff Review Queue</button>}
         </nav>
@@ -114,6 +119,8 @@ export default function App() {
         {page === 'crmagent' && <CrmAgent />}
         {page === 'agentmonitor' && <AgentMonitor />}
         {page === 'agentsecurity' && <AgentSecurity />}
+        {page === 'certpath' && <CertPath />}
+        {page === 'certexam' && <CertExam />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>
@@ -162,12 +169,18 @@ function Dashboard({ onOpen }: { onOpen: (n: number) => void }) {
   if (err) return <p className="error">{err}</p>;
   if (!mods) return <p>Loading course map…</p>;
   const mastered = mods.filter(m => m.status === 'mastered').length;
+  const total = mods.length;
+  const phaseLabels: Record<number, string> = {
+    1: 'Digital Marketing Foundations', 2: 'Understand and Apply AI',
+    3: 'AI Agents and Automation', 4: 'Capstone',
+  };
+  const phases = [...new Set(mods.map(m => m.phase))].sort((a, b) => a - b);
   return (<>
-    <h2>Course Map — {mastered}/18 mastered</h2>
-    <div className="progress"><div style={{ width: `${(mastered / 18) * 100}%` }} /></div>
+    <h2>Course Map — {mastered}/{total} mastered</h2>
+    <div className="progress"><div style={{ width: `${total ? (mastered / total) * 100 : 0}%` }} /></div>
     <p className="hint">Master a module (boss score ≥70) to unlock the next. Lesson content is DRAFT placeholder pending trainer verification.</p>
-    {[1, 2, 3, 4].map(phase => (
-      <section key={phase}><h3>Phase {phase}</h3><div className="grid">
+    {phases.map(phase => (
+      <section key={phase}><h3>Phase {phase}{phaseLabels[phase] ? ` — ${phaseLabels[phase]}` : ''}</h3><div className="grid">
         {mods.filter(m => m.phase === phase).map(m => (
           <button key={m.number} className={`mod ${m.status}`} disabled={m.status === 'locked'} onClick={() => onOpen(m.number)}>
             <strong>Module {String(m.number).padStart(2, '0')}</strong><span>{m.title}</span>
@@ -190,7 +203,9 @@ function ModulePage({ n, onAssess, onBack }: { n: number; onAssess: () => void; 
   if (!data) return <p>Loading module…</p>;
   return (<>
     <button onClick={onBack}>← Dashboard</button>
-    <h2>Module {data.number}: {data.title}</h2>{msg && <p className="ok">{msg}</p>}
+    <h2>Module {data.number}: {data.title}</h2>
+    <p className="hint">Phase {data.phase} · Boss pass score ≥{data.boss_pass_score ?? 70}</p>
+    {msg && <p className="ok">{msg}</p>}
     {data.topics.map((t: any) => (
       <div className="card" key={t.id}><h3>{t.title}</h3>
         {t.lessons.map((l: any) => <div key={l.id}><strong>{l.title}</strong>{l.is_draft && <span className="badge">DRAFT</span>}<p>{l.body}</p></div>)}
