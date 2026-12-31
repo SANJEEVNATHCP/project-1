@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { api, post } from '../api';
 import './prompteval.css';
 
@@ -295,13 +296,16 @@ const starter = (mode: string): Workspace => ({
   baseline_pass_rate: 76,
 });
 
-export default function PromptEval() {
-  const [mode, setMode] = useState('guided');
+export default function PromptEval({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const [mode, setMode] = useState(actual ? 'independent' : 'guided');
   const [ws, setWs] = useState<Workspace>(() => {
     try {
-      const saved = localStorage.getItem('prompteval-guided');
+      const saved = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'prompteval-guided');
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
+    if (actual) return { ...starter('independent'), prompt_b: '',
+      answers: { winner: '', flagged_case_ids: [], ship_decision: '', regression_note: '' } };
     return starter('guided');
   });
   const [tab, setTab] = useState('cases');
@@ -310,13 +314,47 @@ export default function PromptEval() {
   const [grade, setGrade] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [apiSim, setApiSim] = useState<Sim | null>(null);
+  // Auto-guide progress, from REAL student actions only. The local sim is
+  // always computed from the seeded suite, so its mere existence (pass
+  // rates, flags, ship gate in the rail) must never tick a step: each
+  // boolean below is set only by the student actually doing that step.
+  const [reviewedCases, setReviewedCases] = useState(false);
+  const [ranEval, setRanEval] = useState(false);
+  const [viewedScores, setViewedScores] = useState(false);
 
   const sim = useMemo(() => apiSim || localSimulate(ws), [apiSim, ws]);
   const xpEarned = tasks.reduce((s, t) => s + (t.xp_earned || 0), 0);
 
+  // Steps 4-5 derive from the student's answers, but only count once an
+  // eval has really been run — flagging/deciding off the seeded preview
+  // (or a restored draft) does not pre-complete them.
+  const flaggedCases = ranEval && ws.answers.flagged_case_ids.length > 0;
+  const shipDecided = ranEval && ws.answers.ship_decision !== '';
+  // Report guide progress on mount (all false at first) and on every
+  // change; ScenarioFlow ticks the steps and shows the next one itself.
   useEffect(() => {
-    localStorage.setItem(`prompteval-${mode}`, JSON.stringify(ws));
-  }, [ws, mode]);
+    const stepsDone = [reviewedCases, ranEval, ranEval && viewedScores,
+      flaggedCases, shipDecided];
+    const progress = { toolId: 'prompteval', stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 steps · ` +
+        `${ws.test_cases.length} test cases · ` +
+        (ranEval ? `A ${sim.variant_a.pass_rate}% vs ` +
+          `B ${sim.variant_b.pass_rate}% pass`
+          : 'not run yet') +
+        ` · ${ws.answers.flagged_case_ids.length} flagged · ` +
+        `ship decision: ${ws.answers.ship_decision || 'not made'}` };
+    emitScenarioProgress(progress);
+    queueMicrotask(() => emitScenarioProgress(progress)); // parent listener registers after child mount effect
+  }, [reviewedCases, ranEval, viewedScores, flaggedCases, shipDecided,
+    ws.test_cases.length, ws.answers.flagged_case_ids.length,
+    ws.answers.ship_decision, sim.variant_a.pass_rate,
+    sim.variant_b.pass_rate]);
+
+  useEffect(() => {
+    try { localStorage.setItem(scenario ? scenario.storageKey('draft') : `prompteval-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
+  }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: grade?.score ?? sim.variant_b.pass_rate }); }, [ws, grade, sim.variant_b.pass_rate]);
   useEffect(() => {
     api('/simulators/prompteval/tasks/')
       .then(d => { if (d?.tasks) setTasks(d.tasks); }).catch(() => {});
@@ -324,12 +362,30 @@ export default function PromptEval() {
 
   const switchMode = (m: string) => {
     setMode(m); setApiSim(null); setGrade(null);
+    setReviewedCases(false); setRanEval(false); setViewedScores(false);
     try {
       const saved = localStorage.getItem(`prompteval-${m}`);
       setWs(saved ? JSON.parse(saved) : starter(m));
     } catch { setWs(starter(m)); }
   };
-  const patch = (p: Partial<Workspace>) => { setApiSim(null); setWs(w => ({ ...w, ...p })); };
+  const patch = (p: Partial<Workspace>) => {
+    setApiSim(null);
+    // Editing prompts, cases or the pass mark invalidates the last run:
+    // steps 2-5 untick until the student runs (and checks) the new eval.
+    // Answer-only patches (winner/flags/ship) keep the run valid.
+    if ('prompt_a' in p || 'prompt_b' in p || 'test_cases' in p ||
+        'pass_mark' in p) { setRanEval(false); setViewedScores(false); }
+    setWs(w => ({ ...w, ...p }));
+  };
+  // Menu navigation is itself a real action: opening the dataset counts
+  // as reviewing the test cases; opening results after a run counts as
+  // checking the rubric scores.
+  const goTab = (t: string) => {
+    if (t === 'cases') setReviewedCases(true);
+    if (t === 'results' && ranEval) setViewedScores(true);
+    setTab(t);
+  };
+  const checkScores = () => { if (ranEval) setViewedScores(true); };
   const patchAnswers = (p: Partial<Workspace['answers']>) =>
     patch({ answers: { ...ws.answers, ...p } });
 
@@ -339,6 +395,10 @@ export default function PromptEval() {
         { workspace: ws, attempt_id: `run-${Date.now()}` });
       setApiSim(d); setMsg('Run complete — backend engine results.');
     } catch { setApiSim(null); setMsg('Backend not wired yet — local mirror results shown.'); }
+    // The run really happened (backend or local mirror fallback). Scores
+    // are shown next, but step 3 ticks only when the student actually
+    // opens/interacts with the results — reset it for each fresh run.
+    setRanEval(true); setViewedScores(false);
     setTab('results');
   };
   const gradeTask = async (taskId: number) => {
@@ -363,9 +423,9 @@ export default function PromptEval() {
   const variantCard = (label: string, v: Variant, prompt: string,
     setPrompt: (s: string) => void) => (
     <div className="pe-card">
-      <h3>{label} <span className="pe-badge">quality {v.prompt_quality}/100</span></h3>
+      <h3>{label} {!actual && <span className="pe-badge">quality {v.prompt_quality}/100</span>}</h3>
       <textarea rows={7} value={prompt} onChange={e => setPrompt(e.target.value)} />
-      <div className="pe-meter"><div style={{ width: `${v.prompt_quality}%` }} /></div>
+      {!actual && <div className="pe-meter"><div style={{ width: `${v.prompt_quality}%` }} /></div>}
       <p className="pe-stats">Pass <b>{v.passed}/{v.cases} ({v.pass_rate}%)</b> ·
         Avg score <b>{v.avg_score}</b> · Hallucinations <b>{v.hallucinations}</b></p>
     </div>
@@ -377,15 +437,15 @@ export default function PromptEval() {
         <div>
           <p className="pe-eyebrow">EVALUATION CONSOLE · MODULE 11 · TOOL 18</p>
           <h2>PromptEval</h2>
-          <p>Dataset <b>kavya-clothing-evals</b> · Experiment <b>prompt-a-vs-b</b> · Evaluators <b>rubric-v1</b></p>
+          <p>Dataset <b>kavya-clothing-evals</b> · Experiment <b>prompt-a-vs-b</b> · Evaluators <b>rubric-v1</b>{scenario ? <> · <b>{scenario.business.name}</b> ({scenario.business.category}, {scenario.business.city})</> : null}</p>
         </div>
         <span className="pe-sim">SIMULATED — no real AI API</span>
-        <div className="pe-mode">
+        {!scenario && <div className="pe-mode">
           {['guided', 'independent'].map(m => (
             <button key={m} className={mode === m ? 'active' : ''}
               onClick={() => switchMode(m)}>{m}</button>))}
-        </div>
-        <span className="pe-xp">{xpEarned}/450 XP</span>
+        </div>}
+        {!actual && <span className="pe-xp">{xpEarned}/450 XP</span>}
       </header>
       <ol className="pe-workflow" aria-label="Evaluation workflow">
         {['Dataset', 'Prompts', 'Run experiment', 'Evaluators', 'Compare & ship'].map((step, i) => (
@@ -396,7 +456,9 @@ export default function PromptEval() {
       <div className="pe-main">
 
       {tab === 'cases' && (
-        <div className="pe-card">
+        <div className="pe-card"
+          onClickCapture={() => setReviewedCases(true)}
+          onFocusCapture={() => setReviewedCases(true)}>
           <h3>Dataset · kavya-clothing-evals <span className="pe-badge">{ws.test_cases.length} examples</span></h3>
           <table className="pe-table"><thead><tr>
             <th>Name</th><th>Category</th><th>Input</th><th>Expected keywords</th>
@@ -433,8 +495,8 @@ export default function PromptEval() {
             input: '', expected_keywords: [], forbidden: [],
             expected_format: 'paragraph', fact_sensitive: false }] })}>
             + Add test case</button>
-          <button onClick={() => patch({ test_cases: SEEDED })}>
-            Load seeded suite (8)</button>
+          {!actual && <button onClick={() => patch({ test_cases: SEEDED })}>
+            Load seeded suite (8)</button>}
         </div>
       )}
 
@@ -464,7 +526,7 @@ export default function PromptEval() {
       )}
 
       {tab === 'results' && (
-        <div>
+        <div onClickCapture={checkScores} onFocusCapture={checkScores}>
           <div className="pe-kpis">
             {[['A pass rate', `${sim.variant_a.pass_rate}%`],
               ['B pass rate', `${sim.variant_b.pass_rate}%`],
@@ -475,7 +537,7 @@ export default function PromptEval() {
               .map(([k, v]) => (
                 <div className="pe-kpi" key={k}><span>{k}</span><b>{v}</b></div>))}
           </div>
-          {sim.feedback.map((f, i) => <p className="pe-note" key={i}>{f}</p>)}
+          {!actual && sim.feedback.map((f, i) => <p className="pe-note" key={i}>{f}</p>)}
           {(['variant_a', 'variant_b'] as const).map(vk => (
             <div className="pe-card" key={vk}>
               <h3>{vk === 'variant_a' ? 'Experiment A · baseline' : 'Experiment B · candidate'} <span className="pe-badge">evaluator: rubric-v1</span></h3>
@@ -554,7 +616,7 @@ export default function PromptEval() {
         </div>
       )}
 
-      {tab === 'tasks' && (
+      {!actual && tab === 'tasks' && (
         <div className="pe-grid2">
           <div>
             {tasks.map(t => (
@@ -596,11 +658,11 @@ export default function PromptEval() {
         <h3>Workspace</h3>
         <div className="pe-rail-label">Menu</div>
         <div className="pe-menu" role="navigation" aria-label="Workspace menu">
-          <button type="button" className={tab === 'cases' ? 'active' : ''} aria-current={tab === 'cases' ? 'page' : undefined} onClick={() => setTab('cases')}>Dataset</button>
-          <button type="button" className={tab === 'variants' ? 'active' : ''} aria-current={tab === 'variants' ? 'page' : undefined} onClick={() => setTab('variants')}>Prompts A/B</button>
-          <button type="button" className={tab === 'results' ? 'active' : ''} aria-current={tab === 'results' ? 'page' : undefined} onClick={() => setTab('results')}>Experiment results</button>
-          <button type="button" className={tab === 'regression' ? 'active' : ''} aria-current={tab === 'regression' ? 'page' : undefined} onClick={() => setTab('regression')}>Regression</button>
-          <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>Tasks (5)</button>
+          <button type="button" className={tab === 'cases' ? 'active' : ''} aria-current={tab === 'cases' ? 'page' : undefined} onClick={() => goTab('cases')}>Dataset</button>
+          <button type="button" className={tab === 'variants' ? 'active' : ''} aria-current={tab === 'variants' ? 'page' : undefined} onClick={() => goTab('variants')}>Prompts A/B</button>
+          <button type="button" className={tab === 'results' ? 'active' : ''} aria-current={tab === 'results' ? 'page' : undefined} onClick={() => goTab('results')}>Experiment results</button>
+          <button type="button" className={tab === 'regression' ? 'active' : ''} aria-current={tab === 'regression' ? 'page' : undefined} onClick={() => goTab('regression')}>Regression</button>
+          {!actual && <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => goTab('tasks')}>Tasks (5)</button>}
         </div>
         <button className="pe-run pe-rail-run" onClick={runApi}>▶ Run experiment</button>
         <label className="pe-passmark">Pass mark

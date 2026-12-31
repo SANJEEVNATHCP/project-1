@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { api, post } from '../api';
 import './seolab.css';
 
@@ -93,6 +94,14 @@ const starter = (mode: 'guided' | 'independent'): Workspace => ({
   aeo: Object.fromEntries(AEO.map(a => [a.id, false])),
   blackhat: Object.fromEntries(BLACKHAT.map(b => [b.id, false])), published: false,
 });
+const blankPages = (): Record<string, PageState> => Object.fromEntries(PAGES.map(pg =>
+  [pg.id, { title: '', meta: '', h1: '', target_keyword: '', words: 0,
+    internal_links: 0, image_alt: false, schema: false, faq: false }]));
+const actualStarter = (): Workspace => ({ mode: 'independent',
+  selected_keywords: [], pages: blankPages(),
+  technical: Object.fromEntries(TECHNICAL.map(t => [t.id, false])),
+  aeo: Object.fromEntries(AEO.map(a => [a.id, false])),
+  blackhat: Object.fromEntries(BLACKHAT.map(b => [b.id, false])), published: false });
 const LOCAL_TASKS: Task[] = [
   { id: 1, xp: 60, title: 'Keyword research for Kavya Clothing', brief: '8+ keywords, mixed intent, 1+ local, avg difficulty ≤45.', criteria: ['8+ keywords', '3+ intents', '1+ local', 'Avg difficulty ≤45'] },
   { id: 2, xp: 70, title: 'Steal competitor keywords (gap analysis)', brief: 'Select 4+ competitor-gap keywords, 10+ total.', criteria: ['4+ gap keywords', '10+ total'] },
@@ -167,12 +176,20 @@ const SECTIONS = [
   { id: 'rankings', label: 'Rankings & Publish' }, { id: 'tasks', label: 'Student Tasks' },
 ];
 
-export default function SeoLab() {
+export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
   const [section, setSection] = useState('performance');
-  const [mode, setMode] = useState<'guided' | 'independent'>('guided');
+  const [mode, setMode] = useState<'guided' | 'independent'>(
+    actual ? 'independent' : 'guided');
   const [ws, setWs] = useState<Workspace>(() => {
-    try { const raw = localStorage.getItem('seolab-guided'); if (raw) return JSON.parse(raw); } catch { /* ignore */ }
-    return starter('guided');
+    try {
+      const raw = localStorage.getItem(
+        scenario ? scenario.storageKey('draft') : 'seolab-guided');
+      if (raw) { const d = JSON.parse(raw);
+        if (d?.pages) return scenario
+          ? { ...d, mode: actual ? 'independent' : 'guided' } : d; }
+    } catch { /* ignore */ }
+    return actual ? actualStarter() : starter('guided');
   });
   const [kwSearch, setKwSearch] = useState('');
   const [intentFilter, setIntentFilter] = useState('all');
@@ -183,12 +200,35 @@ export default function SeoLab() {
   const [auditRun, setAuditRun] = useState(false);
   const c = useMemo(() => compute(ws), [ws]);
 
-  useEffect(() => { localStorage.setItem(`seolab-${mode}`, JSON.stringify(ws)); }, [ws, mode]);
+  useEffect(() => { localStorage.setItem(
+    scenario ? scenario.storageKey('draft') : `seolab-${mode}`,
+    JSON.stringify(ws)); }, [ws, mode]); // eslint-disable-line
+  const reportRef = useRef(scenario?.report);
+  reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({
+      workspace: scenario ? { ...ws, business: scenario.business } : ws,
+      score: c.score }); },
+    [ws]); // eslint-disable-line
+  // Auto-detect guide: tick from REAL state + sections actually visited.
+  const [guideVisited, setGuideVisited] = useState<string[]>(['performance']);
+  useEffect(() => { setGuideVisited(v =>
+    v.includes(section) ? v : [...v, section]); }, [section]);
+  useEffect(() => { if (actual) return;
+    const done = [
+      guideVisited.includes('keywords') && c.kws.length >= 5,
+      guideVisited.includes('competitors') && c.gap >= 3,
+      c.avgPage >= 50 && c.dup === 0,
+      auditRun && c.techDone >= 5,
+      ws.published && guideVisited.includes('rankings')];
+    emitScenarioProgress({ toolId: 'seolab', stepsDone: done,
+      detail: `${done.filter(Boolean).length}/5 done · keywords ${c.kws.length} · gap ${c.gap} · page score ${c.avgPage}/100 · technical ${c.techDone}/${TECHNICAL.length} · ${ws.published ? `published, ${c.top10} in top 10` : 'not published'}` });
+  }, [ws, guideVisited, auditRun, actual]); // eslint-disable-line
   useEffect(() => {
-    api('/simulators/seolab/tasks/').then((d: any) => { if (d?.tasks) setTasks(d.tasks); }).catch(() => { /* local */ });
-  }, []);
+    if (!actual) api('/simulators/seolab/tasks/').then((d: any) => { if (d?.tasks) setTasks(d.tasks); }).catch(() => { /* local */ });
+  }, []); // eslint-disable-line
 
   const switchMode = (m: 'guided' | 'independent') => {
+    if (scenario) return;
     setMode(m);
     try { const raw = localStorage.getItem(`seolab-${m}`); setWs(raw ? JSON.parse(raw) : starter(m)); }
     catch { setWs(starter(m)); }
@@ -273,8 +313,10 @@ export default function SeoLab() {
         <div className="seo-logo"><span className="seo-mark">S</span> SeoLab
           <span className="seo-sim">SIMULATED</span></div>
         <select className="seo-property" aria-label="Property" defaultValue="kavya">
-          <option value="kavya">kavyaclothing.example</option>
-          <option value="practice">Practice brand property</option>
+          <option value="kavya">{scenario
+            ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`
+            : 'kavyaclothing.example'}</option>
+          {!actual && <option value="practice">Practice brand property</option>}
         </select>
         <input className="seo-search" placeholder="Inspect any URL or search keywords…"
           value={kwSearch} onChange={e => { setKwSearch(e.target.value); setSection('keywords'); }} />
@@ -288,18 +330,18 @@ export default function SeoLab() {
           {toast && <div className="seo-toast" onClick={() => setToast('')}>{toast}</div>}
           {mode === 'guided' && <div className="seo-hint">Guided: work left to right in the right menu —
             research keywords, steal competitor gaps, fix pages, fix technical, add AEO/GEO, then Publish.</div>}
-          {c.crit.length > 0 && <div className="seo-critical">
+          {!actual && c.crit.length > 0 && <div className="seo-critical">
             <b>Critical SEO failures</b>{c.crit.map(x => <div key={x.code}>⛔ {x.detail}</div>)}</div>}
 
           {section === 'performance' && <>
             <h1>Performance</h1>
-            <p className="seo-sub">Search results · Last 28 days · kavyaclothing.example (simulated)</p>
+            <p className="seo-sub">Search results · Last 28 days · {scenario ? scenario.business.name : 'kavyaclothing.example'} (simulated)</p>
             <div className="seo-kpis">
               <div className="kpi blue"><span>Total clicks</span><b>{c.clicks.toLocaleString('en-IN')}</b></div>
               <div className="kpi purple"><span>Total impressions</span><b>{impressions.toLocaleString('en-IN')}</b></div>
               <div className="kpi green"><span>Average CTR</span><b>{impressions ? (100 * c.clicks / impressions).toFixed(1) : 0}%</b></div>
               <div className="kpi orange"><span>Average position</span><b>{avgPos}</b></div>
-              <div className="kpi"><span>SEO quality</span><b>{c.score}/100</b></div>
+              {!actual && <div className="kpi"><span>SEO quality</span><b>{c.score}/100</b></div>}
             </div>
             <div className="seo-card">
               <h3>Clicks trend {ws.published ? '(after publish)' : '(publish to grow)'}</h3>
@@ -329,8 +371,8 @@ export default function SeoLab() {
 
           {section === 'keywords' && <>
             <h1>Keyword Research</h1>
-            <p className="seo-sub">Select target keywords. Intent mix + low difficulty beats raw volume.
-              Selected: <b>{c.kws.length}</b> · volume {c.kws.reduce((a, k) => a + k.volume, 0).toLocaleString('en-IN')}/mo
+            <p className="seo-sub">{actual ? 'Select target keywords.' : 'Select target keywords. Intent mix + low difficulty beats raw volume.'}
+              {' '}Selected: <b>{c.kws.length}</b> · volume {c.kws.reduce((a, k) => a + k.volume, 0).toLocaleString('en-IN')}/mo
               · avg difficulty {c.avgDiff || '—'} · gap {c.gap}</p>
             <div className="seo-filters">
               {['all', 'transactional', 'informational', 'local', 'navigational'].map(i =>
@@ -344,7 +386,7 @@ export default function SeoLab() {
 
           {section === 'competitors' && <>
             <h1>Competitor Keyword Analysis</h1>
-            <p className="seo-sub">Gap = competitor ranks top-10, you do not. These are your fastest wins.</p>
+            {!actual && <p className="seo-sub">Gap = competitor ranks top-10, you do not. These are your fastest wins.</p>}
             <div className="seo-grid3">{COMPETITORS.map(x => <div className="seo-card" key={x.domain}>
               <h3>{x.name}</h3><p>{x.domain}</p>
               <p><b>{x.keywords_ranking}</b> keywords · <b>{x.traffic.toLocaleString('en-IN')}</b> traffic/mo · authority {x.authority}</p>
@@ -358,7 +400,7 @@ export default function SeoLab() {
             <h1>On-Page SEO Editor</h1>
             <div className="seo-filters">{PAGES.map(pg =>
               <button key={pg.id} className={pageId === pg.id ? 'on' : ''} onClick={() => setPageId(pg.id)}>
-                {pg.label} · {c.pageScores[pg.id]}</button>)}</div>
+                {pg.label}{actual ? '' : ` · ${c.pageScores[pg.id]}`}</button>)}</div>
             <div className="seo-grid2">
               <div className="seo-card">
                 <label>Target keyword
@@ -386,14 +428,14 @@ export default function SeoLab() {
               </div>
               <div>
                 <div className="seo-card serp"><h3>Google preview (simulated)</h3>
-                  <div className="serp-url">kavyaclothing.example{PAGES.find(p => p.id === pageId)?.path}</div>
+                  <div className="serp-url">{scenario ? scenario.business.name : 'kavyaclothing.example'}{PAGES.find(p => p.id === pageId)?.path}</div>
                   <div className="serp-title">{page.title || 'Untitled page'}</div>
                   <div className="serp-meta">{page.meta || 'No meta description — Google will pick random text.'}</div>
                 </div>
-                <div className="seo-card"><h3>Page score {c.pageScores[pageId]}/100</h3>
+                {!actual && <div className="seo-card"><h3>Page score {c.pageScores[pageId]}/100</h3>
                   <ul className="seo-checks">{checks.map(x =>
                     <li key={x.label} className={x.ok ? 'ok' : 'bad'}>{x.ok ? '✅' : '❌'} {x.label}
-                      {!x.ok && <span> — {x.hint}</span>}</li>)}</ul></div>
+                      {!x.ok && <span> — {x.hint}</span>}</li>)}</ul></div>}
               </div>
             </div>
           </>}
@@ -421,7 +463,7 @@ export default function SeoLab() {
 
           {section === 'aeo' && <>
             <h1>AEO & GEO Optimisation</h1>
-            <p className="seo-sub">AEO = answer engines. GEO = generative AI answers. Get quoted, not just ranked. {c.aeoDone}/{AEO.length} done.</p>
+            <p className="seo-sub">{actual ? `${c.aeoDone}/${AEO.length} done.` : `AEO = answer engines. GEO = generative AI answers. Get quoted, not just ranked. ${c.aeoDone}/${AEO.length} done.`}</p>
             <div className="seo-grid2">
               <div className="seo-card">{AEO.map(a =>
                 <div className="seo-fix" key={a.id}><span>{ws.aeo[a.id] ? '✅' : '⚠️'}</span>
@@ -434,10 +476,10 @@ export default function SeoLab() {
                 <p className="q">“Cotton vs rayon kurti — which is better for summer?”</p>
                 {c.aeoDone >= 6
                   ? <p>Cotton is better for daily summer wear because it breathes and absorbs sweat.
-                      Rayon drapes better for festive looks. <b>Source: Kavya Clothing size & fabric
+                      Rayon drapes better for festive looks. <b>Source: {scenario ? scenario.business.name : 'Kavya Clothing'} size & fabric
                       guide, updated this month.</b> ✅ Your page is quoted.</p>
                   : <p>AI answered from a competitor guide. Add direct answers, comparison table,
-                      FAQ schema and author bio to get quoted. ({c.aeoDone}/6 needed)</p>}
+                      FAQ schema and author bio to get quoted.{actual ? '' : ` (${c.aeoDone}/6 needed)`}</p>}
               </div>
             </div>
           </>}
@@ -451,7 +493,7 @@ export default function SeoLab() {
               <div className="kpi blue"><span>Est. clicks/month</span><b>{c.clicks.toLocaleString('en-IN')}</b></div>
               <div className="kpi green"><span>Keywords top 10</span><b>{c.top10}</b></div>
               <div className="kpi purple"><span>Keywords tracked</span><b>{c.rankings.length}</b></div>
-              <div className="kpi orange"><span>SEO quality</span><b>{c.score}/100</b></div>
+              {!actual && <div className="kpi orange"><span>SEO quality</span><b>{c.score}/100</b></div>}
             </div>
             <div className="seo-card"><table className="seo-table">
               <thead><tr><th>Keyword</th><th>Volume</th><th>Old pos</th><th>New pos</th><th>Competitor</th><th>Est. clicks/mo</th></tr></thead>
@@ -487,7 +529,7 @@ export default function SeoLab() {
 
         <aside className="seo-panel">
           <div className="panel-title">SeoLab Menu</div>
-          {SECTIONS.map(s => <button key={s.id}
+          {SECTIONS.filter(s => !actual || s.id !== 'tasks').map(s => <button key={s.id}
             className={`panel-item ${section === s.id ? 'active' : ''}`}
             onClick={() => setSection(s.id)}>{s.label}
             {s.id === 'keywords' && <span>{c.kws.length}</span>}
@@ -496,12 +538,12 @@ export default function SeoLab() {
             {s.id === 'rankings' && <span>{c.top10} top10</span>}
           </button>)}
           <div className="panel-box">
-            <label>Mode</label>
+            {!scenario && <><label>Mode</label>
             <select value={mode} onChange={e => switchMode(e.target.value as any)}>
               <option value="guided">Guided</option><option value="independent">Independent</option>
-            </select>
-            <div className="score-ring">{c.score}<small>/100 SEO quality</small></div>
-            {([['Keywords', c.parts.keywords, 20], ['On-page', c.parts.on_page, 30],
+            </select></>}
+            {!actual && <div className="score-ring">{c.score}<small>/100 SEO quality</small></div>}
+            {!actual && ([['Keywords', c.parts.keywords, 20], ['On-page', c.parts.on_page, 30],
                ['Technical', c.parts.technical, 25], ['AEO/GEO', c.parts.aeo_geo, 15],
                ['Console', c.parts.console, 10]] as const).map(([label, v, max]) =>
               <div className="rubric" key={label}><span>{label} {v}/{max}</span>

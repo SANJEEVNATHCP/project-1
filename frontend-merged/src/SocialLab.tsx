@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import { api, post } from './api';
 import './sociallab.css';
 /* SocialLab Simulator — social media management console (own branding).
@@ -164,6 +165,21 @@ function guidedWorkspace(): Workspace {
     mk({ id: 'p5', caption: 'Cotton vs rayon in 60 seconds — which fabric suits Coimbatore summers? Watch till the end.', hashtags: ['#FabricGuide', '#CottonCare', '#StyleTips'], media_type: 'video', platforms: ['youtube', 'instagram'], pillar: 'Education', scheduled_day: 'Saturday', scheduled_hour: 11, status: 'published', adapted_per_platform: true }),
   ];
   ws.plan_30d.posts_per_week = 5;
+  return ws;
+}
+/* Guided seed captions: guide progress must come from the student's own
+   work, so an unchanged seed caption never counts as a post they created. */
+const GUIDED_SEED_CAPTIONS: Record<string, string> = Object.fromEntries(
+  guidedWorkspace().posts.map(p => [p.id, p.caption]));
+function actualWorkspace(b: ScenarioContext['business']): Workspace {
+  const ws = emptyWorkspace('independent');
+  const handle = '@' + b.name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  ws.accounts.instagram.handle = handle;
+  ws.accounts.facebook.handle = b.name;
+  ws.accounts.linkedin.handle = b.name;
+  ws.accounts.youtube.handle = handle;
+  ws.accounts.x.handle = handle;
+  ws.plan_30d.posts_per_week = 0;
   return ws;
 }
 /* ---- local mirror engine (deterministic; backend mirrors these rules) ---- */
@@ -448,14 +464,25 @@ const toBackend = (w: Workspace) => {
   };
 };
 
-export default function SocialLab() {
+export default function SocialLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
   const [view, setView] = useState<View>('dashboard');
-  const [mode, setMode] = useState<Mode>('guided');
-  const [ws, setWs] = useState<Workspace>(() => loadDraft('guided'));
+  const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
+  const [ws, setWs] = useState<Workspace>(() => {
+    if (!scenario) return loadDraft('guided');
+    try {
+      const raw = localStorage.getItem(scenario.storageKey('draft'));
+      if (raw) { const d = JSON.parse(raw);
+        if (d?.accounts && Array.isArray(d.posts))
+          return { ...d, mode: actual ? 'independent' : 'guided' }; }
+    } catch { /* fresh */ }
+    return actual ? actualWorkspace(scenario.business) : guidedWorkspace();
+  });
   const [tasks, setTasks] = useState<TaskDef[]>(LOCAL_TASKS);
   const [activeTask, setActiveTask] = useState<TaskDef | null>(null);
   const [grade, setGrade] = useState<GradeResult | null>(null);
   const [passedLocal, setPassedLocal] = useState<Record<number, boolean>>(() => {
+    if (scenario) return {};
     try { return JSON.parse(localStorage.getItem('sociallab-passed') || '{}'); } catch { return {}; }
   });
   const [toast, setToast] = useState('');
@@ -467,9 +494,14 @@ export default function SocialLab() {
   const [inboxFilter, setInboxFilter] = useState('all');
   const [sortKey, setSortKey] = useState<'reach' | 'engagements' | 'rate'>('reach');
   const [serverNote, setServerNote] = useState('');
+  /* Views the student has actually opened this session — audit/read guide
+     steps are evidenced by visiting, not by the seeded workspace alone. */
+  const [visitedViews, setVisitedViews] = useState<ReadonlySet<View>>(
+    () => new Set<View>(['dashboard']));
   const sim = useMemo(() => simulate(ws), [ws]);
   const editing = ws.posts.find(p => p.id === editId) || ws.posts[0];
   useEffect(() => {
+    if (actual) return;
     api('/simulators/sociallab/tasks/').then((d: any) => {
       if (d?.tasks?.length) {
         setTasks(d.tasks.map((t: any) => {
@@ -478,7 +510,7 @@ export default function SocialLab() {
         }));
       }
     }).catch(() => { /* local fallback tasks */ });
-    api('/simulators/sociallab/scenario/').then((d: any) => {
+    if (!scenario) api('/simulators/sociallab/scenario/').then((d: any) => {
       if (d?.workspace?.accounts && !localStorage.getItem('sociallab-draft-guided')) {
         setWs(d.workspace);
       }
@@ -486,8 +518,77 @@ export default function SocialLab() {
     }).catch(() => { /* local seeded scenario */ });
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(`sociallab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
-  }, [ws, mode]);
+    try { localStorage.setItem(
+      scenario ? scenario.storageKey('draft') : `sociallab-draft-${mode}`,
+      JSON.stringify(ws)); } catch { /* ignore */ }
+  }, [ws, mode]); // eslint-disable-line
+  const reportRef = useRef(scenario?.report);
+  reportRef.current = scenario?.report;
+  useEffect(() => {
+    reportRef.current?.({ workspace: toBackend(ws), score: sim.total });
+  }, [ws]); // eslint-disable-line
+  useEffect(() => {
+    setVisitedViews(prev => prev.has(view) ? prev : new Set(prev).add(view));
+  }, [view]);
+  /* Auto-detect guide (guided only): the student performs, this reads their
+     real work/interactions and ScenarioFlow ticks + advances. No checkbox.
+     The guided seed alone ticks nothing: audit/read steps need the relevant
+     views opened, hook captions must be written/edited by the student
+     (unchanged seed captions excluded), and best-time scheduling needs 3
+     posts where the seed queues only 2. */
+  useEffect(() => {
+    if (actual || mode !== 'guided') return;
+    const connected = PLATFORM_IDS.filter(id => ws.accounts[id].connected);
+    const completeWithBio = connected.filter(id =>
+      ws.accounts[id].profile_complete && ws.accounts[id].bio_link.trim()).length;
+    const audited = visitedViews.has('accounts') && visitedViews.has('calendar');
+    // 1 Audit accounts and pillars
+    const step1 = audited && connected.length >= 4 && completeWithBio >= 3
+      && ws.pillars.length >= 4 && sim.pillarSum === 100;
+    // 2 Create posts with hook captions (student-written/edited, quality + CTA/hook)
+    const hookPosts = ws.posts.filter(p => p.caption.trim()
+      && p.caption !== GUIDED_SEED_CAPTIONS[p.id]
+      && captionQuality(p).score >= 70
+      && /(save|comment|share|shop|tag|link in bio|watch|swipe|tell us|which|\?)/i.test(p.caption));
+    const step2 = hookPosts.length >= 2;
+    // 3 Schedule calendar at best times (scheduled/published at a platform's
+    //    best day, within 1h of its best hour; seed alone has only 2)
+    const bestTimeScheduled = ws.posts.filter(p =>
+      ['scheduled', 'published'].includes(p.status)
+      && p.platforms.some(id => {
+        const meta = PLATFORMS[id as PlatformId];
+        return !!meta && p.scheduled_day === meta.bestDay
+          && Math.abs(p.scheduled_hour - meta.bestHour) <= 1;
+      }));
+    const step3 = bestTimeScheduled.length >= 3;
+    // 4 Reply inbox within SLA (clear every non-spam item already past 4h)
+    const overdue = INBOX.filter(i => i.ageH > 4 && i.sentiment !== 'spam');
+    const overdueReplied = overdue.filter(i =>
+      ws.inbox_actions.replied_ids.includes(i.id));
+    const step4 = overdue.length > 0 && overdueReplied.length === overdue.length;
+    // 5 Read analytics and competitor posts (both views opened, and the
+    //    report conclusions drawn from them are correct + evidenced)
+    const readBoth = visitedViews.has('analytics') && visitedViews.has('listening');
+    const reportParts = [
+      ws.report.best_platform === sim.bestPlatform,
+      ws.report.worst_pillar === sim.worstPillar,
+      ws.report.recommendation.trim().length >= 40
+        && /(ethnicnest|kurtikart|sareestory|competitor|hashtag|reel|video|community|ugc|mykavyalook)/i
+          .test(ws.report.recommendation),
+    ];
+    const step5 = readBoth && reportParts.every(Boolean);
+    emitScenarioProgress({
+      toolId: 'sociallab',
+      stepsDone: [step1, step2, step3, step4, step5],
+      detail: `Audit: ${audited ? 'Accounts + Calendar seen' : 'open Accounts, then Calendar (pillars)'}`
+        + ` · ${connected.length}/5 accounts, pillars ${sim.pillarSum}%`
+        + ` · hook posts you wrote/edited ${Math.min(hookPosts.length, 2)}/2`
+        + ` · best-time scheduled ${Math.min(bestTimeScheduled.length, 3)}/3`
+        + ` · overdue inbox replied ${overdueReplied.length}/${overdue.length}`
+        + ` · Analytics + Listening ${readBoth ? 'read' : 'open both'},`
+        + ` report ${reportParts.filter(Boolean).length}/3`,
+    });
+  }, [actual, mode, ws, sim, visitedViews]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 3400);
@@ -495,6 +596,7 @@ export default function SocialLab() {
   }, [toast]);
   const upd = (fn: (w: Workspace) => void) => setWs(prev => { const w = clone(prev); fn(w); return w; });
   const switchMode = (m: Mode) => {
+    if (scenario) return;
     setMode(m); setActiveTask(null); setGrade(null); setEditId('');
     setWs(loadDraft(m));
   };
@@ -504,9 +606,10 @@ export default function SocialLab() {
   const markPassed = (id: number) => {
     const next = { ...passedLocal, [id]: true };
     setPassedLocal(next);
-    try { localStorage.setItem('sociallab-passed', JSON.stringify(next)); } catch { /* ignore */ }
+    if (!scenario) try { localStorage.setItem('sociallab-passed', JSON.stringify(next)); } catch { /* ignore */ }
   };
   const startTask = (t: TaskDef) => {
+    if (actual) return;
     setActiveTask(t); setGrade(null); setPublishResult(null);
     setWs(clone(t.starter)); setMode(t.id === 10 ? 'independent' : 'guided');
     setEditId(t.starter.posts[0]?.id || '');
@@ -613,33 +716,35 @@ export default function SocialLab() {
       <div className="sl-topbar">
         <div className="sl-brand">
           <div className="sl-logo">S</div>
-          <div><strong>SocialLab Simulator</strong><small>Social Media Management · Kavya Clothing (fictional)</small></div>
+          <div><strong>SocialLab Simulator</strong><small>Social Media Management · {scenario
+            ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`
+            : 'Kavya Clothing (fictional)'}</small></div>
           <span className="sl-sim-pill">SIMULATED — no real posts are published</span>
         </div>
         <div className="sl-topbar-right">
-          <span className="sl-xp">{xpEarned} / 870 XP</span>
-          <div className="sl-mode">
+          {!actual && <span className="sl-xp">{xpEarned} / 870 XP</span>}
+          {!scenario && <div className="sl-mode">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-          </div>
+          </div>}
         </div>
       </div>
       <div className="sl-layout">
         <nav className="sl-nav sl-right-panel" aria-label="Section navigation">
           <div className="sl-nav-label">Menu</div>
           <div className="sl-menu-list">
-            {VIEWS.map(v => (
+            {VIEWS.filter(v => !actual || v.id !== 'tasks').map(v => (
               <button key={v.id} type="button" className={view === v.id ? 'on' : ''} aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>{v.label}</button>
             ))}
           </div>
-          <div className="sl-nav-score">
+          {!actual && <div className="sl-nav-score">
             <small>Rubric score</small><strong>{sim.total}/100</strong>
             <div className="sl-bar"><i style={{ width: `${sim.total}%` }} /></div>
             <small>{sim.crit.length ? `${sim.crit.length} critical failure(s)` : sim.mastery ? 'Mastery ✓' : 'Mastery needs 70+ & zero criticals'}</small>
             {Object.entries(sim.parts).map(([k, v]) => (
               <small key={k}>{k}: {Math.round(v)}/{sim.max[k]}</small>
             ))}
-          </div>
+          </div>}
         </nav>
         <main className="sl-main">
           {toast && <div className="sl-toast">{toast}</div>}
@@ -718,13 +823,13 @@ export default function SocialLab() {
                 </section>
               </div>
               <section className="sl-card">
-                <h3>Coach feedback</h3>
+                {!actual && <><h3>Coach feedback</h3>
                 {sim.feedback.length
                   ? <ul className="sl-list">{sim.feedback.map((f, i) => <li key={i}>{f}</li>)}</ul>
-                  : <p className="sl-ok-text">No warnings — accounts, pillars, media mix, inbox and pace all look healthy.</p>}
+                  : <p className="sl-ok-text">No warnings — accounts, pillars, media mix, inbox and pace all look healthy.</p>}</>}
                 {serverNote && <p className="sl-muted">{serverNote}</p>}
                 <button className="sl-btn primary" onClick={runServerSim}>Run simulation</button>
-                <button className="sl-btn" onClick={() => setView('tasks')}>Open 10 student tasks</button>
+                {!actual && <button className="sl-btn" onClick={() => setView('tasks')}>Open 10 student tasks</button>}
                 <button className="sl-btn" onClick={newPost}>+ New post</button>
               </section>
             </>
@@ -783,7 +888,7 @@ export default function SocialLab() {
                 const cq = captionQuality(p);
                 const warnings = postWarnings(p);
                 const result = simulatePost(p, ws);
-                const ideas = [...(HASHTAG_IDEAS[p.pillar] || []), ...HASHTAG_IDEAS.default]
+                const ideas = actual ? [] : [...(HASHTAG_IDEAS[p.pillar] || []), ...HASHTAG_IDEAS.default]
                   .filter((t, i, a) => a.indexOf(t) === i);
                 const previewMeta = PLATFORMS[previewPlatform];
                 return (
@@ -1250,15 +1355,15 @@ export default function SocialLab() {
                         {Object.keys(PILLAR_PERF).map(n => <option key={n} value={n}>{n}</option>)}
                       </select>
                     </label>
-                    <label>Engagement rate % <small>(simulated: {sim.engRate.toFixed(1)}%)</small>
+                    <label>Engagement rate % {!actual && <small>(simulated: {sim.engRate.toFixed(1)}%)</small>}
                       <input type="number" step="0.1" value={ws.report.engagement_rate_pct || ''}
                         onChange={e => upd(w => { w.report.engagement_rate_pct = Number(e.target.value) || 0; })} />
                     </label>
-                    <div>
+                    {!actual && <div>
                       <button className="sl-btn" onClick={() => upd(w => {
                         w.report.engagement_rate_pct = Math.round(sim.engRate * 10) / 10;
                       })}>Fill from simulation</button>
-                    </div>
+                    </div>}
                   </div>
                   <label>Recommendation <small>(use listening evidence: competitor, hashtag, format)</small>
                     <textarea rows={3} value={ws.report.recommendation}

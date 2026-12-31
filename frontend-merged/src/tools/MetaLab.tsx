@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { api, post } from '../api';
 import './metalab.css';
 
@@ -50,6 +51,18 @@ const STARTER: WS = { mode: 'guided', published: false,
     headline: 'Festival Kurtis ₹999 Onwards', description: 'Free delivery over ₹1,499',
     cta: 'Shop Now', format: 'video', url: 'https://kavyaclothing.example/festival', utm: true }],
   ab_test: { enabled: false, variable: 'creative', split: 50, winner_metric: 'cpa' } };
+const blankAdset = (city: string, type = 'interest'): Adset => ({ name: '',
+  audience_type: type, location: city, age_min: 18, age_max: 65, gender: 'all',
+  interests: [], lookalike_source: '', lookalike_percent: 1, retarget_days: 30,
+  placements: [], optimization_event: 'purchase', pixel: false });
+const blankAd = (): Ad => ({ name: '', primary_text: '', headline: '',
+  description: '', cta: '', format: 'image', url: '', utm: false });
+const actualStarter = (b: ScenarioContext['business']): WS => ({
+  mode: 'independent', published: false,
+  campaign: { name: b.name, objective: '', budget_type: 'daily', budget: 0,
+    days: 7, cbo: false },
+  adsets: [blankAdset(b.city)], ads: [blankAd()],
+  ab_test: { enabled: false, variable: 'creative', split: 50, winner_metric: 'cpa' } });
 const LOCAL_TASKS: Task[] = [
   { id: 1, xp: 50, title: 'Launch first Sales campaign', brief: 'Sales objective, pixel on, ₹500+/day, interest ad set, Shop Now ad. Publish.', criteria: ['Sales + published', 'Pixel on', 'Conversions 10+'] },
   { id: 2, xp: 60, title: 'Interest audience that converts', brief: 'Women 22–40, Coimbatore + Tamil Nadu, 3+ fashion interests, Feed + Reels.', criteria: ['3+ interests', 'Audience 50k+', 'CTR 1%+'] },
@@ -145,14 +158,23 @@ function compute(ws: WS) {
   return { rows, agg, parts, score, crit, totalBudget };
 }
 
-export default function MetaLab() {
+export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
   const [section, setSection] = useState('campaigns');
   const [ws, setWs] = useState<WS>(() => {
-    try { return { ...STARTER, ...JSON.parse(localStorage.getItem('metalab-ws') || '{}') }; }
-    catch { return STARTER; }
+    try {
+      const raw = localStorage.getItem(
+        scenario ? scenario.storageKey('draft') : 'metalab-ws');
+      if (raw) { const d = JSON.parse(raw);
+        if (d?.campaign) return scenario
+          ? { ...d, mode: actual ? 'independent' : 'guided' }
+          : { ...STARTER, ...d }; }
+    } catch { /* fresh */ }
+    return actual && scenario ? actualStarter(scenario.business) : STARTER;
   });
   const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
   const [passed, setPassed] = useState<number[]>(() => {
+    if (scenario) return [];
     try { return JSON.parse(localStorage.getItem('metalab-passed') || '[]'); } catch { return []; }
   });
   const [grade, setGrade] = useState<Grade | null>(null);
@@ -161,9 +183,42 @@ export default function MetaLab() {
   const [selAdset, setSelAdset] = useState(0);
   const [selAd, setSelAd] = useState(0);
   const sim = useMemo(() => compute(ws), [ws]);
-  useEffect(() => { localStorage.setItem('metalab-ws', JSON.stringify(ws)); }, [ws]);
-  useEffect(() => { localStorage.setItem('metalab-passed', JSON.stringify(passed)); }, [passed]);
+  useEffect(() => { localStorage.setItem(
+    scenario ? scenario.storageKey('draft') : 'metalab-ws',
+    JSON.stringify(ws)); }, [ws]); // eslint-disable-line
+  const reportRef = useRef(scenario?.report);
+  reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: sim.score }); },
+    [ws]); // eslint-disable-line
+  useEffect(() => { if (!scenario)
+    localStorage.setItem('metalab-passed', JSON.stringify(passed)); }, [passed]); // eslint-disable-line
+  // Auto-detect guide: tick from REAL state + student actually working there.
+  const [guideTouched, setGuideTouched] = useState<string[]>([]);
+  const [guideVisited, setGuideVisited] = useState<string[]>(['campaigns']);
+  const guideInit = useRef(JSON.stringify(ws));
+  useEffect(() => { setGuideVisited(v =>
+    v.includes(section) ? v : [...v, section]); }, [section]);
+  useEffect(() => { if (JSON.stringify(ws) !== guideInit.current)
+    setGuideTouched(v => v.includes(section) ? v : [...v, section]);
+  }, [ws]); // eslint-disable-line
+  useEffect(() => { if (actual) return;
+    const total = ws.campaign.budget_type === 'lifetime'
+      ? ws.campaign.budget : ws.campaign.budget * ws.campaign.days;
+    const done = [
+      guideTouched.includes('create') && !!ws.campaign.objective
+        && ws.campaign.budget >= 100 && total <= 20000,
+      guideTouched.includes('audiences') && ws.adsets.some(a =>
+        a.interests.length >= 2 && a.placements.length >= 1 && !!a.location.trim()),
+      guideTouched.includes('creative') && ws.ads.some(a =>
+        a.primary_text.trim().length >= 15 && !!a.headline.trim()
+        && !!a.cta && !!a.url.trim()),
+      ws.published && guideVisited.includes('results'),
+      ws.ab_test.enabled && ws.ads.length >= 2];
+    emitScenarioProgress({ toolId: 'metalab', stepsDone: done,
+      detail: `${done.filter(Boolean).length}/5 done · objective ${ws.campaign.objective || 'not set'} · budget ₹${total.toLocaleString('en-IN')} · ads ${ws.ads.length} · ${ws.published ? `published, ROAS ${sim.agg.roas}x` : 'not published'} · A/B ${ws.ab_test.enabled ? 'on' : 'off'}` });
+  }, [ws, guideTouched, guideVisited, actual]); // eslint-disable-line
   useEffect(() => {
+    if (actual) return;
     api('/simulators/metalab/tasks/').then((d: any) => {
       if (d?.tasks?.length) { setTasks(d.tasks);
         setPassed(d.tasks.filter((t: Task) => t.status === 'passed').map((t: Task) => t.id)); }
@@ -197,10 +252,12 @@ export default function MetaLab() {
   return <div className="metalab">
     <header className="mt-top">
       <div><strong>MetaLab</strong> Ads Manager <span className="mt-sim">SIMULATED</span>
-        <div className="mt-sub">Module 7 · Meta Ads & Social Media Advertising · Kavya Clothing (fictional)</div></div>
+        <div className="mt-sub">Module 7 · Meta Ads & Social Media Advertising · {scenario
+          ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`
+          : 'Kavya Clothing (fictional)'}</div></div>
       <div className="mt-top-r">
-        <select value={ws.mode} onChange={e => upd(w => { w.mode = e.target.value as any; return w; })}>
-          <option value="guided">Guided</option><option value="independent">Independent</option></select>
+        {!scenario && <select value={ws.mode} onChange={e => upd(w => { w.mode = e.target.value as any; return w; })}>
+          <option value="guided">Guided</option><option value="independent">Independent</option></select>}
         <button className="mt-create" onClick={() => setSection('create')}>+ Create</button>
         <button className="mt-publish" onClick={publish}>Publish</button>
       </div>
@@ -213,7 +270,8 @@ export default function MetaLab() {
             {[['Amount spent', inr(sim.agg.spend)], ['Reach', sim.agg.reach.toLocaleString('en-IN')],
               ['Impressions', sim.agg.impressions.toLocaleString('en-IN')],
               ['Results (purchases)', sim.agg.conversions], ['Cost / result', inr(sim.agg.cpa)],
-              ['ROAS', sim.agg.roas + 'x'], ['CTR', sim.agg.ctr + '%'], ['Quality', sim.score + '/100']]
+              ['ROAS', sim.agg.roas + 'x'], ['CTR', sim.agg.ctr + '%'],
+              ...(actual ? [] : [['Quality', sim.score + '/100']] as [string, string][])]
               .map(([k, v]) => <div key={k} className="mt-kpi"><span>{k}</span><strong>{v}</strong></div>)}
           </div>
           <div className="mt-card"><div className="mt-card-h"><h3>Campaigns</h3>
@@ -231,9 +289,9 @@ export default function MetaLab() {
                 <td>{sim.agg.conversions}</td><td>{sim.agg.reach.toLocaleString('en-IN')}</td>
                 <td>{sim.agg.impressions.toLocaleString('en-IN')}</td><td>{sim.agg.ctr}%</td>
                 <td>{inr(sim.agg.cpc)}</td><td>{inr(sim.agg.spend)}</td></tr></tbody></table>
-            <p className="mt-hint">Like real Ads Manager: Campaign → Ad set → Ad. Click + Create, build each level, Publish, read Results. Optimise by cost per result, not clicks.</p>
+            {!actual && <p className="mt-hint">Like real Ads Manager: Campaign → Ad set → Ad. Click + Create, build each level, Publish, read Results. Optimise by cost per result, not clicks.</p>}
           </div>
-          {sim.crit.length > 0 && <div className="mt-crit"><strong>Critical — fix before scaling</strong>
+          {!actual && sim.crit.length > 0 && <div className="mt-crit"><strong>Critical — fix before scaling</strong>
             {sim.crit.map(c => <div key={c.code}>• {c.detail}</div>)}</div>}
         </>}
 
@@ -256,8 +314,7 @@ export default function MetaLab() {
               onChange={e => upd(w => { w.campaign.cbo = e.target.checked; return w; })} />
               Advantage campaign budget (CBO)</label>
           </div>
-          <p className="mt-hint">Total simulated spend: <strong>{inr(sim.totalBudget)}</strong> (cap ₹20,000).
-            Sales objective needs pixel + purchase event in the ad set.</p>
+          <p className="mt-hint">Total simulated spend: <strong>{inr(sim.totalBudget)}</strong>{actual ? '' : ' (cap ₹20,000). Sales objective needs pixel + purchase event in the ad set.'}</p>
           <button className="mt-next" onClick={() => setSection('audiences')}>Next: Ad set & audience →</button>
         </div>}
 
@@ -266,14 +323,16 @@ export default function MetaLab() {
           <div className="mt-chips">{ws.adsets.map((a, i) =>
             <button key={i} className={i === selAdset ? 'mt-chip sel' : 'mt-chip'}
               onClick={() => setSelAdset(i)}>{a.name}</button>)}
-            <button className="mt-chip" onClick={() => { upd(w => { w.adsets.push({
+            <button className="mt-chip" onClick={() => { upd(w => { w.adsets.push(actual && scenario
+              ? blankAdset(scenario.business.city, 'lookalike') : {
               name: 'Lookalike Purchasers 1%', audience_type: 'lookalike', location: 'Tamil Nadu',
               age_min: 22, age_max: 45, gender: 'women', interests: [],
               lookalike_source: 'Purchasers 180 days', lookalike_percent: 1, retarget_days: 30,
               placements: ['Instagram Feed', 'Instagram Reels', 'Stories'],
               optimization_event: 'purchase', pixel: true }); return w; });
               setSelAdset(ws.adsets.length); }}>+ Lookalike</button>
-            <button className="mt-chip" onClick={() => { upd(w => { w.adsets.push({
+            <button className="mt-chip" onClick={() => { upd(w => { w.adsets.push(actual && scenario
+              ? blankAdset(scenario.business.city, 'retargeting') : {
               name: 'Website Visitors 30d', audience_type: 'retargeting', location: 'Tamil Nadu',
               age_min: 18, age_max: 55, gender: 'all', interests: [], lookalike_source: '',
               lookalike_percent: 1, retarget_days: 30,
@@ -319,7 +378,7 @@ export default function MetaLab() {
             <label>Lookalike % ({adset.lookalike_percent}%)
               <input type="range" min={1} max={5} value={adset.lookalike_percent}
                 onChange={e => upd(w => { w.adsets[selAdset].lookalike_percent = +e.target.value; return w; })} />
-              <span className="mt-hint">1% = most similar, best quality</span></label></div>}
+              {!actual && <span className="mt-hint">1% = most similar, best quality</span>}</label></div>}
           {adset.audience_type === 'retargeting' && <label>Website visitors — last days
             <select value={adset.retarget_days} onChange={e => upd(w => {
               w.adsets[selAdset].retarget_days = +e.target.value; return w; })}>
@@ -345,8 +404,8 @@ export default function MetaLab() {
             <div className="mt-gauge-bar"><div style={{ width:
               Math.min(100, audienceSize(adset) / 10000) + '%' }} /></div>
             <strong>{audienceSize(adset).toLocaleString('en-IN')} people</strong>
-            <span className="mt-hint">{audienceSize(adset) < 50000 && adset.audience_type !== 'retargeting'
-              ? 'Too narrow — widen age/location' : 'Broad enough to deliver'}</span></div>
+            {!actual && <span className="mt-hint">{audienceSize(adset) < 50000 && adset.audience_type !== 'retargeting'
+              ? 'Too narrow — widen age/location' : 'Broad enough to deliver'}</span>}</div>
           <button className="mt-next" onClick={() => setSection('creative')}>Next: Ad creative →</button>
         </div>}
 
@@ -355,7 +414,7 @@ export default function MetaLab() {
             <div className="mt-chips">{ws.ads.map((a, i) =>
               <button key={i} className={i === selAd ? 'mt-chip sel' : 'mt-chip'}
                 onClick={() => setSelAd(i)}>{a.name}</button>)}
-              <button className="mt-chip" onClick={() => { upd(w => { w.ads.push({
+              <button className="mt-chip" onClick={() => { upd(w => { w.ads.push(actual ? blankAd() : {
                 name: 'Carousel Bestsellers',
                 primary_text: 'Our 5 best-selling kurtis this month — real customer photos, easy 7-day exchange.',
                 headline: 'Bestsellers, COD Available', description: 'Sizes S to 3XL',
@@ -377,17 +436,17 @@ export default function MetaLab() {
             <div className="mt-grid2">
               <label>Call to action<select value={ad.cta} onChange={e => upd(w => {
                 w.ads[selAd].cta = e.target.value; return w; })}>
-                {CTAS.map(c => <option key={c}>{c}</option>)}</select></label>
+                {actual && <option value="">Select…</option>}{CTAS.map(c => <option key={c}>{c}</option>)}</select></label>
               <label>Destination URL<input value={ad.url} onChange={e => upd(w => {
                 w.ads[selAd].url = e.target.value; return w; })} /></label>
             </div>
             <label className="mt-check"><input type="checkbox" checked={ad.utm}
               onChange={e => upd(w => { w.ads[selAd].utm = e.target.checked; return w; })} />
               Add UTM parameters (verify in GA4)</label>
-            <p className="mt-hint">Creative quality {creativeQuality(ad)}/100. No guaranteed/miracle claims — real ads get rejected.</p>
+            {!actual && <p className="mt-hint">Creative quality {creativeQuality(ad)}/100. No guaranteed/miracle claims — real ads get rejected.</p>}
             <button className="mt-next" onClick={() => setSection('abtest')}>Next: A/B test →</button>
           </div>
-          <div className="mt-phone"><div className="mt-phone-h">kavya.clothing · Sponsored</div>
+          <div className="mt-phone"><div className="mt-phone-h">{scenario ? scenario.business.name : 'kavya.clothing'} · Sponsored</div>
             <div className="mt-phone-text">{ad.primary_text || 'Primary text…'}</div>
             <div className={'mt-phone-media ' + ad.format}>
               {ad.format === 'video' ? '▶ Reel creative' : ad.format === 'carousel'
@@ -419,7 +478,7 @@ export default function MetaLab() {
             <div><strong>Variant A</strong><span>CTR {sim.agg.ctr}% · CPA {inr(sim.agg.cpa)}</span></div>
             <div className="win"><strong>Variant B ★ Winner</strong>
               <span>CTR {(sim.agg.ctr * 1.28).toFixed(2)}% · CPA {inr(sim.agg.cpa * 0.82)}</span></div>
-            <p className="mt-hint">After publishing: move budget to B, keep A record. Test one variable at a time.</p></div>}
+            {!actual && <p className="mt-hint">After publishing: move budget to B, keep A record. Test one variable at a time.</p>}</div>}
           <button className="mt-publish big" onClick={publish}>Publish campaign</button>
         </div>}
 
@@ -446,10 +505,10 @@ export default function MetaLab() {
               return <div key={d} className="mt-bar-wrap">
                 <div className="mt-bar" style={{ height: Math.max(6, v * 4) + 'px' }} />
                 <span>D{d + 1}</span></div>; })}</div>
-            <p className="mt-hint">Retargeting usually lowest CPA, lookalike scales, interest finds new buyers.
-              Frequency above 3 = refresh creative. Scale winner 20% steps.</p>
+            {!actual && <p className="mt-hint">Retargeting usually lowest CPA, lookalike scales, interest finds new buyers.
+              Frequency above 3 = refresh creative. Scale winner 20% steps.</p>}
           </div>
-          {sim.crit.length > 0 && <div className="mt-crit"><strong>Critical</strong>
+          {!actual && sim.crit.length > 0 && <div className="mt-crit"><strong>Critical</strong>
             {sim.crit.map(c => <div key={c.code}>• {c.detail}</div>)}</div>}
         </>}
 
@@ -472,14 +531,14 @@ export default function MetaLab() {
 
       <aside className="mt-side">
         <div className="mt-side-title">Ads Manager</div>
-        {menu.map(([id, label]) =>
+        {menu.filter(([id]) => !actual || id !== 'tasks').map(([id, label]) =>
           <button key={id} className={section === id ? 'mt-menu sel' : 'mt-menu'}
             onClick={() => setSection(id)}>{label}</button>)}
-        <div className="mt-score"><span>Quality score</span><strong>{sim.score}/100</strong>
+        {!actual && <div className="mt-score"><span>Quality score</span><strong>{sim.score}/100</strong>
           {Object.entries(sim.parts).map(([k, v]) =>
             <div key={k} className="mt-part"><span>{k.replace('_', ' ')}</span><b>{v}</b></div>)}
           <span>ROAS {sim.agg.roas}x · CPA {inr(sim.agg.cpa)}</span>
-          <span>{sim.crit.length} critical failure(s)</span></div>
+          <span>{sim.crit.length} critical failure(s)</span></div>}
       </aside>
     </div>
   </div>;

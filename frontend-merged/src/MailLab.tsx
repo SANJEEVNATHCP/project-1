@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import { api, post } from './api';
 import './maillab.css';
 
@@ -487,26 +488,61 @@ const FLOW_TEMPLATES: { name: string; trigger: string; subjects: string[]; condi
   { name: 'Post-purchase care', trigger: 'purchase', subjects: ['Thank you, {{first_name}}! Care tips inside', 'Complete the look: dupattas from ₹499'] },
 ];
 
-export default function MailLab() {
+export default function MailLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
   const [view, setView] = useState<View>('dashboard');
-  const [mode, setMode] = useState<Mode>('guided');
+  const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
+  const freshWs = (): Workspace => {
+    if (!actual) return guidedWorkspace();
+    const w = emptyWorkspace('independent');
+    w.campaign.from_name = scenario!.business.name;
+    return w;
+  };
   const [ws, setWs] = useState<Workspace>(() => {
     try {
-      const saved = localStorage.getItem('maillab-draft-guided');
+      const saved = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'maillab-draft-guided');
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
-    return guidedWorkspace();
+    return freshWs();
   });
   const [tasks, setTasks] = useState<TaskDef[]>(LOCAL_TASKS);
   const [activeTask, setActiveTask] = useState<TaskDef | null>(null);
   const [grade, setGrade] = useState<GradeResult | null>(null);
   const [passedLocal, setPassedLocal] = useState<Record<number, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem('maillab-passed') || '{}'); } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('passed') : 'maillab-passed') || '{}'); } catch { return {}; }
   });
   const [toast, setToast] = useState('');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('mobile');
   const [serverSim, setServerSim] = useState<any>(null);
   const sim = useMemo(() => simulate(ws), [ws]);
+  /* Auto-guide interaction proof: the guided starter pre-fills the form,
+     subject, blocks and send time, so state alone must not tick a step.
+     We record which areas the student actually touched/visited (persisted
+     with the draft) and require that plus the real completion conditions
+     in the guided emit effect below. No checkboxes. */
+  const guideTouchedKey = scenario ? scenario.storageKey('guide-touched') : 'maillab-guide-touched-guided';
+  const [guideTouched, setGuideTouched] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(guideTouchedKey) || '[]');
+      return Array.isArray(saved) ? saved.filter(x => typeof x === 'string') : [];
+    } catch { return []; }
+  });
+  const markGuide = (areas: string[]) => {
+    if (!areas.length) return;
+    setGuideTouched(prev => {
+      const next = [...new Set([...prev, ...areas])];
+      return next.length === prev.length ? prev : next;
+    });
+  };
+  useEffect(() => {
+    if (actual || mode !== 'guided') return;
+    try { localStorage.setItem(guideTouchedKey, JSON.stringify(guideTouched)); } catch { /* ignore */ }
+  }, [guideTouched, guideTouchedKey, actual, mode]);
+  // Visiting the form/reports is the "check it" half of steps 1 and 5.
+  useEffect(() => {
+    if (view === 'forms' || view === 'reports') markGuide([view]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   useEffect(() => {
     api('/simulators/maillab/tasks/').then((d: any) => {
@@ -514,15 +550,86 @@ export default function MailLab() {
     }).catch(() => { /* local fallback tasks */ });
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(`maillab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
-  }, [ws, mode]);
+    try { localStorage.setItem(scenario ? scenario.storageKey('draft') : `maillab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
+  }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: sim.rub.total }); }, [ws, sim.rub.total]);
+  // Auto-detect guide (guided only): the student performs each step, this
+  // reads the real workspace + touched areas, ticks it and the guide shows
+  // the next step. Starter pre-fills alone tick nothing: step 1 needs a
+  // student-built segment, 3 a block edit, 4 a flow + send-time change.
+  useEffect(() => {
+    if (actual || mode !== 'guided') return;
+    const touched = new Set(guideTouched);
+    const camp = ws.campaign;
+    const blockTypes = camp.blocks.map(b => b.type);
+    const stepsDone = [
+      // 1 Build audience segment with double opt-in
+      ws.segments.some(s => s.name.trim() && s.conditions.some(c => c.value.trim()))
+        && camp.segment_id !== 'all'
+        && ws.form.double_opt_in && !ws.form.consent_checkbox_preticked
+        && !!ws.form.lead_magnet.trim() && ws.form.consent_text.trim().length >= 20
+        && touched.has('forms'),
+      // 2 Write subject lines and A/B test
+      camp.ab_test.enabled
+        && sim.campaign.sq.score >= 60
+        && !!camp.subject_b.trim() && camp.subject_b.trim() !== camp.subject.trim()
+        && subjectQuality(camp.subject_b, camp.preheader).score >= 60
+        && camp.ab_test.split_pct >= 10 && camp.ab_test.split_pct <= 30
+        && camp.ab_test.winner_rule === 'click_rate',
+      // 3 Design email blocks with merge tags
+      touched.has('blocks')
+        && camp.blocks.length >= 3
+        && blockTypes.includes('heading')
+        && (blockTypes.includes('text') || blockTypes.includes('product'))
+        && blockTypes.filter(t => t === 'button').length === 1
+        && camp.blocks.some(b => b.text.includes('{{first_name}}'))
+        && camp.unsubscribe_footer,
+      // 4 Set automation flow and send time
+      ws.flows.some(f => f.steps.filter(s =>
+          (s.type === 'email' || s.type === 'whatsapp') && (s.subject || '').trim()).length >= 2)
+        && touched.has('sendtime')
+        && !!camp.send_day && camp.send_hour >= 0 && camp.send_hour <= 23,
+      // 5 Check SPF/DKIM/DMARC and reports
+      touched.has('deliverability')
+        && ws.deliverability.spf && ws.deliverability.dkim && ws.deliverability.dmarc
+        && touched.has('reports'),
+    ];
+    const hints = [
+      'Build a custom segment in Audience, then open Signup Form to confirm double opt-in + consent.',
+      'In Campaign, enable the A/B test, write a different Variant B (quality 60+), split 10–30%, winner by click rate.',
+      'In Email Builder, edit or add blocks: heading + text/product + exactly one button + a {{first_name}} merge tag.',
+      'In Automations, add a flow with 2+ emails, then set the send day/hour in Campaign.',
+      'In Deliverability, turn on SPF, DKIM and DMARC, then open Reports.',
+    ];
+    const first = stepsDone.findIndex(d => !d);
+    emitScenarioProgress({
+      toolId: 'maillab',
+      stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 steps detected`
+        + (first >= 0 ? ` · ${hints[first]}` : ' · all guide steps detected from your work'),
+    });
+  }, [ws, sim, guideTouched, actual, mode]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(t);
   }, [toast]);
 
-  const upd = (fn: (w: Workspace) => void) => setWs(prev => { const w = clone(prev); fn(w); return w; });
+  const wsRef = useRef(ws); wsRef.current = ws;
+  const upd = (fn: (w: Workspace) => void) => {
+    const prev = wsRef.current;
+    const w = clone(prev); fn(w);
+    wsRef.current = w; setWs(w);
+    // Record which guide areas the student really changed (see above).
+    const changed = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+    const areas: string[] = [];
+    if (changed(prev.campaign.blocks, w.campaign.blocks)) areas.push('blocks');
+    if (prev.campaign.send_day !== w.campaign.send_day
+      || prev.campaign.send_hour !== w.campaign.send_hour) areas.push('sendtime');
+    if (changed(prev.deliverability, w.deliverability)) areas.push('deliverability');
+    markGuide(areas);
+  };
   const switchMode = (m: Mode) => {
     setMode(m); setActiveTask(null); setGrade(null);
     try {
@@ -551,7 +658,7 @@ export default function MailLab() {
       if (r.passed) {
         const next = { ...passedLocal, [activeTask.id]: true };
         setPassedLocal(next);
-        try { localStorage.setItem('maillab-passed', JSON.stringify(next)); } catch { /* ignore */ }
+        try { localStorage.setItem(scenario ? scenario.storageKey('passed') : 'maillab-passed', JSON.stringify(next)); } catch { /* ignore */ }
       }
     } catch {
       // Local grading mirror (backend not wired yet / offline).
@@ -574,7 +681,7 @@ export default function MailLab() {
       if (passed) {
         const next = { ...passedLocal, [activeTask.id]: true };
         setPassedLocal(next);
-        try { localStorage.setItem('maillab-passed', JSON.stringify(next)); } catch { /* ignore */ }
+        try { localStorage.setItem(scenario ? scenario.storageKey('passed') : 'maillab-passed', JSON.stringify(next)); } catch { /* ignore */ }
       }
     }
     setView('reports');
@@ -605,15 +712,15 @@ export default function MailLab() {
       <div className="ml-topbar">
         <div className="ml-brand">
           <div className="ml-logo">✉</div>
-          <div><strong>MailLab Simulator</strong><small>Module 08 · Email, WhatsApp &amp; Lead Marketing · Kavya Clothing (fictional)</small></div>
+          <div><strong>MailLab Simulator</strong><small>Module 08 · Email, WhatsApp &amp; Lead Marketing · {scenario ? `${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : 'Kavya Clothing (fictional)'}</small></div>
           <span className="ml-sim-pill">SIMULATED — no real email is sent</span>
         </div>
         <div className="ml-topbar-right">
-          <span className="ml-xp">{xpEarned} / 870 XP</span>
-          <div className="ml-mode">
+          {!actual && <span className="ml-xp">{xpEarned} / 870 XP</span>}
+          {!scenario && <div className="ml-mode">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -622,23 +729,23 @@ export default function MailLab() {
           <div className="ml-section-nav">
             <p className="ml-section-heading">Menu</p>
             <ul className="ml-menu-list">
-              {VIEWS.map(v => (
+              {VIEWS.filter(v => !actual || v.id !== 'tasks').map(v => (
                 <li key={v.id}>
                   <button type="button" className={view === v.id ? 'on' : ''} aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>{v.label}</button>
                 </li>
               ))}
             </ul>
           </div>
-          <div className="ml-nav-score">
+          {!actual && <div className="ml-nav-score">
             <small>Rubric score</small><strong>{sim.rub.total}/100</strong>
             <div className="ml-bar"><i style={{ width: `${sim.rub.total}%` }} /></div>
             <small>{sim.crit.length ? `${sim.crit.length} critical failure(s)` : sim.mastery ? 'Mastery ✓' : 'Mastery needs 70+ & zero criticals'}</small>
-          </div>
+          </div>}
         </nav>
 
         <main className="ml-main">
           {toast && <div className="ml-toast">{toast}</div>}
-          {activeTask && (
+          {!actual && activeTask && (
             <section className="ml-card ml-task-panel">
               <div className="ml-row-between">
                 <h3>Task {activeTask.id}: {activeTask.title} <span className="ml-chip">+{activeTask.xp} XP</span></h3>
@@ -676,7 +783,7 @@ export default function MailLab() {
                 {kpi('Flow revenue (sim)', inr(sim.flows.reduce((s, f) => s + f.revenue, 0)), `${sim.flows.length} flow(s)`)}
                 {kpi('Total revenue (sim)', inr(sim.totalRevenue), 'campaign + flows + WhatsApp')}
               </div>
-              <section className="ml-card">
+              {!actual && <section className="ml-card">
                 <h3>Honest benchmarks — read metrics like a marketer</h3>
                 <ul className="ml-list">
                   <li>Click rate: campaigns 1.7–2.6%, flows ~5.6%. <strong>Trust clicks &amp; revenue.</strong></li>
@@ -686,8 +793,8 @@ export default function MailLab() {
                   <li>WhatsApp marketing ₹0.86/msg vs ~₹0.05/email — WhatsApp for urgency, email for depth.</li>
                 </ul>
                 <button className="ml-btn primary" onClick={() => setView('tasks')}>Open 10 student tasks</button>
-              </section>
-              {sim.feedback.length > 0 && (
+              </section>}
+              {!actual && sim.feedback.length > 0 && (
                 <section className="ml-card"><h3>Coach feedback</h3>
                   <ul className="ml-list">{sim.feedback.map((f, i) => <li key={i}>{f}</li>)}</ul>
                 </section>
@@ -782,10 +889,10 @@ export default function MailLab() {
                   <label>From name<input value={ws.campaign.from_name} onChange={e => upd(w => { w.campaign.from_name = e.target.value; })} /></label>
                   <label>From email<input value={ws.campaign.from_email} onChange={e => upd(w => { w.campaign.from_email = e.target.value; })} /></label>
                 </div>
-                <label>Subject line <small>({ws.campaign.subject.length} chars · quality {m.sq.score}/100)</small>
+                <label>Subject line <small>({ws.campaign.subject.length} chars{actual ? '' : ` · quality ${m.sq.score}/100`})</small>
                   <input value={ws.campaign.subject} onChange={e => upd(w => { w.campaign.subject = e.target.value; })} /></label>
-                <div className="ml-bar"><i style={{ width: `${m.sq.score}%` }} /></div>
-                {m.sq.issues.map((i, k) => <p className="ml-warn" key={k}>• {i}</p>)}
+                {!actual && <div className="ml-bar"><i style={{ width: `${m.sq.score}%` }} /></div>}
+                {!actual && m.sq.issues.map((i, k) => <p className="ml-warn" key={k}>• {i}</p>)}
                 <button className="ml-btn ghost" onClick={() => upd(w => { w.campaign.subject += ' {{first_name}}'; })}>Insert {'{{first_name}}'}</button>
                 <label>Preheader<input value={ws.campaign.preheader} placeholder="Extends the subject in inbox preview" onChange={e => upd(w => { w.campaign.preheader = e.target.value; })} /></label>
                 <div className="ml-grid3">
@@ -798,13 +905,13 @@ export default function MailLab() {
                 {toggle('Enable A/B test (subject)', ws.campaign.ab_test.enabled, v => upd(w => { w.campaign.ab_test.enabled = v; }))}
                 {ws.campaign.ab_test.enabled && (
                   <>
-                    <label>Variant B subject <small>(quality {subjectQuality(ws.campaign.subject_b, ws.campaign.preheader).score}/100)</small>
+                    <label>Variant B subject {!actual && <small>(quality {subjectQuality(ws.campaign.subject_b, ws.campaign.preheader).score}/100)</small>}
                       <input value={ws.campaign.subject_b} onChange={e => upd(w => { w.campaign.subject_b = e.target.value; })} /></label>
                     <div className="ml-grid2">
                       <label>Test split % each<input type="number" min={5} max={50} value={ws.campaign.ab_test.split_pct} onChange={e => upd(w => { w.campaign.ab_test.split_pct = Number(e.target.value); })} /></label>
                       <label>Winner rule<select value={ws.campaign.ab_test.winner_rule} onChange={e => upd(w => { w.campaign.ab_test.winner_rule = e.target.value; })}>
-                        <option value="click_rate">Click rate (correct)</option>
-                        <option value="open_rate">Open rate (Apple MPP trap)</option>
+                        <option value="click_rate">Click rate{actual ? '' : ' (correct)'}</option>
+                        <option value="open_rate">Open rate{actual ? '' : ' (Apple MPP trap)'}</option>
                       </select></label>
                     </div>
                     {sim.ab && <p>Variant A click {sim.ab.a.clickPct.toFixed(2)}% · Variant B click {sim.ab.b.clickPct.toFixed(2)}% → <strong>Winner {sim.ab.winner}</strong> sent to remaining {100 - 2 * ws.campaign.ab_test.split_pct}%</p>}
@@ -882,7 +989,7 @@ export default function MailLab() {
             <>
               <h2>Automations — flows earn 30–41% of email revenue</h2>
               <div className="ml-chips">
-                {FLOW_TEMPLATES.map(t => (
+                {!actual && FLOW_TEMPLATES.map(t => (
                   <button key={t.name} className="ml-chip-btn" onClick={() => upd(w => {
                     const steps: FlowStep[] = [];
                     t.subjects.forEach((s, i) => {
@@ -893,7 +1000,7 @@ export default function MailLab() {
                     w.flows.push({ id: nextId('flow'), name: t.name, trigger: t.trigger, steps, exit_on_purchase: true });
                   })}>+ {t.name}</button>
                 ))}
-                <button className="ml-chip-btn" onClick={() => upd(w => { w.flows.push({ id: nextId('flow'), name: 'Custom flow', trigger: 'signup', steps: [{ type: 'email', subject: 'Welcome, {{first_name}}', preheader: '' }], exit_on_purchase: false }); })}>+ Blank flow</button>
+                <button className="ml-chip-btn" onClick={() => upd(w => { w.flows.push({ id: nextId('flow'), name: 'Custom flow', trigger: 'signup', steps: [{ type: 'email', subject: actual ? '' : 'Welcome, {{first_name}}', preheader: '' }], exit_on_purchase: false }); })}>+ Blank flow</button>
               </div>
               {ws.flows.map((flow, fi) => {
                 const fs = simulateFlow(flow, ws);
@@ -962,13 +1069,13 @@ export default function MailLab() {
                   <option value="quarantine">p=quarantine (spam folder)</option>
                   <option value="reject">p=reject (block spoofing)</option>
                 </select></label>
-                <h3>Gmail / Yahoo bulk sender checklist (&gt;5,000/day)</h3>
+                {!actual && <><h3>Gmail / Yahoo bulk sender checklist (&gt;5,000/day)</h3>
                 <ul className="ml-list">
                   <li>{ws.deliverability.spf && ws.deliverability.dkim && ws.deliverability.dmarc ? '✓' : '○'} SPF + DKIM + DMARC all set</li>
                   <li>{m.spamPct < 0.3 ? '✓' : '○'} Spam complaint rate under 0.3% (now {m.spamPct.toFixed(2)}%)</li>
                   <li>{ws.campaign.unsubscribe_footer ? '✓' : '○'} One-click unsubscribe in every email</li>
                   <li>{ws.audience.hygiene_cleaned ? '✓' : '○'} List cleaned, hard bounces removed</li>
-                </ul>
+                </ul></>}
               </section>
             </>
           )}
@@ -1010,7 +1117,7 @@ export default function MailLab() {
           {view === 'reports' && (
             <>
               <h2>Reports {serverSim ? '(server simulation saved)' : '(local simulation)'}</h2>
-              {grade && (
+              {!actual && grade && (
                 <section className={`ml-card ${grade.passed ? 'ml-pass' : 'ml-fail'}`}>
                   <h3>Task {grade.task_id} — {grade.passed ? `Passed +${grade.xp_earned} XP 🎉` : 'Not yet'} ({grade.score}/100)</h3>
                   <p>{grade.feedback}</p>
@@ -1043,7 +1150,7 @@ export default function MailLab() {
                 ))}
                 {sim.ab && <p>A/B: A click {sim.ab.a.clickPct.toFixed(2)}% vs B click {sim.ab.b.clickPct.toFixed(2)}% → <strong>Winner {sim.ab.winner}</strong> (judged by clicks, never MPP opens)</p>}
               </section>
-              <section className="ml-card">
+              {!actual && <section className="ml-card">
                 <h3>Rubric {sim.rub.total}/100 {sim.mastery ? '· Mastery ✓' : ''}</h3>
                 {Object.entries(sim.rub.parts).map(([k, v]) => (
                   <div className="ml-funnel" key={k}><span>{k}</span>
@@ -1052,7 +1159,7 @@ export default function MailLab() {
                 ))}
                 {sim.crit.map(c => <div className="ml-alert" key={c.key}>⚠ {c.label} — {c.fix}</div>)}
                 <ul className="ml-list">{sim.feedback.map((f, i) => <li key={i}>{f}</li>)}</ul>
-              </section>
+              </section>}
               {sim.flows.length > 0 && (
                 <section className="ml-card"><h3>Flow revenue</h3>
                   <table className="ml-table"><thead><tr><th>Flow</th><th>Trigger</th><th>Entrants/mo</th><th>Clicks</th><th>Orders</th><th>Revenue</th></tr></thead>
@@ -1071,7 +1178,7 @@ export default function MailLab() {
             </>
           )}
 
-          {view === 'tasks' && (
+          {!actual && view === 'tasks' && (
             <>
               <h2>Student Tasks — 10 missions, 870 XP</h2>
               <p>Sequential unlock. Each task loads a starter workspace with a client brief and live checklist. Grade when ready — target vs achieved, server-graded when backend is wired.</p>

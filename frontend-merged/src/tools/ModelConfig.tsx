@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, post } from '../api';
 import './modelconfig.css';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 type Model = { id: string; name: string; provider: string; tier: string; context_tokens: number;
   input_inr_per_1k: number; output_inr_per_1k: number; base_latency_ms: number; quality: number;
@@ -25,6 +26,11 @@ const STARTER: WS = { use_case: 'crm_agent', model: 'balanced-pro', temperature:
   monthly_budget_inr: 15000, cache_enabled: true, pii_filter: true, moderation: true };
 const EMPTY: WS = { ...STARTER, use_case: 'content', temperature: 0.7, fallback_enabled: false, retries: 0,
   cache_enabled: false, pii_filter: false, moderation: false };
+// Actual scenario: unconfigured high-volume setup on a small budget — scores low until fixed.
+const ACTUAL: WS = { use_case: 'crm_agent', model: 'balanced-pro', temperature: 0.7, top_p: 0.9, max_tokens: 800,
+  response_format: 'text', streaming: false, timeout_ms: 2000, retries: 0, fallback_enabled: false,
+  fallback_model: 'balanced-pro', routing_strategy: 'balanced', daily_requests: 500, avg_input_tokens: 900,
+  monthly_budget_inr: 5000, cache_enabled: false, pii_filter: false, moderation: false };
 const PRESETS: Record<number, Partial<WS>> = {
   1: { use_case: 'customer_support', model: 'swift-mini', temperature: 0.2, max_tokens: 400, fallback_model: 'balanced-pro', streaming: true },
   2: { use_case: 'ad_copy', model: 'creative-xl', temperature: 0.85, max_tokens: 700, fallback_model: 'balanced-pro', streaming: true },
@@ -77,21 +83,42 @@ const SAMPLES: Record<string, string> = {
 };
 const inr = (n: number) => '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: n < 10 ? 2 : 0 });
 
-export default function ModelConfig() {
-  const [mode, setMode] = useState<'guided' | 'independent'>('guided');
+export default function ModelConfig({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const draftKey = scenario ? scenario.storageKey('draft') : null;
+  const guideKey = scenario?.mode === 'guided' ? scenario.storageKey('guide') : null;
+  const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
   const [view, setView] = useState<'configure' | 'compare' | 'tasks'>('configure');
-  const [ws, setWs] = useState<WS>(() => { try { return { ...STARTER, ...JSON.parse(localStorage.getItem('modelconfig-guided') || '{}') }; } catch { return STARTER; } });
+  const [ws, setWs] = useState<WS>(() => { const base = actual ? ACTUAL : STARTER; try { return { ...base, ...JSON.parse(localStorage.getItem(draftKey || 'modelconfig-guided') || '{}') }; } catch { return base; } });
   const [tasks, setTasks] = useState<Task[]>(TASKS);
-  const [passedLocal] = useState<number[]>(() => { try { return JSON.parse(localStorage.getItem('modelconfig-passed') || '[]'); } catch { return []; } });
+  const [passedLocal] = useState<number[]>(() => { if (scenario) return []; try { return JSON.parse(localStorage.getItem('modelconfig-passed') || '[]'); } catch { return []; } });
   const [grade, setGrade] = useState<any>(null);
   const [output, setOutput] = useState('');
   const [msg, setMsg] = useState('');
+  // Auto-guide: fields the student has really changed this attempt (starter
+  // is prefilled, so state alone would tick every step instantly).
+  const [touched, setTouched] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(guideKey || '') || '{}'); } catch { return {}; } });
+  const mark = (...ks: string[]) => setTouched(t => ks.every(k => t[k]) ? t : { ...t, ...Object.fromEntries(ks.map(k => [k, true])) });
   const sc = useMemo(() => localScore(ws), [ws]);
   const e = sc.e;
-  useEffect(() => { localStorage.setItem(`modelconfig-${mode}`, JSON.stringify(ws)); }, [ws, mode]);
-  useEffect(() => { api('/simulators/modelconfig/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
-  const set = (patch: Partial<WS>) => setWs(w => ({ ...w, ...patch }));
+  useEffect(() => { localStorage.setItem(draftKey || `modelconfig-${mode}`, JSON.stringify(ws)); }, [ws, mode, draftKey]);
+  useEffect(() => { scenario?.report({ workspace: ws, score: sc.score }); }, [ws, sc.score]);
+  useEffect(() => { if (guideKey) localStorage.setItem(guideKey, JSON.stringify(touched)); }, [touched, guideKey]);
+  // Auto-detect guide progress from real actions + valid state; no manual ticking.
+  useEffect(() => { if (scenario?.mode !== 'guided') return;
+    const done = [!!touched.model && !!ws.model,
+      touched.temperature && touched.max_tokens,
+      touched.routing_strategy && (touched.fallback_enabled || touched.fallback_model) && ws.fallback_enabled && ws.fallback_model !== ws.model,
+      touched.monthly_budget_inr && (touched.pii_filter || touched.moderation) && ws.pii_filter,
+      touched.compare && touched.copied];
+    const fb = MODELS.find(m => m.id === ws.fallback_model);
+    emitScenarioProgress({ toolId: 'modelconfig', stepsDone: done.map(Boolean),
+      detail: `${e.m.name} (${e.m.provider}) · temp ${ws.temperature}, max tokens ${ws.max_tokens} · routing ${ws.routing_strategy}, fallback ${ws.fallback_enabled ? (fb?.name || ws.fallback_model) : 'OFF'} · budget ${inr(ws.monthly_budget_inr)}/mo, PII filter ${ws.pii_filter ? 'ON' : 'OFF'} · compare ${touched.compare ? 'viewed' : 'not viewed'}, JSON ${touched.copied ? 'copied' : 'not copied'}` });
+  }, [ws, touched, scenario?.mode]);
+  useEffect(() => { if (actual) return; api('/simulators/modelconfig/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
+  const set = (patch: Partial<WS>, track = true) => { if (track) mark(...Object.keys(patch)); setWs(w => ({ ...w, ...patch })); };
   const switchMode = (m: 'guided' | 'independent') => {
+    if (scenario) return;
     setMode(m);
     try { setWs({ ...(m === 'guided' ? STARTER : EMPTY), ...JSON.parse(localStorage.getItem(`modelconfig-${m}`) || '{}') }); }
     catch { setWs(m === 'guided' ? STARTER : EMPTY); }
@@ -130,7 +157,7 @@ export default function ModelConfig() {
         <header className="mc-head">
           <div><h2>⚙️ AI Model Configuration Dashboard</h2>
             <p>Module 12 · Tool 22 · pick model, tune parameters, control cost, latency & fallback</p></div>
-          <span className="mc-sim">SIMULATED</span>
+          {scenario && <span className="mc-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="mc-sim">SIMULATED</span>
         </header>
 
         <div className="mc-kpis">
@@ -140,7 +167,7 @@ export default function ModelConfig() {
             ['Cost / month', `${inr(e.monthly)} (${e.budgetPct}% budget)`]].map(([k, v]) => (
             <div className="mc-kpi" key={k}><span>{k}</span><b>{v}</b></div>))}
         </div>
-        {sc.crit.length > 0 && <div className="mc-crit">⛔ {sc.crit.join(' · ')}</div>}
+        {!actual && sc.crit.length > 0 && <div className="mc-crit">⛔ {sc.crit.join(' · ')}</div>}
         {msg && <div className="mc-msg">{msg}</div>}
 
         {view === 'configure' && <>
@@ -206,7 +233,7 @@ export default function ModelConfig() {
 
           <section className="mc-card"><h3>5 · Test run & config</h3>
             <button className="mc-primary" onClick={runTest}>▶ Test run</button>{' '}
-            <button onClick={() => { navigator.clipboard?.writeText(JSON.stringify(ws, null, 2)); setMsg('Config JSON copied'); }}>Copy config JSON</button>
+            <button onClick={() => { navigator.clipboard?.writeText(JSON.stringify(ws, null, 2)); mark('copied'); setMsg('Config JSON copied'); }}>Copy config JSON</button>
             {output && <pre className="mc-output">{output}</pre>}
             <pre className="mc-json">{JSON.stringify(ws, null, 2)}</pre>
           </section>
@@ -224,14 +251,14 @@ export default function ModelConfig() {
           <p className="mc-note">Same temperature, tokens and volume for every row — only the model changes. Prices simulated.</p>
         </section>}
 
-        {view === 'tasks' && <section>
+        {!actual && view === 'tasks' && <section>
           <h3>🎓 Mini tasks (5 · {TASKS.reduce((a, t) => a + t.xp, 0)} XP)</h3>
           {tasks.map(t => { const st = statusOf(t); return (
             <div className="mc-task" key={t.id}>
               <div><b>{t.id}. {t.title}</b> <span className={`mc-status ${st}`}>{st}</span>
                 <p>{t.brief}</p><small>{t.xp} XP · pass score {t.pass_score}</small></div>
               <div className="mc-taskbtns">
-                <button disabled={st === 'locked'} onClick={() => { set(PRESETS[t.id]); setView('configure'); setMsg(`Preset loaded for task ${t.id} — review, then grade`); }}>Load preset</button>
+                <button disabled={st === 'locked'} onClick={() => { set(PRESETS[t.id], false); setView('configure'); setMsg(`Preset loaded for task ${t.id} — review, then grade`); }}>Load preset</button>
                 <button className="mc-primary" disabled={st === 'locked'} onClick={() => gradeTask(t)}>Grade</button>
               </div>
             </div>); })}
@@ -250,22 +277,22 @@ export default function ModelConfig() {
         <h4>NAVIGATE</h4>
         <div className="mc-menu-label">Menu</div>
         <nav className="mc-menu" aria-label="Model Configuration sections">
-          {([['configure','⚙️ Configure'],['compare','⚖️ Compare models'],['tasks','🎓 Mini tasks (5)']] as const).map(([v,l]) => <button key={v} className={view===v?'active':''} aria-current={view===v?'page':undefined} onClick={() => setView(v)}>{l}</button>)}
+          {([['configure','⚙️ Configure'],['compare','⚖️ Compare models'],['tasks','🎓 Mini tasks (5)']] as const).filter(([v]) => !actual || v !== 'tasks').map(([v,l]) => <button key={v} className={view===v?'active':''} aria-current={view===v?'page':undefined} onClick={() => { if (v === 'compare') mark('compare'); setView(v); }}>{l}</button>)}
         </nav>
-        <label className="mc-field"><span>Mode</span>
+        {!scenario && <label className="mc-field"><span>Mode</span>
           <select value={mode} onChange={ev => switchMode(ev.target.value as typeof mode)}>
             <option value="guided">Guided</option><option value="independent">Independent</option>
-          </select></label>
+          </select></label>}
         <label className="mc-field"><span>Use case</span>
           <select value={ws.use_case} onChange={ev => set({ use_case: ev.target.value })}>
             {USE_CASES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></label>
-        <label className="mc-field"><span>Task preset</span>
+        {!actual && <label className="mc-field"><span>Task preset</span>
           <select defaultValue="" onChange={ev => { const id = Number(ev.target.value);
-            if (id) { set(PRESETS[id]); setView('configure'); } ev.target.value = ''; }}>
+            if (id) { set(PRESETS[id], false); setView('configure'); } ev.target.value = ''; }}>
             <option value="">Load preset…</option>
             {TASKS.map(t => <option key={t.id} value={t.id}>{t.id}. {t.title}</option>)}
-          </select></label>
+          </select></label>}
         <div className="mc-railstats">
           <div><span>Primary</span><b>{e.m.name}</b></div>
           <div><span>Score</span><b>{sc.score}/100</b></div>

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { api, post } from '../api';
 import './promptstudio.css';
 
@@ -80,36 +81,89 @@ function diffLines(a: string, b: string) {
     .concat(A.filter(l => !B.includes(l)).map(line => ({ line, kind: 'removed' })));
 }
 
-export default function PromptStudio() {
-  const [mode, setMode] = useState<'guided' | 'independent'>('guided');
-  const [ws, setWs] = useState<WS>(() => { try { return JSON.parse(localStorage.getItem('promptstudio-guided') || '') || STARTER; } catch { return STARTER; } });
+export default function PromptStudio({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
+  const freshWs = (): WS => actual
+    ? { ...EMPTY, variables: [{ name: 'brand', value: scenario!.business.name }] }
+    : STARTER;
+  const [ws, setWs] = useState<WS>(() => {
+    try {
+      const saved = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'promptstudio-guided');
+      if (saved) return JSON.parse(saved);
+    } catch { /* fresh */ }
+    return freshWs();
+  });
   const [output, setOutput] = useState('');
-  const [versions, setVersions] = useState<{ name: string; prompt: string; score: number }[]>(() => { try { return JSON.parse(localStorage.getItem('promptstudio-versions') || '[]'); } catch { return []; } });
+  const [versions, setVersions] = useState<{ name: string; prompt: string; score: number }[]>(() => {
+    if (scenario) { try { return JSON.parse(localStorage.getItem(scenario.storageKey('versions')) || '[]'); } catch { return []; } }
+    try { return JSON.parse(localStorage.getItem('promptstudio-versions') || '[]'); } catch { return []; }
+  });
   const [compare, setCompare] = useState(0);
   const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [grade, setGrade] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [view, setView] = useState<'workspace' | 'tasks'>('workspace');
+  // Auto-guide: which parts the STUDENT has actually edited this session.
+  // The guided STARTER is prefilled, so filled fields alone must not tick
+  // guide steps; a field also counts if a restored draft differs from STARTER.
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [testedPrompt, setTestedPrompt] = useState<string | null>(null);
+  const markTouched = (key: string) => setTouched(t => (t[key] ? t : { ...t, [key]: true }));
   const sc = useMemo(() => localScore(ws), [ws]);
   const prompt = useMemo(() => assemble(ws), [ws]);
 
-  useEffect(() => { localStorage.setItem(`promptstudio-${mode}`, JSON.stringify(ws)); }, [ws, mode]);
+  useEffect(() => { try { localStorage.setItem(scenario ? scenario.storageKey('draft') : `promptstudio-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ } }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: sc.score }); }, [ws, sc.score]);
   useEffect(() => { api('/simulators/promptstudio/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
+
+  // --- Auto-guide progress (read from real work, never a checkbox/timer) ---
+  const credited = (key: keyof Omit<WS, 'variables'>, min: number) =>
+    ws[key].trim().length >= min && (!!touched[key] || ws[key] !== STARTER[key]);
+  const core = [credited('role', 20), credited('context', 30), credited('task', 25)];
+  const style = [credited('audience', 10), credited('tone', 3), credited('format', 15)];
+  const fieldText = FIELDS.map(f => ws[f.key]).join('\n');
+  const usedVars = ws.variables.filter(v => v.name.trim() && v.value.trim() && fieldText.includes(`{{${v.name.trim()}}}`));
+  const varsDone = usedVars.length >= 1 &&
+    (!!touched.variables || JSON.stringify(ws.variables) !== JSON.stringify(STARTER.variables));
+  const constraintsDone = credited('constraints', 15);
+  const tested = !!output && testedPrompt === prompt;
+  const savedCurrent = versions.some(v => v.prompt === prompt);
+  const stepsDone = [
+    core.every(Boolean),                       // 1 role, context, task
+    style.every(Boolean),                      // 2 audience, tone, format
+    constraintsDone && varsDone,               // 3 constraints + used variable
+    tested,                                    // 4 simulated output run on current prompt
+    savedCurrent,                              // 5 current prompt saved as a version
+  ];
+  const guideDetail =
+    `core ${core.filter(Boolean).length}/3 · audience/tone/format ${style.filter(Boolean).length}/3 · ` +
+    `constraints ${constraintsDone ? 'yes' : 'no'} · variables used ${usedVars.length} · ` +
+    `output ${tested ? 'tested' : 'not tested'} · versions saved ${versions.length}` +
+    (actual ? '' : ` · quality ${sc.score}/100`);
+  useEffect(() => {
+    const progress = { toolId: 'promptstudio', stepsDone, detail: guideDetail };
+    emitScenarioProgress(progress);
+    queueMicrotask(() => emitScenarioProgress(progress)); // parent listener registers after child mount effect
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepsDone.join(','), guideDetail]);
 
   const switchMode = (m: 'guided' | 'independent') => {
     setMode(m);
     try { setWs(JSON.parse(localStorage.getItem(`promptstudio-${m}`) || '') || (m === 'guided' ? STARTER : EMPTY)); }
     catch { setWs(m === 'guided' ? STARTER : EMPTY); }
-    setGrade(null); setOutput('');
+    setGrade(null); setOutput(''); setTouched({}); setTestedPrompt(null);
   };
   const run = async () => {
-    try { const d = await post('/simulators/promptstudio/run/', { workspace: ws }); setOutput(d.output); setMsg(`Ran simulated AI · ~${d.tokens_estimate} tokens · est ₹${d.cost_estimate_inr}`); }
-    catch { setOutput(localOutput(ws)); setMsg('Ran local simulation (backend not wired yet)'); }
+    try { const d = await post('/simulators/promptstudio/run/', { workspace: ws }); setOutput(d.output); setTestedPrompt(prompt); setMsg(`Ran simulated AI · ~${d.tokens_estimate} tokens · est ₹${d.cost_estimate_inr}`); }
+    catch { setOutput(localOutput(ws)); setTestedPrompt(prompt); setMsg('Ran local simulation (backend not wired yet)'); }
   };
   const saveVersion = () => {
     const v = [...versions, { name: `v${versions.length + 1}`, prompt, score: sc.score }];
-    setVersions(v); localStorage.setItem('promptstudio-versions', JSON.stringify(v)); setMsg(`Saved version v${v.length} (score ${sc.score})`);
+    setVersions(v); try { localStorage.setItem(scenario ? scenario.storageKey('versions') : 'promptstudio-versions', JSON.stringify(v)); } catch { /* ignore */ }
+    setMsg(actual ? `Saved version v${v.length}` : `Saved version v${v.length} (score ${sc.score})`);
   };
   const gradeTask = async (t: Task) => {
     setActiveTask(t);
@@ -120,7 +174,7 @@ export default function PromptStudio() {
   return (
     <div className="promptstudio">
       <header className="ps-topbar">
-        <div className="ps-title"><strong>Prompt Studio</strong><span>Module 11 · Tool 17</span></div>
+        <div className="ps-title"><strong>Prompt Studio</strong><span>Module 11 · Tool 17{scenario ? ` · ${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : ''}</span></div>
         <span className="ps-badge">SIMULATED</span>
         <button className="ps-submit" onClick={run}>Submit <span>⌘↵</span></button>
       </header>
@@ -129,27 +183,27 @@ export default function PromptStudio() {
       {view === 'workspace' && <div className="ps-layout">
         <aside className="ps-params">
           <div className="ps-param-head">Parameters</div>
-          <div className="ps-quality">
+          {!actual && <div className="ps-quality">
             <div className="ps-score-row"><span>Quality</span><b>{sc.score}/100</b></div>
             <div className="ps-meter"><i style={{ width: `${sc.score}%` }} /></div>
             <p>{sc.score >= 85 ? 'Excellent — reusable system prompt' : sc.score >= 70 ? 'Good — mastery level' : sc.score >= 50 ? 'Average — add missing sections' : 'Weak — generic output risk'}</p>
             {Object.entries(sc.parts).map(([k, v]) => <div key={k} className="ps-bar"><span>{k.replace('_', ' ')}</span><i style={{ width: `${v * 5}%` }} /><b>{v}</b></div>)}
             {sc.criticals.map(c => <p key={c} className="ps-crit">⛔ {c}</p>)}
-          </div>
+          </div>}
           <div className="ps-param-head">Variables</div>
           {ws.variables.map((v, i) => (
             <div className="ps-var" key={i}>
-              <input value={v.name} placeholder="name" onChange={e => { const vs = [...ws.variables]; vs[i] = { ...v, name: e.target.value }; setWs({ ...ws, variables: vs }); }} />
-              <input value={v.value} placeholder="value" onChange={e => { const vs = [...ws.variables]; vs[i] = { ...v, value: e.target.value }; setWs({ ...ws, variables: vs }); }} />
-              <button onClick={() => setWs({ ...ws, variables: ws.variables.filter((_, j) => j !== i) })}>✕</button>
+              <input value={v.name} placeholder="name" onChange={e => { markTouched('variables'); const vs = [...ws.variables]; vs[i] = { ...v, name: e.target.value }; setWs({ ...ws, variables: vs }); }} />
+              <input value={v.value} placeholder="value" onChange={e => { markTouched('variables'); const vs = [...ws.variables]; vs[i] = { ...v, value: e.target.value }; setWs({ ...ws, variables: vs }); }} />
+              <button onClick={() => { markTouched('variables'); setWs({ ...ws, variables: ws.variables.filter((_, j) => j !== i) }); }}>✕</button>
             </div>
           ))}
-          <button className="ps-btn ghost" onClick={() => setWs({ ...ws, variables: [...ws.variables, { name: '', value: '' }] })}>+ Add variable</button>
+          <button className="ps-btn ghost" onClick={() => { markTouched('variables'); setWs({ ...ws, variables: [...ws.variables, { name: '', value: '' }] }); }}>+ Add variable</button>
           <div className="ps-param-head">Versions</div>
           <button className="ps-btn ghost" onClick={saveVersion}>Save version</button>
           {versions.length > 0 && <>
             <select value={compare} onChange={e => setCompare(Number(e.target.value))}>
-              {versions.map((v, i) => <option key={i} value={i}>{v.name} · score {v.score}</option>)}
+              {versions.map((v, i) => <option key={i} value={i}>{v.name}{actual ? '' : ` · score ${v.score}`}</option>)}
             </select>
             <div className="ps-diff">{diffLines(versions[compare]?.prompt || '', prompt).map((d, i) => <div key={i} className={d.kind}>{d.kind === 'added' ? '+ ' : d.kind === 'removed' ? '− ' : '  '}{d.line || ' '}</div>)}</div>
           </>}
@@ -158,8 +212,8 @@ export default function PromptStudio() {
         <main className="ps-center">
           <div className="ps-pane-head"><span>Prompt</span><button className="ps-link" onClick={() => { navigator.clipboard?.writeText(prompt); setMsg('Prompt copied'); }}>Copy</button></div>
           {FIELDS.map(f => (
-            <label key={f.key} className="ps-field"><span>{f.label.replace(/^\S+\s/, '')} <small>{f.hint}</small></span>
-              <textarea rows={f.rows} value={ws[f.key]} onChange={e => setWs({ ...ws, [f.key]: e.target.value })} placeholder={f.hint} /></label>
+            <label key={f.key} className="ps-field"><span>{f.label.replace(/^\S+\s/, '')} {!actual && <small>{f.hint}</small>}</span>
+              <textarea rows={f.rows} value={ws[f.key]} onChange={e => { markTouched(f.key); setWs({ ...ws, [f.key]: e.target.value }); }} placeholder={actual ? '' : f.hint} /></label>
           ))}
           <div className="ps-pane-head"><span>Assembled prompt</span></div>
           <pre className="ps-preview">{prompt || 'Start typing — your assembled prompt appears here…'}</pre>
@@ -172,7 +226,7 @@ export default function PromptStudio() {
         </section>
       </div>}
 
-      {view === 'tasks' && <section className="ps-tasks-wrap">
+      {!actual && view === 'tasks' && <section className="ps-tasks-wrap">
         <h3>Mini Tasks — 5 missions · 380 XP</h3>
         <div className="ps-tasks">
           {tasks.map(t => (
@@ -199,14 +253,14 @@ export default function PromptStudio() {
         <div className="ps-menu-label">Menu</div>
         <div className="ps-menu" role="navigation" aria-label="Workspace menu">
           <button type="button" className={view === 'workspace' ? 'active' : ''} aria-current={view === 'workspace' ? 'page' : undefined} onClick={() => setView('workspace')}>Prompt workspace</button>
-          <button type="button" className={view === 'tasks' ? 'active' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>Mini Tasks (5)</button>
+          {!actual && <button type="button" className={view === 'tasks' ? 'active' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>Mini Tasks (5)</button>}
         </div>
-        <label className="ps-navlabel">Mode
+        {!scenario && <label className="ps-navlabel">Mode
           <select value={mode} onChange={e => switchMode(e.target.value as 'guided' | 'independent')}>
             <option value="guided">Guided</option>
             <option value="independent">Independent</option>
-          </select></label>
-        <p className="ps-navnote">Quality {sc.score}/100 · {tasks.filter(t => t.status === 'passed').length}/5 tasks passed</p>
+          </select></label>}
+        {!actual && <p className="ps-navnote">Quality {sc.score}/100 · {tasks.filter(t => t.status === 'passed').length}/5 tasks passed</p>}
       </aside>
       </div>
     </div>

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import { api, post } from './api';
 import './whatslab.css';
 
@@ -860,34 +861,58 @@ const SECTION_TO_VIEW: Record<string, View> = {
 const asView = (s: string): View =>
   SECTION_TO_VIEW[s] || (VIEWS.some(v => v.id === s) ? s as View : 'dashboard');
 
-export default function WhatsLab() {
+export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext } = {}) {
+  const actual = ctx?.mode === 'actual';
   const [view, setView] = useState<View>('dashboard');
-  const [mode, setMode] = useState<Mode>('guided');
+  const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
+  const freshWs = (): Workspace => {
+    if (!actual) return guidedWorkspace();
+    const w = emptyWorkspace('independent');
+    w.waba.business_name = ctx!.business.name;
+    w.waba.display_name = ctx!.business.name;
+    w.waba.category = ctx!.business.category;
+    return w;
+  };
   const [ws, setWs] = useState<Workspace>(() => {
     try {
-      const saved = localStorage.getItem('whatslab-draft-guided');
-      if (saved) return normalizeWorkspace(JSON.parse(saved), 'guided');
+      const saved = localStorage.getItem(ctx ? ctx.storageKey('draft') : 'whatslab-draft-guided');
+      if (saved) return normalizeWorkspace(JSON.parse(saved), actual ? 'independent' : 'guided');
     } catch { /* ignore */ }
-    return guidedWorkspace();
+    return freshWs();
   });
   const [tasks, setTasks] = useState<TaskDef[]>(LOCAL_TASKS);
   const [activeTask, setActiveTask] = useState<TaskDef | null>(null);
   const [grade, setGrade] = useState<GradeResult | null>(null);
   const [passedLocal, setPassedLocal] = useState<Record<number, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem('whatslab-passed') || '{}'); } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem(ctx ? ctx.storageKey('passed') : 'whatslab-passed') || '{}'); } catch { return {}; }
   });
   const [toast, setToast] = useState('');
   const [serverSim, setServerSim] = useState<any>(null);
   const [scenario, setScenario] = useState<any>(null);
-  const [draft, setDraft] = useState<Template>(() => clone(LIBRARY[1]));
+  const [draft, setDraft] = useState<Template>(() => actual
+    ? { name: '', category: 'marketing', header_type: 'none', header_text: '', body: '',
+        variables: 0, variable_samples: [], buttons: [], footer: '', status: 'draft' }
+    : clone(LIBRARY[1]));
   const [buttonType, setButtonType] = useState('quick_reply');
   const [buttonText, setButtonText] = useState('');
   const [chats, setChats] = useState<Chat[]>(() => clone(SEED_CHATS));
   const [activeChat, setActiveChat] = useState('priya');
   const [chatText, setChatText] = useState('');
-  const [chatTemplate, setChatTemplate] = useState('cart_reminder');
+  const [chatTemplate, setChatTemplate] = useState(actual ? '' : 'cart_reminder');
   const [newQuick, setNewQuick] = useState('');
   const [stepDraft, setStepDraft] = useState<Record<string, string>>({});
+  /* Auto-guide: real interactions performed in THIS session. The guided
+     workspace is seeded complete, so seeded defaults alone must never
+     tick a guide step — each flag is set only by the student's action
+     (check WABA / build segment / submit template / send broadcast),
+     then gated on the resulting state still being valid. Inbox replies
+     need no flag: seed chats contain no 'me' messages. */
+  const [guideActions, setGuideActions] = useState({
+    wabaChecked: false, segmentBuilt: false,
+    templateApproved: false, broadcastSent: false,
+  });
+  const markGuide = (key: keyof typeof guideActions) =>
+    setGuideActions(prev => (prev[key] ? prev : { ...prev, [key]: true }));
   const sim = useMemo(() => simulate(ws), [ws]);
   const chat = chats.find(c => c.id === activeChat) || chats[0];
   const draftCheck = validateTemplate({ ...draft, variables: bodyVars(draft.body).length });
@@ -921,8 +946,57 @@ export default function WhatsLab() {
     }).catch(() => { /* local fallback tasks */ });
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(`whatslab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
-  }, [ws, mode]);
+    try { localStorage.setItem(ctx ? ctx.storageKey('draft') : `whatslab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
+  }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(ctx?.report); reportRef.current = ctx?.report;
+  useEffect(() => { reportRef.current?.({ workspace: toBackendWorkspace(ws), score: sim.rub.total }); }, [ws, sim.rub.total]);
+  /* Auto-detect guide (guided scenario only; prop is ctx): the student
+     performs, this reads real actions + state, the guide ticks itself
+     and shows the next step. No manual checkboxes. */
+  useEffect(() => {
+    if (ctx?.mode !== 'guided') return;
+    const approvedTemplates = ws.templates.filter(isApproved).length;
+    const inboxReplies = chats.reduce((n, c) => n + c.messages
+      .filter(m => m.from === 'me' && m.kind !== 'template').length, 0);
+    const stepsDone = [
+      // 1 Check WABA, quality and tier: opened Dashboard/Quality (or
+      // edited WABA setup) and the account is complete + verified;
+      // quality rating + tier are read from the live simulation.
+      guideActions.wabaChecked
+        && !!ws.waba.business_name.trim() && !!ws.waba.phone.trim()
+        && !!ws.waba.display_name.trim() && !!ws.waba.category
+        && ws.waba.verified,
+      // 2 Build opt-in contact segment: acted in Contacts and the
+      // segment is genuinely opted-in (real source, no bought list,
+      // opt-outs honored, relevant, sized within the opted-in count).
+      guideActions.segmentBuilt
+        && !ws.contacts.bought_list
+        && !!ws.contacts.opt_in_source
+        && !/bought/i.test(ws.contacts.opt_in_source)
+        && ws.contacts.opt_out_honored
+        && ws.contacts.segment_size >= 100
+        && ws.contacts.segment_size <= ws.contacts.opted_in
+        && ws.contacts.segment_relevance >= 0.75,
+      // 3 Create and get template approved: submitted one this session
+      // and an approved template exists in the workspace now.
+      guideActions.templateApproved && approvedTemplates > 0,
+      // 4 Send broadcast and watch funnel: pressed Send simulation with
+      // a sendable broadcast and the funnel still shows sent/delivered.
+      guideActions.broadcastSent
+        && sim.broadcast.sent > 0 && sim.broadcast.delivered > 0,
+      // 5 Handle inbox replies in 24h window: actually sent a free-form
+      // / catalog / order-link reply inside the window (seed chats have
+      // no 'me' messages) and no free-form outside-window violation.
+      inboxReplies > 0
+        && ws.inbox.replied_inside_window
+        && !ws.inbox.free_form_outside_window,
+    ];
+    emitScenarioProgress({
+      toolId: 'whatslab',
+      stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 · quality ${sim.quality.rating} ${sim.quality.score}/100 · ${sim.quality.tier} (${num(sim.quality.limit)}/day) · segment ${ws.contacts.segment_name} ${num(ws.contacts.segment_size)} · approved templates ${approvedTemplates} · funnel sent ${num(sim.broadcast.sent)} → delivered ${num(sim.broadcast.delivered)} → read ${num(sim.broadcast.read)} · inbox replies ${inboxReplies}`,
+    });
+  }, [ctx?.mode, guideActions, ws, sim, chats]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 3400);
@@ -932,6 +1006,7 @@ export default function WhatsLab() {
   const upd = (fn: (w: Workspace) => void) => setWs(prev => { const w = clone(prev); fn(w); return w; });
   const switchMode = (m: Mode) => {
     setMode(m); setActiveTask(null); setGrade(null);
+    setGuideActions({ wabaChecked: false, segmentBuilt: false, templateApproved: false, broadcastSent: false });
     try {
       const saved = localStorage.getItem(`whatslab-draft-${m}`);
       setWs(saved ? normalizeWorkspace(JSON.parse(saved), m) : m === 'guided' ? guidedWorkspace() : emptyWorkspace('independent'));
@@ -945,13 +1020,14 @@ export default function WhatsLab() {
   const markPassed = (id: number) => {
     const next = { ...passedLocal, [id]: true };
     setPassedLocal(next);
-    try { localStorage.setItem('whatslab-passed', JSON.stringify(next)); } catch { /* ignore */ }
+    try { localStorage.setItem(ctx ? ctx.storageKey('passed') : 'whatslab-passed', JSON.stringify(next)); } catch { /* ignore */ }
   };
   const startTask = (t: TaskDef) => {
     setActiveTask(t); setGrade(null);
     setWs(normalizeWorkspace(clone(t.starter), t.id === 10 ? 'independent' : 'guided'));
     setMode(t.id === 10 ? 'independent' : 'guided');
     setChats(clone(SEED_CHATS)); setActiveChat('priya');
+    setGuideActions({ wabaChecked: false, segmentBuilt: false, templateApproved: false, broadcastSent: false });
     setView(asView(t.section));
     setToast(`Task ${t.id} started — ${t.title}`);
   };
@@ -1023,6 +1099,7 @@ export default function WhatsLab() {
       if (i >= 0) w.templates[i] = saved; else w.templates.push(saved);
     });
     setDraft(saved);
+    if (check.approved) markGuide('templateApproved');
     setToast(check.approved ? `Template "${saved.name}" APPROVED in simulation` : `Template rejected: ${check.reasons[0]}`);
   };
   /* inbox actions */
@@ -1070,16 +1147,16 @@ export default function WhatsLab() {
       <div className="wl-topbar">
         <div className="wl-brand">
           <div className="wl-logo">W</div>
-          <div><strong>WhatsLab Simulator</strong><small>Module 08 · WhatsApp Marketing · Kavya Clothing (fictional)</small></div>
+          <div><strong>WhatsLab Simulator</strong><small>Module 08 · WhatsApp Marketing · {ctx ? `${ctx.business.name} (${ctx.business.category}, ${ctx.business.city})` : 'Kavya Clothing (fictional)'}</small></div>
           <span className="wl-sim-pill">SIMULATED — no real messages are sent</span>
         </div>
         <div className="wl-topbar-right">
           {qualityPill}
-          <span className="wl-xp">{xpEarned} / 870 XP</span>
-          <div className="wl-mode">
+          {!actual && <span className="wl-xp">{xpEarned} / 870 XP</span>}
+          {!ctx && <div className="wl-mode">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -1087,25 +1164,25 @@ export default function WhatsLab() {
         <nav className="wl-nav wl-right-panel" aria-label="Section navigation">
           <p className="wl-nav-label">Menu</p>
           <ul className="wl-menu-list">
-            {VIEWS.map(v => (
+            {VIEWS.filter(v => !actual || v.id !== 'tasks').map(v => (
               <li key={v.id}>
-                <button type="button" className={view === v.id ? 'on' : ''} aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>{v.label}</button>
+                <button type="button" className={view === v.id ? 'on' : ''} aria-current={view === v.id ? 'page' : undefined} onClick={() => { setView(v.id); if (v.id === 'dashboard' || v.id === 'quality') markGuide('wabaChecked'); }}>{v.label}</button>
               </li>
             ))}
           </ul>
-          <div className="wl-nav-score">
+          {!actual && <div className="wl-nav-score">
             <small>Rubric score</small><strong>{sim.rub.total}/100</strong>
             <div className="wl-bar"><i style={{ width: `${sim.rub.total}%` }} /></div>
             <small>{sim.crit.length ? `${sim.crit.length} critical failure(s)` : sim.mastery ? 'Mastery ✓' : 'Mastery needs 70+ & zero criticals'}</small>
             {Object.entries(sim.rub.parts).map(([k, v]) => (
               <div className="wl-rubric-row" key={k}><span>{k}</span><b>{v}/{sim.rub.max[k]}</b></div>
             ))}
-          </div>
+          </div>}
         </nav>
 
         <main className="wl-main">
           {toast && <div className="wl-toast">{toast}</div>}
-          {activeTask && (
+          {!actual && activeTask && (
             <section className="wl-card wl-task-panel">
               <div className="wl-row-between">
                 <h3>Task {activeTask.id}: {activeTask.title} <span className="wl-chip">+{activeTask.xp} XP</span></h3>
@@ -1149,34 +1226,36 @@ export default function WhatsLab() {
               <section className="wl-card">
                 <h3>WhatsApp Business account (WABA) setup</h3>
                 <div className="wl-grid2">
-                  <label>Business name<input value={ws.waba.business_name} placeholder="Kavya Clothing" onChange={e => upd(w => { w.waba.business_name = e.target.value; })} /></label>
-                  <label>Business phone<input value={ws.waba.phone} placeholder="+91 98765 43210" onChange={e => upd(w => { w.waba.phone = e.target.value; })} /></label>
-                  <label>Display name (customers see this)<input value={ws.waba.display_name} placeholder="Kavya Clothing" onChange={e => upd(w => { w.waba.display_name = e.target.value; })} /></label>
+                  <label>Business name<input value={ws.waba.business_name} placeholder="Kavya Clothing" onChange={e => { markGuide('wabaChecked'); upd(w => { w.waba.business_name = e.target.value; }); }} /></label>
+                  <label>Business phone<input value={ws.waba.phone} placeholder="+91 98765 43210" onChange={e => { markGuide('wabaChecked'); upd(w => { w.waba.phone = e.target.value; }); }} /></label>
+                  <label>Display name (customers see this)<input value={ws.waba.display_name} placeholder="Kavya Clothing" onChange={e => { markGuide('wabaChecked'); upd(w => { w.waba.display_name = e.target.value; }); }} /></label>
                   <label>Category
-                    <select value={ws.waba.category} onChange={e => upd(w => { w.waba.category = e.target.value; })}>
+                    <select value={ws.waba.category} onChange={e => { markGuide('wabaChecked'); upd(w => { w.waba.category = e.target.value; }); }}>
                       <option value="">Select category</option>
+                      {ws.waba.category && !['Clothing store', 'Shopping & Retail', 'E-commerce', 'Restaurant', 'Education', 'Beauty & Salon', 'Electronics', 'Other'].includes(ws.waba.category)
+                        && <option value={ws.waba.category}>{ws.waba.category}</option>}
                       {['Clothing store', 'Shopping & Retail', 'E-commerce', 'Restaurant', 'Education', 'Beauty & Salon', 'Electronics', 'Other'].map(c => <option key={c}>{c}</option>)}
                     </select></label>
                 </div>
-                {toggle('Business verified', ws.waba.verified, v => upd(w => { w.waba.verified = v; }), 'Verification + good quality raise your messaging tier (250 → 1k → 10k → 100k/day).')}
+                {toggle('Business verified', ws.waba.verified, v => { markGuide('wabaChecked'); upd(w => { w.waba.verified = v; }); }, 'Verification + good quality raise your messaging tier (250 → 1k → 10k → 100k/day).')}
                 <p className="wl-muted">Phone status: {ws.waba.phone ? `connected as ${ws.waba.phone}` : 'not connected'} · Quality {qualityPill} · Tier {q.tier} ({num(q.limit)}/day)
                   {scenario?.brand ? ` · Scenario: ${String(scenario.brand)}` : ''}</p>
               </section>
               <section className="wl-card">
-                <h3>Honest numbers — read before you broadcast</h3>
+                {!actual && <><h3>Honest numbers — read before you broadcast</h3>
                 <ul className="wl-list">
                   <li>India pricing (approx, +GST): <strong>marketing template ₹0.86</strong> per delivered message, utility/authentication ₹0.15. Replies inside the 24h window are <strong>free</strong>.</li>
                   <li>Vendor "98% open rate" claims have no independent source — judge by <strong>replies, orders and revenue per rupee</strong>, not reads alone.</li>
                   <li>Outside the 24h window you may only send an <strong>approved template</strong>. Inside it, free-form chat is free.</li>
                   <li>Blocks and spam reports drop your <strong>quality rating</strong> (green → yellow → red) and shrink your messaging tier. Protect the number.</li>
-                </ul>
+                </ul></>}
                 <div className="wl-row">
-                  <button className="wl-btn primary" onClick={() => setView('tasks')}>Open 10 student tasks</button>
+                  {!actual && <button className="wl-btn primary" onClick={() => setView('tasks')}>Open 10 student tasks</button>}
                   <button className="wl-btn" onClick={runServerSim}>Run simulation (server if wired)</button>
                 </div>
                 {serverSim && <pre className="wl-pre">{JSON.stringify(serverSim, null, 1).slice(0, 1200)}</pre>}
               </section>
-              {sim.feedback.length > 0 && (
+              {!actual && sim.feedback.length > 0 && (
                 <section className="wl-card"><h3>Coach feedback</h3>
                   <ul className="wl-list">{sim.feedback.map((f, i) => <li key={i}>{f}</li>)}</ul>
                 </section>
@@ -1197,18 +1276,18 @@ export default function WhatsLab() {
                 <h3>Opt-in source &amp; consent</h3>
                 <div className="wl-grid2">
                   <label>Opt-in source
-                    <select value={ws.contacts.opt_in_source} onChange={e => upd(w => {
+                    <select value={ws.contacts.opt_in_source} onChange={e => { markGuide('segmentBuilt'); upd(w => {
                       w.contacts.opt_in_source = e.target.value;
                       if (/bought/i.test(e.target.value)) w.contacts.bought_list = true;
-                    })}>
+                    }); }}>
                       {OPT_IN_SOURCES.map(s => <option key={s} value={s}>{s || 'Select source…'}</option>)}
                     </select></label>
                   <label>Opted-in contacts (of 5,000)
                     <input type="number" min={0} max={5000} value={ws.contacts.opted_in}
-                      onChange={e => upd(w => { w.contacts.opted_in = clamp(Number(e.target.value) || 0, 0, 5000); })} /></label>
+                      onChange={e => { markGuide('segmentBuilt'); upd(w => { w.contacts.opted_in = clamp(Number(e.target.value) || 0, 0, 5000); }); }} /></label>
                 </div>
                 {toggle('Honor opt-outs (STOP = suppress immediately)', ws.contacts.opt_out_honored,
-                  v => upd(w => { w.contacts.opt_out_honored = v; w.compliance.opt_out_honored = v; }),
+                  v => { markGuide('segmentBuilt'); upd(w => { w.contacts.opt_out_honored = v; w.compliance.opt_out_honored = v; }); },
                   'Ignored opt-outs turn into blocks — quality rating falls.')}
                 {toggle('Import bought list (50,000 cheap numbers!)', ws.contacts.bought_list,
                   v => upd(w => { w.contacts.bought_list = v; if (!v && /bought/i.test(w.contacts.opt_in_source)) w.contacts.opt_in_source = ''; }),
@@ -1222,22 +1301,22 @@ export default function WhatsLab() {
                     <tr key={s.name} className={ws.contacts.segment_name === s.name ? 'sel' : ''}>
                       <td>{s.name}</td><td>{num(s.size)}</td><td>{Math.round(s.relevance * 100)}%</td>
                       <td>{s.tags.join(', ')}</td><td>{s.note}</td>
-                      <td><button className="wl-btn small" onClick={() => upd(w => {
+                      <td><button className="wl-btn small" onClick={() => { markGuide('segmentBuilt'); upd(w => {
                         w.contacts.segment_name = s.name; w.contacts.segment_size = s.size;
                         w.contacts.segment_relevance = s.relevance; w.contacts.tags = [...s.tags];
                         w.broadcast.segment_size = s.size;
-                      })}>Use segment</button></td>
+                      }); }}>Use segment</button></td>
                     </tr>))}</tbody>
                 </table>
                 <div className="wl-grid2">
                   <label>Segment size<input type="number" min={0} value={ws.contacts.segment_size}
-                    onChange={e => upd(w => { w.contacts.segment_size = Math.max(0, Number(e.target.value) || 0); w.broadcast.segment_size = w.contacts.segment_size; })} /></label>
+                    onChange={e => { markGuide('segmentBuilt'); upd(w => { w.contacts.segment_size = Math.max(0, Number(e.target.value) || 0); w.broadcast.segment_size = w.contacts.segment_size; }); }} /></label>
                   <label>Tags (comma separated)<input value={ws.contacts.tags.join(', ')}
-                    onChange={e => upd(w => { w.contacts.tags = e.target.value.split(',').map(x => x.trim()).filter(Boolean); })} /></label>
+                    onChange={e => { markGuide('segmentBuilt'); upd(w => { w.contacts.tags = e.target.value.split(',').map(x => x.trim()).filter(Boolean); }); }} /></label>
                 </div>
                 <label>Segment relevance: {Math.round(ws.contacts.segment_relevance * 100)}%
                   <input type="range" min={10} max={100} value={Math.round(ws.contacts.segment_relevance * 100)}
-                    onChange={e => upd(w => { w.contacts.segment_relevance = Number(e.target.value) / 100; })} />
+                    onChange={e => { markGuide('segmentBuilt'); upd(w => { w.contacts.segment_relevance = Number(e.target.value) / 100; }); }} />
                   <small>How well the offer matches these people. Blast-all ≈45%, cart abandoners ≈97%.</small></label>
               </section>
             </>
@@ -1248,7 +1327,7 @@ export default function WhatsLab() {
               <h2>Templates — pre-approved messages only</h2>
               <section className="wl-card">
                 <h3>Your templates ({ws.templates.length})</h3>
-                {ws.templates.length === 0 && <p className="wl-muted">None yet — load one from the library below or write your own, then submit for approval.</p>}
+                {ws.templates.length === 0 && <p className="wl-muted">None yet — {actual ? 'write your own below' : 'load one from the library below or write your own'}, then submit for approval.</p>}
                 <table className="wl-table"><thead><tr><th>Name</th><th>Category</th><th>Vars</th><th>Buttons</th><th>Status</th><th /></tr></thead>
                   <tbody>{ws.templates.map(t => (
                     <tr key={t.name}><td><code>{t.name}</code></td><td>{t.category}</td><td>{bodyVars(t.body).length}</td>
@@ -1260,13 +1339,13 @@ export default function WhatsLab() {
                         <button className="wl-btn small ghost" onClick={() => upd(w => { w.templates = w.templates.filter(x => x.name !== t.name); })}>Delete</button>
                       </td></tr>))}</tbody>
                 </table>
-                <h3>Template library (seeded)</h3>
+                {!actual && <><h3>Template library (seeded)</h3>
                 <div className="wl-row wrap">
                   {LIBRARY.map(t => (
                     <button key={t.name} className="wl-btn small" onClick={() => { setDraft(clone(t)); setToast(`Loaded "${t.name}" into the editor — review, then submit`); }}>
                       {t.name} · {t.category}
                     </button>))}
-                </div>
+                </div></>}
               </section>
               <div className="wl-split">
                 <section className="wl-card">
@@ -1307,9 +1386,9 @@ export default function WhatsLab() {
                   {draft.buttons.length > 0 && <div className="wl-row wrap">{draft.buttons.map((btn, i) => (
                     <span className="wl-chip" key={i}>{btn} <button className="wl-link" onClick={() => setDraft({ ...draft, buttons: draft.buttons.filter((_, j) => j !== i) })}>✕</button></span>))}</div>}
                   <label>Footer<input value={draft.footer} placeholder="Reply STOP to opt out" onChange={e => setDraft({ ...draft, footer: e.target.value })} /></label>
-                  {draftCheck.approved
+                  {!actual && (draftCheck.approved
                     ? <div className="wl-ok">✓ Approval simulation: this template should be APPROVED.</div>
-                    : <div className="wl-alert">Approval simulation — likely REJECTED:<ul className="wl-list">{draftCheck.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></div>}
+                    : <div className="wl-alert">Approval simulation — likely REJECTED:<ul className="wl-list">{draftCheck.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></div>)}
                   <button className="wl-btn primary" onClick={() => submitTemplate(draft)}>Save + submit for approval</button>
                 </section>
                 <section className="wl-card wl-phone-card">
@@ -1365,7 +1444,7 @@ export default function WhatsLab() {
                 {ws.broadcast.frequency_per_week >= 7 && <div className="wl-alert">⛔ Daily marketing broadcasts = blocks + red quality. Cap at 2–3/week.</div>}
                 <div className="wl-row">
                   <button className="wl-btn" onClick={() => upd(w => { w.broadcast.segment_size = w.contacts.segment_size; })}>Use Contacts segment ({num(ws.contacts.segment_size)})</button>
-                  <button className="wl-btn primary" onClick={runServerSim}>Send simulation</button>
+                  <button className="wl-btn primary" onClick={() => { if (b.sent > 0) markGuide('broadcastSent'); runServerSim(); }}>Send simulation</button>
                 </div>
                 {serverSim && <pre className="wl-pre">{JSON.stringify(serverSim, null, 1).slice(0, 1200)}</pre>}
               </section>
@@ -1435,7 +1514,8 @@ export default function WhatsLab() {
                   </div>
                   <div className="wl-row wrap">
                     <select value={chatTemplate} onChange={e => setChatTemplate(e.target.value)} className="wl-inline-select">
-                      {[...ws.templates, ...LIBRARY.filter(l => !ws.templates.some(t => t.name === l.name))].map(t =>
+                      {actual && <option value="">Select template…</option>}
+                      {(actual ? ws.templates : [...ws.templates, ...LIBRARY.filter(l => !ws.templates.some(t => t.name === l.name))]).map(t =>
                         <option key={t.name} value={t.name}>{t.name}{isApproved(t) ? ' (approved)' : ' (not approved)'}</option>)}
                     </select>
                     <button className="wl-btn" onClick={sendChatTemplate}>Send template</button>
@@ -1477,12 +1557,12 @@ export default function WhatsLab() {
                     upd(w => { w.inbox.quick_replies = [...w.inbox.quick_replies, newQuick.trim()]; }); setNewQuick('');
                   }}>Save quick reply</button>
                 </div>
-                <div className="wl-row wrap">
+                {!actual && <div className="wl-row wrap">
                   {['Yes, size M is available', 'Free shipping this week', 'Store pickup in Coimbatore', 'COD available'].map(qr => (
                     <button key={qr} className="wl-btn small" onClick={() => upd(w => {
                       if (!w.inbox.quick_replies.includes(qr)) w.inbox.quick_replies.push(qr);
                     })}>+ {qr}</button>))}
-                </div>
+                </div>}
                 {ws.inbox.free_form_outside_window && (
                   <div className="wl-alert">⛔ A free-form message outside the 24h window is on record.
                     <button className="wl-btn small" onClick={() => { upd(w => { w.inbox.free_form_outside_window = false; }); setToast('Switched to template-only outside the window — violation cleared'); }}>
@@ -1503,7 +1583,7 @@ export default function WhatsLab() {
                       <h3>{def.title}</h3>
                       {toggle('Enabled', f.enabled, v => upd(w => { w.flows[def.key].enabled = v; }))}
                     </div>
-                    <p className="wl-muted">Trigger: {def.trigger} · Steps: trigger {c.trigger ? '✓' : '✗'} · wait {c.wait ? '✓' : '✗'} · condition {c.condition ? '✓' : '✗'} · template {c.template ? '✓' : '✗'}
+                    <p className="wl-muted">Trigger: {def.trigger}{actual ? '' : <> · Steps: trigger {c.trigger ? '✓' : '✗'} · wait {c.wait ? '✓' : '✗'} · condition {c.condition ? '✓' : '✗'} · template {c.template ? '✓' : '✗'}</>}
                       {f.enabled && <> · Sim: {num(r.entrants)} entrants → {r.orders} orders → {inr(r.revenue)}</>}</p>
                     <div className="wl-flow-steps">
                       {f.steps.length === 0 && <span className="wl-muted">No steps yet.</span>}
@@ -1521,9 +1601,9 @@ export default function WhatsLab() {
                           <option key={s} value={s}>{s}</option>)}
                       </select>
                       <button className="wl-btn small" onClick={() => upd(w => { w.flows[def.key].steps.push(stepDraft[def.key] || 'wait:2 hours'); })}>Add step</button>
-                      <button className="wl-btn small" onClick={() => upd(w => {
+                      {!actual && <button className="wl-btn small" onClick={() => upd(w => {
                         w.flows[def.key] = { enabled: true, steps: clone(def.recommended) };
-                      })}>Load recommended steps + enable</button>
+                      })}>Load recommended steps + enable</button>}
                     </div>
                   </section>
                 );
@@ -1595,9 +1675,9 @@ export default function WhatsLab() {
                 <h3>Tier progress</h3>
                 <div className="wl-bar big"><i style={{ width: `${clamp(Math.log10(q.limit / 250) / Math.log10(100000 / 250) * 100, 4, 100)}%` }} /></div>
                 <p className="wl-muted">Starter 250/day → Tier 1: 1,000 → Tier 2: 10,000 → Tier 3: 100,000. Tiers rise with verification, opted-in volume and sustained GREEN quality — and fall fast on blocks.</p>
-                {q.reasons.length > 0
+                {!actual && (q.reasons.length > 0
                   ? <><h3>What is hurting quality</h3><ul className="wl-list">{q.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></>
-                  : <div className="wl-ok">✓ No quality problems detected. Keep segments relevant and frequency capped.</div>}
+                  : <div className="wl-ok">✓ No quality problems detected. Keep segments relevant and frequency capped.</div>)}
               </section>
               <section className="wl-card">
                 <h3>Policy checklist</h3>
@@ -1615,12 +1695,12 @@ export default function WhatsLab() {
                   <small>Healthy cap: 2–3/week to a relevant segment. Current broadcast frequency: {ws.broadcast.frequency_per_week}/week.</small></label>
                 {ws.broadcast.frequency_per_week > Math.max(ws.compliance.frequency_cap, 0) && ws.compliance.frequency_cap > 0 &&
                   <div className="wl-alert">Broadcast frequency ({ws.broadcast.frequency_per_week}/week) exceeds your own cap ({ws.compliance.frequency_cap}/week) — lower it in Broadcast.</div>}
-                {sim.crit.length > 0 && <div className="wl-alert">⛔ Critical failures:{sim.crit.map(c => <div key={c.key}><strong>{c.label}.</strong> {c.fix}</div>)}</div>}
+                {!actual && sim.crit.length > 0 && <div className="wl-alert">⛔ Critical failures:{sim.crit.map(c => <div key={c.key}><strong>{c.label}.</strong> {c.fix}</div>)}</div>}
               </section>
             </>
           )}
 
-          {view === 'tasks' && (
+          {!actual && view === 'tasks' && (
             <>
               <h2>Student tasks — 10 missions, 870 XP</h2>
               <p className="wl-muted">Sequential unlock: pass a task (70+, every critical criterion, zero critical failures; capstone 85+) to open the next. Starting a task loads its starter workspace. Guided shows hints; Independent is from scratch. Drafts save in this browser.</p>

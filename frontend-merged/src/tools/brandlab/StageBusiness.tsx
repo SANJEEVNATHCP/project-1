@@ -10,10 +10,10 @@ export default function StageBusiness({value,onChange,onSave}:{value:BusinessPro
   <div style={{height:10,background:'#e2e8f0',borderRadius:99,margin:'12px 0'}}><div style={{height:10,width:score+'%',background:'#7c3aed',borderRadius:99}}/></div>
   <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
    {F('Business name *',<input style={inp} value={value.name} onChange={e=>set('name',e.target.value)} placeholder="e.g. Kavya Clothing"/>,value.name?'':'Enter your business name')}
-   {F('Business category *',<select style={inp} value={value.category} onChange={e=>set('category',e.target.value)}>{CATS.map(c=><option key={c}>{c}</option>)}</select>,'Used to find relevant competitors')}
+   {F('Business category *',<select style={inp} value={value.category} onChange={e=>set('category',e.target.value)}><option value=''>Select category…</option>{CATS.map(c=><option key={c}>{c}</option>)}</select>,'Used to find relevant competitors')}
    {F('Products or services *',<input style={inp} value={value.products} onChange={e=>set('products',e.target.value)} placeholder="Cotton kurtis, sarees, leggings"/>,value.products?'':'List main products/services')}
    {F('Business location *',<input style={inp} value={value.location} onChange={e=>set('location',e.target.value)} placeholder="Coimbatore"/>,value.location?'':'City / area')}
-   {F('Price range *',<select style={inp} value={value.priceRange} onChange={e=>set('priceRange',e.target.value)}>{PRICES.map(p=><option key={p}>{p}</option>)}</select>,'Average customer spend')}
+   {F('Price range *',<select style={inp} value={value.priceRange} onChange={e=>set('priceRange',e.target.value)}><option value=''>Select price range…</option>{PRICES.map(p=><option key={p}>{p}</option>)}</select>,'Average customer spend')}
   </div>
   <div style={{marginTop:16}}>{F('Business description *',<textarea style={{...inp,minHeight:90}} value={value.description} onChange={e=>set('description',e.target.value)} placeholder="What you sell, for whom, and why customers choose you"/>,value.description.trim().length>=20?'Good description':`Write at least 20 characters (${value.description.trim().length}/20)`)}</div>
   {score<100&&<p style={{background:'#fff7ed',border:'1px solid #fed7aa',padding:12,borderRadius:8}}>Hint: complete all fields before competitor research — category + location decide competitor relevance.</p>}

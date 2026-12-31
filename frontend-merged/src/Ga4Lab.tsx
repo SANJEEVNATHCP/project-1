@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, post } from './api';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import './ga4lab.css';
 
 /* GA4 Lab — Analytics Simulator.
@@ -359,14 +360,21 @@ const LS_KEY = 'ga4lab-progress-v1';
 interface Saved {
   answers: Record<number, Answers>; results: Record<number, TaskResult>;
   keyEvents: Record<string, boolean>; audiences: Audience[]; mode: Mode;
+  funnelSteps?: string[]; exploration?: { dimension: string; metric: string } | null;
+  realtimeVerified?: boolean;
 }
 
-export default function Ga4Lab() {
+export default function Ga4Lab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
   const [view, setView] = useState<View>('home');
+  /* Views the student has actually opened (Home is the landing view shown
+     on load). Drives auto-guide progress; seeded/prefilled state alone
+     (default funnel steps, exploration dimension/metric) never counts. */
+  const [visited, setVisited] = useState<View[]>(['home']);
   const [days, setDays] = useState(30);
   const [compare, setCompare] = useState(true);
   const [segment, setSegment] = useState('All users');
-  const [mode, setMode] = useState<Mode>('guided');
+  const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
   const [answers, setAnswers] = useState<Record<number, Answers>>({});
   const [results, setResults] = useState<Record<number, TaskResult>>({});
   const [keyEvents, setKeyEvents] = useState<Record<string, boolean>>({ purchase: false, add_to_cart: true, begin_checkout: false, sign_up: true, click_whatsapp: false });
@@ -374,7 +382,7 @@ export default function Ga4Lab() {
     { name: 'All visitors — 30 days', includeEvent: 'page_view', excludeEvent: '—', days: 30, estUsers: 24100 },
     { name: 'Purchasers — 90 days', includeEvent: 'purchase', excludeEvent: '—', days: 90, estUsers: 642 },
   ]);
-  const [funnelSteps, setFunnelSteps] = useState<string[]>(['view_item', 'add_to_cart', 'begin_checkout', 'purchase']);
+  const [funnelSteps, setFunnelSteps] = useState<string[]>(actual ? [] : ['view_item', 'add_to_cart', 'begin_checkout', 'purchase']);
   const [exploration, setExploration] = useState<{ dimension: string; metric: string } | null>(null);
   const [realtimeVerified, setRealtimeVerified] = useState(false);
   const [activeTask, setActiveTask] = useState(1);
@@ -385,24 +393,27 @@ export default function Ga4Lab() {
   /* restore progress */
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(LS_KEY);
+      const raw = localStorage.getItem(scenario ? scenario.storageKey('draft') : LS_KEY);
       if (raw) {
         const s = JSON.parse(raw) as Saved;
         setAnswers(s.answers || {}); setResults(s.results || {});
         if (s.keyEvents) setKeyEvents(s.keyEvents);
         if (s.audiences?.length) setAudiences(s.audiences);
-        if (s.mode) setMode(s.mode);
+        if (s.funnelSteps) setFunnelSteps(s.funnelSteps);
+        if (s.exploration !== undefined) setExploration(s.exploration);
+        if (s.realtimeVerified) setRealtimeVerified(true);
+        if (!scenario && s.mode) setMode(s.mode);
         const firstOpen = TASKS.find(t => !s.results?.[t.id]?.passed);
-        if (firstOpen) setActiveTask(firstOpen.id);
+        if (firstOpen && !actual) setActiveTask(firstOpen.id);
       }
     } catch { /* fresh start */ }
     loaded.current = true;
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!loaded.current) return;
-    const s: Saved = { answers, results, keyEvents, audiences, mode };
-    try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch { /* ignore */ }
-  }, [answers, results, keyEvents, audiences, mode]);
+    const s: Saved = { answers, results, keyEvents, audiences, mode, funnelSteps, exploration, realtimeVerified };
+    try { localStorage.setItem(scenario ? scenario.storageKey('draft') : LS_KEY, JSON.stringify(s)); } catch { /* ignore */ }
+  }, [answers, results, keyEvents, audiences, mode, funnelSteps, exploration, realtimeVerified]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Try the backend contract first; local seeded data mirrors it if absent. */
   useEffect(() => {
@@ -425,10 +436,71 @@ export default function Ga4Lab() {
   const convRate = totalSessions ? (totalPurchases / totalSessions) * 100 : 0;
   const xpTotal = TASKS.reduce((s, t) => s + (results[t.id]?.xpEarned || 0), 0);
   const passedCount = TASKS.filter(t => results[t.id]?.passed).length;
-  const unlocked = (id: number) => id === 1 || !!results[id - 1]?.passed;
+  const unlocked = (id: number) => actual || id === 1 || !!results[id - 1]?.passed;
   const ctx: GradeCtx = { keyEvents, audiences, funnelSteps, realtimeVerified, exploration };
   const setAns = (taskId: number, key: string, v: string | boolean) =>
     setAnswers(prev => ({ ...prev, [taskId]: { ...(prev[taskId] || {}), [key]: v } }));
+
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => {
+    if (!loaded.current && scenario) return;
+    const all = TASKS.flatMap(t => t.criteria.map(c => c.check(answers[t.id] || {}, ctx)));
+    const a10 = answers[10] || {};
+    reportRef.current?.({
+      workspace: {
+        answers,
+        backend_answers: Object.fromEntries(TASKS.map(t => [t.id, backendAnswers(t.id, answers[t.id] || {}, ctx)])),
+        insight: { summary: a10.summary || '', recommendation: a10.recommendation || '', roas: a10.roas || '', cpa: a10.cpa || '' },
+        utm: { source: a10.utmSource || '', medium: a10.utmMedium || '', campaign: a10.utmCampaign || '' },
+        key_events: keyEvents, audiences, funnel_steps: funnelSteps,
+        exploration, realtime_verified: realtimeVerified,
+      },
+      score: all.length ? Math.round(all.filter(Boolean).length / all.length * 100) : null,
+    });
+  }, [answers, keyEvents, audiences, funnelSteps, exploration, realtimeVerified]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* Auto-guide progress (guided mode only): read the student's real work —
+     views actually opened, selections actually made, insight actually
+     written — and emit it so the guide ticks itself and shows the next
+     step. No checkboxes. Seeded defaults (prefilled funnel steps,
+     exploration dimension/metric, placeholder text) count for nothing
+     until the student navigates, selects, builds or writes. Restored
+     draft answers/exploration/realtime verification are the student's own
+     earlier work, so they count as evidence on a return visit. */
+  useEffect(() => {
+    const guided = scenario ? scenario.mode === 'guided' : mode === 'guided';
+    if (!guided) return;
+    const seen = (v: View) => visited.includes(v);
+    const ans = (taskId: number, key: string) => String(answers[taskId]?.[key] ?? '').trim();
+    const a10 = answers[10] || {};
+    const summaryLen = String(a10.summary ?? '').trim().length;
+    const utmFilled = ['utmSource', 'utmMedium', 'utmCampaign']
+      .filter(k => String(a10[k] ?? '').trim()).length;
+    const stepsDone = [
+      // 1 Check Home and Realtime
+      seen('home') && (seen('realtime') || realtimeVerified
+        || answers[8]?.verified === true || answers[8]?.seen === true || !!ans(8, 'event')),
+      // 2 Compare acquisition sources and ROAS
+      seen('acquisition') || !!ans(1, 'channel') || !!ans(1, 'sourceMedium')
+        || !!ans(2, 'channel') || !!ans(2, 'roas'),
+      // 3 Open funnel exploration, find biggest drop (Explore renders the
+      // funnel with its biggest drop; the seeded steps alone don't count)
+      seen('explore') || !!ans(5, 'step') || !!ans(5, 'drop'),
+      // 4 Compare mobile vs desktop conversion
+      seen('demographics') || exploration?.dimension === 'Device category'
+        || !!ans(6, 'device') || !!ans(6, 'share')
+        || segment === 'Mobile' || segment === 'Desktop',
+      // 5 Write insight with UTM recommendation
+      summaryLen >= 40 && utmFilled === 3 && !!ans(10, 'recommendation'),
+    ];
+    emitScenarioProgress({
+      toolId: 'ga4lab',
+      stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 steps done · `
+        + `views visited: ${visited.join(', ')} · `
+        + `insight ${summaryLen}/40 chars · UTM ${utmFilled}/3 filled`,
+    });
+  }, [scenario, mode, visited, answers, exploration, realtimeVerified, segment]);
 
   async function grade(task: TaskDef) {
     const a = answers[task.id] || {};
@@ -457,9 +529,12 @@ export default function Ga4Lab() {
     { id: 'engagement', label: 'Engagement', icon: '♥' }, { id: 'monetisation', label: 'Monetisation', icon: '₹' },
     { id: 'retention', label: 'Retention', icon: '↻' }, { id: 'demographics', label: 'Demographics / Tech', icon: '◎' },
     { id: 'explore', label: 'Explore', icon: '⛏' }, { id: 'debug', label: 'DebugView', icon: '🐞' },
-    { id: 'admin', label: 'Admin', icon: '⚙' }, { id: 'tasks', label: 'Tasks', icon: '★' },
+    { id: 'admin', label: 'Admin', icon: '⚙' }, { id: 'tasks', label: actual ? 'Your findings' : 'Tasks', icon: '★' },
   ];
-  const go = (v: View) => { setView(v); setFilter(''); };
+  const go = (v: View) => {
+    setView(v); setFilter('');
+    setVisited(prev => (prev.includes(v) ? prev : [...prev, v]));
+  };
 
   return (
     <div className="ga4lab">
@@ -467,15 +542,15 @@ export default function Ga4Lab() {
         <div className="gl-brand">
           <div className="gl-logo">G4</div>
           <div><strong>GA4 Lab — Analytics Simulator</strong>
-            <small>Kavya Clothing (fictional) · AOV {inr(AOV)} · INR</small></div>
+            <small>{scenario ? `${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : 'Kavya Clothing (fictional)'} · AOV {inr(AOV)} · INR</small></div>
           <span className="gl-sim-pill">SIMULATED educational data</span>
         </div>
         <div className="gl-topbar-right">
-          <span className="gl-xp">★ {xpTotal} XP · {passedCount}/10 tasks</span>
-          <div className="gl-segment small" role="group" aria-label="Mode">
+          {!actual && <span className="gl-xp">★ {xpTotal} XP · {passedCount}/10 tasks</span>}
+          {!scenario && <div className="gl-segment small" role="group" aria-label="Mode">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => setMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => setMode('independent')}>Independent</button>
-          </div>
+          </div>}
         </div>
       </header>
 
@@ -502,7 +577,7 @@ export default function Ga4Lab() {
                   <button type="button" className={view === n.id ? 'on' : ''} aria-current={view === n.id ? 'page' : undefined} onClick={() => go(n.id)}>
                     <span className="gl-navicon" aria-hidden="true">{n.icon}</span>
                     <span>{n.label}</span>
-                    {n.id === 'tasks' && <span className="gl-navbadge">{passedCount}/10</span>}
+                    {!actual && n.id === 'tasks' && <span className="gl-navbadge">{passedCount}/10</span>}
                     {n.id === 'realtime' && <span className="gl-livedot" title="live" />}
                   </button>
                 </li>
@@ -511,30 +586,30 @@ export default function Ga4Lab() {
           </nav>
           <div className="gl-brief">
             <h4>Property</h4>
-            <p><span>Account</span>Kavya Clothing</p>
-            <p><span>Property</span>kavyaclothing.in (simulated)</p>
+            <p><span>Account</span>{scenario ? scenario.business.name : 'Kavya Clothing'}</p>
+            <p><span>Property</span>{scenario ? `${scenario.business.name} (simulated)` : 'kavyaclothing.in (simulated)'}</p>
             <p><span>Timezone / currency</span>Asia/Kolkata · INR (₹)</p>
           </div>
           <p className="gl-rail-note">Practice property. Every number here is seeded training data — no real store, no real customers.</p>
         </aside>
 
         <main className="gl-main">
-          {view === 'home' && <HomeView {...{ days, compare, totalSessions, totalUsers, totalPurchases, totalRevenue, convRate, seg, factor, go }} />}
-          {view === 'reports' && <ReportsView {...{ go, factor, compare }} />}
-          {view === 'realtime' && <RealtimeView onVerify={() => { setRealtimeVerified(true); setAns(8, 'verified', true); }} verified={realtimeVerified} />}
-          {view === 'acquisition' && <AcquisitionView {...{ factor, compare, filter, setFilter }} />}
-          {view === 'engagement' && <EngagementView {...{ factor, filter, setFilter, keyEvents }} />}
-          {view === 'monetisation' && <MonetisationView {...{ factor, totalRevenue, totalPurchases }} />}
-          {view === 'retention' && <RetentionView />}
-          {view === 'demographics' && <DemographicsView {...{ factor, filter, setFilter }} />}
-          {view === 'explore' && <ExploreView {...{ funnelSteps, setFunnelSteps, exploration, setExploration, factor,
+          {view === 'home' && <HomeView {...{ days, compare, totalSessions, totalUsers, totalPurchases, totalRevenue, convRate, seg, factor, go, actual }} />}
+          {view === 'reports' && <ReportsView {...{ go, factor, compare, actual }} />}
+          {view === 'realtime' && <RealtimeView actual={actual} onVerify={() => { setRealtimeVerified(true); setAns(8, 'verified', true); }} verified={realtimeVerified} />}
+          {view === 'acquisition' && <AcquisitionView {...{ factor, compare, filter, setFilter, actual }} />}
+          {view === 'engagement' && <EngagementView {...{ factor, filter, setFilter, keyEvents, actual }} />}
+          {view === 'monetisation' && <MonetisationView {...{ factor, totalRevenue, totalPurchases, actual }} />}
+          {view === 'retention' && <RetentionView actual={actual} />}
+          {view === 'demographics' && <DemographicsView {...{ factor, filter, setFilter, actual }} />}
+          {view === 'explore' && <ExploreView {...{ funnelSteps, setFunnelSteps, exploration, setExploration, factor, actual,
             onBuilt: (d: string, m: string) => { setAns(9, 'built', true); setAns(9, 'dimension', d); setAns(9, 'metric', m); } }} />}
           {view === 'debug' && <DebugView />}
-          {view === 'admin' && <AdminView {...{ keyEvents, setKeyEvents, audiences, setAudiences,
+          {view === 'admin' && <AdminView {...{ keyEvents, setKeyEvents, audiences, setAudiences, actual,
             onMarkPurchase: (on: boolean) => setAns(3, 'markPurchase', on) }} />}
           {view === 'tasks' && (
             <TasksView {...{ mode, answers, setAns, results, activeTask, setActiveTask, unlocked, grade, grading, go,
-              keyEvents, setKeyEvents, audiences, setAudiences, xpTotal }} />
+              keyEvents, setKeyEvents, audiences, setAudiences, xpTotal, actual }} />
           )}
         </main>
       </div>
@@ -565,14 +640,14 @@ function HomeView(p: any) {
       <Kpi label="Purchase conv. rate" value={pct(p.convRate, 2)} delta={p.compare ? -5.4 : undefined} />
     </div>
     <div className="gl-card"><h3>Sessions &amp; revenue trend</h3><TrendChart days={p.days} compare={p.compare} /></div>
-    <h3 className="gl-h3">Insights</h3>
+    {!p.actual && <><h3 className="gl-h3">Insights</h3>
     <div className="gl-insights">
       {insights.map(i => (
         <button key={i.title} className="gl-insight" onClick={() => p.go(i.view)}>
           <span className={'gl-pill ' + i.cls}>{i.tag}</span><strong>{i.title}</strong><p>{i.body}</p>
         </button>
       ))}
-    </div>
+    </div></>}
     <div className="gl-card"><h3>Top channels by sessions</h3>
       <div className="gl-tablewrap"><table className="gl-table"><thead><tr><th>Channel</th><th>Sessions</th><th></th><th>Purchases</th><th>Revenue</th></tr></thead>
         <tbody>{[...CHANNELS].sort((a, b) => b.sessions - a.sessions).map(c => (
@@ -598,14 +673,14 @@ function ReportsView(p: any) {
       {cards.map(c => (
         <button key={c.title} className="gl-insight report" onClick={() => p.go(c.view)}>
           <strong>{c.title}</strong>
-          {c.lines.map(([k, v]) => <p key={k} className="gl-reportline"><span>{k}</span><b>{v}</b></p>)}
+          {!p.actual && c.lines.map(([k, v]) => <p key={k} className="gl-reportline"><span>{k}</span><b>{v}</b></p>)}
         </button>
       ))}
     </div>
   </>;
 }
 
-function RealtimeView({ onVerify, verified }: { onVerify: () => void; verified: boolean }) {
+function RealtimeView({ onVerify, verified, actual }: { onVerify: () => void; verified: boolean; actual?: boolean }) {
   const [paused, setPaused] = useState(false);
   const [feed, setFeed] = useState<LiveEvent[]>(() => LIVE_POOL.slice(0, 6).map((e, i) => ({ ...e, id: i, time: nowTime() })));
   const [active, setActive] = useState(52);
@@ -631,7 +706,7 @@ function RealtimeView({ onVerify, verified }: { onVerify: () => void; verified: 
           {verified ? '✓ Purchase verified' : 'Verify purchase event'}</button>
       </div>
     </PageHead>
-    {verified && <div className="gl-banner ok">✓ Purchase event verified in Realtime — tracking is firing. Task 8 evidence recorded.</div>}
+    {verified && <div className="gl-banner ok">✓ Purchase event verified in Realtime — tracking is firing.{actual ? '' : ' Task 8 evidence recorded.'}</div>}
     <div className="gl-kpis">
       <Kpi label="Active users now" value={String(active)} sub={paused ? 'stream paused' : 'updating live'} />
       <Kpi label="Events (last 30 min)" value={num(412 + feed.length * 3)} />
@@ -675,7 +750,7 @@ function AcquisitionView(p: any) {
             <td>{c.cost ? <span className="gl-pill green">{(rev / c.cost).toFixed(1)}</span> : '—'}</td>
             <td>{c.cost ? inr(c.cost / c.purchases) : '—'}</td></tr>); })}
         </tbody></table></div>
-      <p className="gl-muted">Organic Search brings the most sessions (12,050); Paid Search earns the best ROAS ≈ 2.25; Instagram engages (76%) but rarely buys (0.72%).</p></div>
+      {!p.actual && <p className="gl-muted">Organic Search brings the most sessions (12,050); Paid Search earns the best ROAS ≈ 2.25; Instagram engages (76%) but rarely buys (0.72%).</p>}</div>
     <div className="gl-card"><h3>Campaigns</h3>
       <div className="gl-tablewrap"><table className="gl-table"><thead><tr>
         <th>Campaign</th><th>Channel</th><th>Sessions</th><th>Purchases</th><th>Revenue</th><th>Cost</th><th>ROAS</th><th>CPA</th></tr></thead>
@@ -685,7 +760,7 @@ function AcquisitionView(p: any) {
             <td>{c.cost ? inr(c.cost * p.factor) : '—'}</td><td>{c.cost ? (rev / c.cost).toFixed(1) : '—'}</td>
             <td>{c.cost ? inr(c.cost / c.purchases) : '—'}</td></tr>); })}
         </tbody></table></div>
-      <div className="gl-banner warn">⚠ CPA anomaly: Paid Search CPA rose from ~₹602 to ~₹881 in the last 7 days (+46%) (see Home trend). Check search terms, auction pressure and landing-page changes.</div>
+      {!p.actual && <div className="gl-banner warn">⚠ CPA anomaly: Paid Search CPA rose from ~₹602 to ~₹881 in the last 7 days (+46%). Check search terms, auction pressure and landing-page changes.</div>}
     </div>
   </>;
 }
@@ -713,7 +788,7 @@ function EngagementView(p: any) {
         {KEY_EVENT_NAMES.map(n => <div key={n} className="gl-minrow"><span>{n}</span>
           <b>{num(eventCount(n) * p.factor)}</b>
           {p.keyEvents[n] ? <span className="gl-pill green">★ On</span> : <span className="gl-pill grey">Off</span>}</div>)}
-        <p className="gl-muted">Toggle key events in Admin. Purchase should always be a key event for an ecommerce store.</p></div>
+        {!p.actual && <p className="gl-muted">Toggle key events in Admin. Purchase should always be a key event for an ecommerce store.</p>}</div>
     </div>
   </>;
 }
@@ -735,7 +810,7 @@ function MonetisationView(p: any) {
           <span>{s.name}</span><Bar value={s.count} max={funnel[0].count} color={i === 2 ? '#e8710a' : undefined} />
           <b>{num(s.count * p.factor)}</b>
           <small>{i ? pct(s.count / funnel[i - 1].count * 100, 0) + ' of prev' : '100%'}</small></div>)}
-        <p className="gl-muted">Biggest leak: add_to_cart → begin_checkout (75% drop).</p></div>
+        {!p.actual && <p className="gl-muted">Biggest leak: add_to_cart → begin_checkout (75% drop).</p>}</div>
       <div className="gl-card"><h3>Top products</h3>
         <div className="gl-tablewrap"><table className="gl-table"><thead><tr><th>Item</th><th>Views</th><th>Carts</th><th>Purchases</th><th>Revenue</th></tr></thead>
           <tbody>{PRODUCTS.map(pr => <tr key={pr.name}><td><b>{pr.name}</b><small>{inr(pr.price)}</small></td>
@@ -746,7 +821,7 @@ function MonetisationView(p: any) {
   </>;
 }
 
-function RetentionView() {
+function RetentionView({ actual }: { actual?: boolean }) {
   return <>
     <PageHead title="Retention" sub="How many users come back, week by week (cohort analysis)" />
     <div className="gl-kpis">
@@ -761,7 +836,7 @@ function RetentionView() {
             style={{ background: w ? `rgba(15,118,110,${0.12 + (w / 100) * 0.75})` : 'transparent', color: w > 45 ? '#fff' : undefined }}>
             {w ? w + '%' : '—'}</td>)}</tr>)}
         </tbody></table></div>
-      <p className="gl-muted">Newer cohorts retain slightly better (18% → 22% at Week 1) — email and WhatsApp follow-ups are working. Most users who return do so within 2 weeks, so remarketing windows of 30 days fit well.</p></div>
+      {!actual && <p className="gl-muted">Newer cohorts retain slightly better (18% → 22% at Week 1). Most users who return do so within 2 weeks.</p>}</div>
   </>;
 }
 
@@ -780,14 +855,14 @@ function DemographicsView(p: any) {
           <td><span className={'gl-pill ' + (d.purchases / d.sessions > 0.025 ? 'green' : 'amber')}>{pct(d.purchases / d.sessions * 100, 2)}</span></td>
           <td>{inr(d.purchases * AOV * p.factor)}</td></tr>)}
         </tbody></table></div>
-      <div className="gl-banner warn">Mobile = 68% of sessions but converts 1.76% vs desktop 5.62%. Fixing mobile checkout is worth more than more traffic.</div></div>
+      {!p.actual && <div className="gl-banner warn">Mobile = 68% of sessions but converts 1.76% vs desktop 5.62%. Fixing mobile checkout is worth more than more traffic.</div>}</div>
     <div className="gl-grid2">
       <div className="gl-card"><h3>City</h3>
         <div className="gl-tablewrap"><table className="gl-table"><thead><tr><th>City</th><th>Sessions</th><th>Purchases</th><th>Conv. rate</th></tr></thead>
           <tbody>{cities.map(c => <tr key={c.name}><td><b>{c.name}</b></td><td>{num(c.sessions * p.factor)}</td>
             <td>{num(c.purchases * p.factor)}</td><td>{pct(c.purchases / c.sessions * 100, 2)}</td></tr>)}
           </tbody></table></div>
-        <p className="gl-muted">Coimbatore is the home market — top sessions and purchases.</p></div>
+        {!p.actual && <p className="gl-muted">Coimbatore is the home market — top sessions and purchases.</p>}</div>
       <div className="gl-card"><h3>Browser</h3>
         {BROWSERS.map(b => <div key={b.name} className="gl-minrow"><span>{b.name}</span>
           <Bar value={b.share} max={62} /><b>{b.share}%</b></div>)}
@@ -807,8 +882,8 @@ const EXPLORE_DIMS: Record<string, { name: string; sessions: number; purchases: 
 };
 
 function ExploreView(p: any) {
-  const [dim, setDim] = useState('Device category');
-  const [metric, setMetric] = useState('Purchase conversion rate');
+  const [dim, setDim] = useState(p.actual ? '' : 'Device category');
+  const [metric, setMetric] = useState(p.actual ? '' : 'Purchase conversion rate');
   const steps: string[] = p.funnelSteps;
   const counts = steps.map(eventCount);
   const metricVal = (r: { sessions: number; purchases: number }) =>
@@ -832,7 +907,7 @@ function ExploreView(p: any) {
             </select></label>
         ))}
         <button className="gl-btn small" disabled={steps.length >= 5}
-          onClick={() => p.setFunnelSteps([...steps, 'purchase'])}>+ Add step</button>
+          onClick={() => p.setFunnelSteps([...steps, p.actual ? 'page_view' : 'purchase'])}>+ Add step</button>
         <button className="gl-btn small" disabled={steps.length <= 2}
           onClick={() => p.setFunnelSteps(steps.slice(0, -1))}>− Remove step</button>
       </div>
@@ -847,18 +922,18 @@ function ExploreView(p: any) {
             {worst ? ' ← biggest drop' : ''}</small>
         </div>;
       })}
-      <p className="gl-muted">Default funnel: view_item → add_to_cart → begin_checkout → purchase. The add_to_cart → begin_checkout step loses 75%.</p></div>
+      {!p.actual && <p className="gl-muted">Default funnel: view_item → add_to_cart → begin_checkout → purchase. The add_to_cart → begin_checkout step loses 75%.</p>}</div>
 
     <div className="gl-card"><h3>Custom exploration (free-form)</h3>
       <div className="gl-formgrid">
         <label>Dimension<select value={dim} onChange={e => setDim(e.target.value)}>
-          {Object.keys(EXPLORE_DIMS).map(d => <option key={d}>{d}</option>)}</select></label>
+          {p.actual && <option value="">Select…</option>}{Object.keys(EXPLORE_DIMS).map(d => <option key={d}>{d}</option>)}</select></label>
         <label>Metric<select value={metric} onChange={e => setMetric(e.target.value)}>
-          {['Sessions', 'Purchases', 'Purchase conversion rate', 'Revenue'].map(m => <option key={m}>{m}</option>)}</select></label>
+          {p.actual && <option value="">Select…</option>}{['Sessions', 'Purchases', 'Purchase conversion rate', 'Revenue'].map(m => <option key={m}>{m}</option>)}</select></label>
         <div className="gl-formaction"><button className="gl-btn primary"
           onClick={() => { p.setExploration({ dimension: dim, metric }); p.onBuilt(dim, metric); }}>Build exploration</button></div>
       </div>
-      {p.exploration && <div className="gl-banner ok">Built: <b>{p.exploration.dimension}</b> × <b>{p.exploration.metric}</b> — recorded for Task 9.</div>}
+      {p.exploration && <div className="gl-banner ok">Built: <b>{p.exploration.dimension}</b> × <b>{p.exploration.metric}</b>{p.actual ? '' : ' — recorded for Task 9.'}</div>}
       <div className="gl-tablewrap"><table className="gl-table"><thead><tr><th>{dim}</th><th>{metric}</th><th></th><th>Sessions</th><th>Purchases</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.name}><td><b>{r.name}</b></td><td>{metricVal(r)}</td>
           <td className="gl-barcell"><Bar value={metricNum(r)} max={maxM} color="#7c3aed" /></td>
@@ -901,9 +976,9 @@ function DebugView() {
 }
 
 function AdminView(p: any) {
-  const [audName, setAudName] = useState('Cart abandoners — 30 days');
-  const [include, setInclude] = useState('add_to_cart');
-  const [exclude, setExclude] = useState('purchase');
+  const [audName, setAudName] = useState(p.actual ? '' : 'Cart abandoners — 30 days');
+  const [include, setInclude] = useState(p.actual ? 'page_view' : 'add_to_cart');
+  const [exclude, setExclude] = useState(p.actual ? '—' : 'purchase');
   const [audDays, setAudDays] = useState(30);
   const [dims, setDims] = useState<{ name: string; scope: string; param: string }[]>([
     { name: 'Product category', scope: 'Event', param: 'item_category' },
@@ -933,7 +1008,7 @@ function AdminView(p: any) {
               onClick={() => toggleKey(n)}><i /></button>
             <span className={p.keyEvents[n] ? 'gl-ok-text' : 'gl-muted'}>{p.keyEvents[n] ? '★ Key event' : 'Off'}</span>
           </div>))}
-        <p className="gl-muted">Marking purchase as a key event completes the action part of Task 3.</p></div>
+        {!p.actual && <p className="gl-muted">Marking purchase as a key event completes the action part of Task 3.</p>}</div>
 
       <div className="gl-card"><h3>Audience builder</h3>
         <label>Audience name<input value={audName} onChange={e => setAudName(e.target.value)} /></label>
@@ -987,35 +1062,38 @@ function TasksView(p: any) {
         if (!p.audiences.some((x: Audience) => x.includeEvent === 'add_to_cart' && x.excludeEvent === 'purchase'))
           p.setAudiences([...p.audiences, { name: 'Cart abandoners — 30 days', includeEvent: String(a.include || 'add_to_cart'), excludeEvent: String(a.exclude || 'purchase'), days: parseInt(String(a.days || '30')) || 30, estUsers: 3870 }]);
       }}>{a.created ? '✓ Audience created' : 'Create this audience'}</button>);
-    if (task.id === 9) return <span className="gl-muted">Build it in Explore (dimension + metric + Build), or it is recorded when you build there.</span>;
+    if (task.id === 9) return p.actual ? null : <span className="gl-muted">Build it in Explore (dimension + metric + Build), or it is recorded when you build there.</span>;
     if (task.id === 10) return <p className="gl-utm"><span>Your UTM link:</span><code>{utmUrl}</code></p>;
     return null;
   };
 
   return <>
-    <PageHead title="Tasks" sub={`10 sequential analytics tasks · ${p.mode === 'guided' ? 'Guided hints ON' : 'Independent — hints hidden'} · ★ ${p.xpTotal} XP earned`} />
+    <PageHead title={p.actual ? 'Your findings' : 'Tasks'}
+      sub={p.actual ? 'Record what you found in the reports' : `10 sequential analytics tasks · ${p.mode === 'guided' ? 'Guided hints ON' : 'Independent — hints hidden'} · ★ ${p.xpTotal} XP earned`} />
     <div className="gl-tasks">
       <div className="gl-tasklist">
         {TASKS.map(t => {
           const r = p.results[t.id]; const open = p.unlocked(t.id);
           return <button key={t.id} disabled={!open} className={'gl-taskitem' + (t.id === task.id ? ' on' : '')}
             onClick={() => p.setActiveTask(t.id)}>
-            <span className="gl-tasknum">{r?.passed ? '✓' : open ? t.id : '🔒'}</span>
-            <span className="gl-taskmeta"><b>{t.title}</b><small>{t.xp} XP{r ? ` · best ${r.score}%` : open ? '' : ' · pass previous task'}</small></span>
-            {r?.passed && <span className="gl-pill green">Passed</span>}
+            <span className="gl-tasknum">{!p.actual && r?.passed ? '✓' : open ? t.id : '🔒'}</span>
+            <span className="gl-taskmeta"><b>{t.title}</b>{!p.actual && <small>{t.xp} XP{r ? ` · best ${r.score}%` : open ? '' : ' · pass previous task'}</small>}</span>
+            {!p.actual && r?.passed && <span className="gl-pill green">Passed</span>}
           </button>;
         })}
       </div>
 
       <div className="gl-card gl-taskdetail">
-        <div className="gl-taskhead"><h3>Task {task.id}: {task.title}</h3><span className="gl-pill blue">{task.xp} XP</span></div>
-        <p><b>Client brief:</b> {task.brief}</p>
-        <ul className="gl-checklist">{task.checklist.map(c => <li key={c}>{c}</li>)}</ul>
-        {p.mode === 'guided' && <div className="gl-banner info">💡 Hint: {task.hint}</div>}
+        <div className="gl-taskhead"><h3>{p.actual ? task.title : `Task ${task.id}: ${task.title}`}</h3>{!p.actual && <span className="gl-pill blue">{task.xp} XP</span>}</div>
+        {!p.actual && <p><b>Client brief:</b> {task.brief}</p>}
+        {!p.actual && <ul className="gl-checklist">{task.checklist.map(c => <li key={c}>{c}</li>)}</ul>}
+        {!p.actual && p.mode === 'guided' && <div className="gl-banner info">💡 Hint: {task.hint}</div>}
         {task.goTo && <button className="gl-btn" onClick={() => p.go(task.goTo)}>{task.goLabel} →</button>}
 
         <div className="gl-taskfields">
-          {task.fields.map(f => {
+          {task.fields.map(f0 => {
+            const f = p.actual ? { ...f0, placeholder: '',
+              label: f0.key === 'roas' ? 'Paid Search ROAS' : f0.key === 'cpa' ? 'Paid Search CPA in ₹' : f0.label } : f0;
             if (f.type === 'toggle') {
               const on = f.key === 'markPurchase' ? !!p.keyEvents.purchase : a[f.key] === true;
               return <div key={f.key} className="gl-minrow"><span>{f.label}</span>
@@ -1041,11 +1119,11 @@ function TasksView(p: any) {
         </div>
         <div className="gl-head-actions">{specialAction()}</div>
 
-        <button className="gl-btn primary big" disabled={p.grading} onClick={() => p.grade(task)}>
+        {!p.actual && <><button className="gl-btn primary big" disabled={p.grading} onClick={() => p.grade(task)}>
           {p.grading ? 'Grading…' : result ? 'Resubmit for grading' : 'Submit for grading'}</button>
-        <span className="gl-muted"> Pass mark 70% · passing unlocks the next task</span>
+        <span className="gl-muted"> Pass mark 70% · passing unlocks the next task</span></>}
 
-        {result && <>
+        {!p.actual && result && <>
           <div className={'gl-banner ' + (result.passed ? 'ok' : 'warn')}>
             {result.passed ? `✓ Passed — ${result.score}% · +${result.xpEarned} XP${task.id < 10 ? ' · next task unlocked' : ' · GA4 Lab complete!'}`
               : `Score ${result.score}% — need 70% to pass. Review the rows below and resubmit.`}

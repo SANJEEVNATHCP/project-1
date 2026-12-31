@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { api, post } from '../api';
 import './promptcatalogue.css';
 
@@ -79,14 +80,15 @@ function gradeLocal(id: number, ws: Ws, all: Template[]): Grade {
   return { score, passed, xp: passed ? TASKS[id - 1].xp : 0, criteria: crit };
 }
 
-export default function PromptCatalogue() {
+export default function PromptCatalogue({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
   const [templates, setTemplates] = useState<Template[]>(FALLBACK);
   const [ws, setWs] = useState<Ws>(() => {
-    try { return { ...emptyWs(), ...JSON.parse(localStorage.getItem('promptcatalogue-ws') || '{}') }; }
+    try { return { ...emptyWs(), ...JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('draft') : 'promptcatalogue-ws') || '{}') }; }
     catch { return emptyWs(); } });
   const [sort, setSort] = useState('rating');
   const [difficulty, setDifficulty] = useState('');
-  const [selectedId, setSelectedId] = useState('rsa-builder');
+  const [selectedId, setSelectedId] = useState(actual ? '' : 'rsa-builder');
   const [values, setValues] = useState<Record<string, string>>({});
   const [result, setResult] = useState<any>(null);
   const [tasks, setTasks] = useState<Task[]>(TASKS);
@@ -94,8 +96,14 @@ export default function PromptCatalogue() {
   const [grade, setGrade] = useState<Grade | null>(null);
   const [msg, setMsg] = useState('');
   const [tab, setTab] = useState<'catalogue' | 'collection' | 'tasks'>('catalogue');
+  // Auto-guide progress: session-only record of REAL student actions, so a
+  // restored draft or the default preview never pre-completes a step.
+  const [guide, setGuide] = useState({ searched: false, moduleFiltered: false,
+    previewedId: '', filled: false, usedId: '', ratedId: '', collectedId: '' });
 
-  useEffect(() => { localStorage.setItem('promptcatalogue-ws', JSON.stringify(ws)); }, [ws]);
+  useEffect(() => { try { localStorage.setItem(scenario ? scenario.storageKey('draft') : 'promptcatalogue-ws', JSON.stringify(ws)); } catch { /* ignore */ } }, [ws]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: grade?.score ?? null }); }, [ws, grade]);
   useEffect(() => {
     api('/simulators/promptcatalogue/scenario/')
       .then(d => { if (d.templates?.length) setTemplates(d.templates); }).catch(() => {});
@@ -129,13 +137,44 @@ export default function PromptCatalogue() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible.map(t => t.id).join(','), tab]);
+  // Guide steps, in ScenarioFlow order, read from the actions above:
+  // 1 searched + module-filtered, 2 previewed a template, 3 filled every
+  // variable, 4 used and star-rated the same prompt, 5 saved to collection
+  // (still present there). Emitted on mount (all false) and on every change;
+  // actual mode is unguided, so it emits nothing and works as before.
+  const filledCount = sel
+    ? sel.variables.filter(v => (values[v] || '').trim()).length : 0;
+  const stepsDone = [
+    guide.searched && guide.moduleFiltered,
+    !!guide.previewedId,
+    guide.filled,
+    !!guide.usedId && guide.usedId === guide.ratedId,
+    !!guide.collectedId && ws.collection.includes(guide.collectedId),
+  ];
+  const guideDetail = `${stepsDone.filter(Boolean).length}/5 · search ${guide.searched ? 'done' : 'pending'}`
+    + ` · module filter ${guide.moduleFiltered ? 'done' : 'pending'}`
+    + ` · preview ${guide.previewedId || 'none'}`
+    + ` · variables ${filledCount}/${sel?.variables.length ?? 0}`
+    + ` · used ${guide.usedId || 'none'} · rated ${guide.ratedId || 'none'}`
+    + ` · collection ${ws.collection.length}`;
+  useEffect(() => {
+    if (actual) return;
+    const progress = { toolId: 'promptcatalogue', stepsDone, detail: guideDetail };
+    emitScenarioProgress(progress);
+    queueMicrotask(() => emitScenarioProgress(progress)); // parent listener registers after child mount effect
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actual, guideDetail, stepsDone.join(',')]);
   const clearFilters = () => {
     setDifficulty(''); setSort('rating'); setTab('catalogue');
     setWs(w => ({ ...w, search: { query: '', module: '', category: '' } }));
   };
-  const toggle = (key: 'favorites' | 'collection', id: string) =>
+  const toggle = (key: 'favorites' | 'collection', id: string) => {
+    if (key === 'collection' && !ws.collection.includes(id))
+      setGuide(g => ({ ...g, collectedId: id }));
     setWs(w => ({ ...w, [key]: w[key].includes(id) ? w[key].filter(x => x !== id) : [...w[key], id] }));
+  };
   const open = (id: string) => { setSelectedId(id); setValues({}); setResult(null);
+    setGuide(g => ({ ...g, previewedId: id }));
     setWs(w => ({ ...w, opened: [...new Set([...w.opened, id])] })); };
 
   async function useTemplate() {
@@ -146,6 +185,7 @@ export default function PromptCatalogue() {
       r = { filled_prompt: l.filled, missing: l.missing, quality: l.quality, flags: [],
         simulated_output: l.missing.length ? 'Fill all variables first.' : sel.example_output, caution: sel.caution }; }
     setResult(r);
+    if (!r.missing?.length) setGuide(g => ({ ...g, usedId: sel.id }));
     setWs(w => ({ ...w, used: [...w.used.filter(u => u.template_id !== sel.id),
       { template_id: sel.id, values }] }));
     setMsg(r.missing?.length ? 'Missing: ' + r.missing.join(', ') : 'Template used — quality ' + r.quality + '/100');
@@ -163,7 +203,8 @@ export default function PromptCatalogue() {
   const initials = (t: Template) => t.title.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   const stars = (id: string) => [1, 2, 3, 4, 5].map(n =>
     <button key={n} className={'pcat-star' + ((ws.ratings[id] || 0) >= n ? ' on' : '')}
-      onClick={() => setWs(w => ({ ...w, ratings: { ...w.ratings, [id]: n } }))}>★</button>);
+      onClick={() => { setGuide(g => ({ ...g, ratedId: id }));
+        setWs(w => ({ ...w, ratings: { ...w.ratings, [id]: n } })); }}>★</button>);
 
   return <div className="pcat">
     <header className="pcat-topbar">
@@ -175,12 +216,15 @@ export default function PromptCatalogue() {
     <section className="pcat-hero">
       <p className="pcat-eyebrow">Top marketing prompts, curated for students</p>
       <h2>Find the right prompt.<br />Get better results, faster.</h2>
-      <p className="pcat-herosub">Browse {templates.length} ready-to-use templates for the Kavya Clothing
-        practice brand — preview, fill variables, rate and collect.</p>
+      <p className="pcat-herosub">Browse {templates.length} ready-to-use templates for {scenario
+        ? <><strong>{scenario.business.name}</strong> ({scenario.business.category}, {scenario.business.city})</>
+        : 'the Kavya Clothing practice brand'} — preview, fill variables, rate and collect.</p>
       <div className="pcat-herosearch">
         <span aria-hidden="true">⌕</span>
         <input placeholder="Search prompts… e.g. RSA, email subject, reel hook" value={ws.search.query}
-          onChange={e => setWs(w => ({ ...w, search: { ...w.search, query: e.target.value } }))} />
+          onChange={e => { const query = e.target.value;
+            if (query.trim()) setGuide(g => ({ ...g, searched: true }));
+            setWs(w => ({ ...w, search: { ...w.search, query } })); }} />
         <button onClick={() => setTab('catalogue')}>Search</button>
       </div>
       <div className="pcat-herostats">
@@ -203,7 +247,9 @@ export default function PromptCatalogue() {
     {tab !== 'tasks' && <>
       <section className="pcat-filters">
         <span className="pcat-count">{visible.length} results</span>
-        <select value={ws.search.module} onChange={e => setWs(w => ({ ...w, search: { ...w.search, module: e.target.value } }))}>
+        <select value={ws.search.module} onChange={e => { const module = e.target.value;
+          if (module) setGuide(g => ({ ...g, moduleFiltered: true }));
+          setWs(w => ({ ...w, search: { ...w.search, module } })); }}>
           <option value="">All modules</option>
           {Array.from({ length: 18 }, (_, i) => i + 1).map(m =>
             <option key={m} value={m}>Module {String(m).padStart(2, '0')}</option>)}
@@ -270,7 +316,10 @@ export default function PromptCatalogue() {
           <h4>Fill variables</h4>
           {sel.variables.map(v => <label key={v}>{v}
             <input value={values[v] || ''} placeholder={'e.g. specific ' + v.replaceAll('_', ' ')}
-              onChange={e => setValues({ ...values, [v]: e.target.value })} /></label>)}
+              onChange={e => { const next = { ...values, [v]: e.target.value };
+                setValues(next);
+                if (sel.variables.every(x => (next[x] || '').trim()))
+                  setGuide(g => ({ ...g, filled: true })); }} /></label>)}
           <button className="pcat-primary" onClick={useTemplate}>Use template</button>
           {result && <div className="pcat-result">
             <p><strong>Quality {result.quality}/100</strong>
@@ -287,7 +336,7 @@ export default function PromptCatalogue() {
       </div>
     </>}
 
-    {tab === 'tasks' && <section className="pcat-tasks">
+    {!actual && tab === 'tasks' && <section className="pcat-tasks">
       {tasks.map(t => <article key={t.id} className={'pcat-task ' + t.status}>
         <div><strong>Task {t.id}: {t.title}</strong> <span>{t.xp} XP · {t.status}</span>
           <p>{t.brief}</p></div>
@@ -312,7 +361,7 @@ export default function PromptCatalogue() {
       <div className="pcat-menu" role="navigation" aria-label="Workspace menu">
         <button type="button" className={tab === 'catalogue' ? 'active' : ''} aria-current={tab === 'catalogue' ? 'page' : undefined} onClick={() => setTab('catalogue')}>Catalogue</button>
         <button type="button" className={tab === 'collection' ? 'active' : ''} aria-current={tab === 'collection' ? 'page' : undefined} onClick={() => setTab('collection')}>My Collection ({ws.collection.length})</button>
-        <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>Mini Tasks (5)</button>
+        {!actual && <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>Mini Tasks (5)</button>}
       </div>
       <p className="pcat-navnote">{ws.favorites.length} favourites · {ws.collection.length} collected</p>
     </aside>

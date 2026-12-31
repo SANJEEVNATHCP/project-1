@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, post } from '../api';
 import './certpath.css';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 /* Certification Path — Google Skills style for OUR digital marketing
    platform: Learn -> Labs -> Skill Badges -> Practice Exam -> Certificate.
@@ -167,29 +168,94 @@ const SECTIONS = [
   { id: 'tasks', label: 'Student Tasks' },
 ] as const;
 type Section = typeof SECTIONS[number]['id'];
+/* Guide evidence: actions the student really performed this guided
+   attempt. Persisted under the attempt-scoped key so a remount keeps
+   honest progress, while STARTER prefill (enrolled, 1 course) and any
+   restored workspace alone tick nothing. */
+type GuideActions = { enrolled: boolean; courses: string[]; labs: string[];
+  claimedBadges: string[]; readinessChecked: boolean };
 
-export default function CertPath() {
+export default function CertPath({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const draftKey = scenario ? scenario.storageKey('draft') : null;
+  const fresh: Workspace = actual
+    ? { mode: 'independent', path_id: 'associate', enrolled: false,
+        completed_courses: [], completed_labs: [], claimed_badges: [],
+        credits_spent: 0, practice_exam: { attempts: 0, best_score: 0 },
+        study_hours_week: 0, portfolio_project: false, exam_booked: false }
+    : STARTER;
   const [ws, setWs] = useState<Workspace>(() => {
     try {
-      const saved = localStorage.getItem('certpath-ws');
-      if (saved) return { ...STARTER, ...JSON.parse(saved) };
+      const saved = localStorage.getItem(draftKey || 'certpath-ws');
+      if (saved) return { ...fresh, ...JSON.parse(saved) };
     } catch { /* ignore */ }
-    return STARTER;
+    return fresh;
   });
   const [section, setSection] = useState<Section>('path');
   const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
   const [passed, setPassed] = useState<number[]>(() => {
+    if (scenario) return [];
     try { return JSON.parse(localStorage.getItem('certpath-passed') || '[]'); }
     catch { return []; }
   });
   const [grade, setGrade] = useState<Grade | null>(null);
   const [activeTask, setActiveTask] = useState(1);
   const [notice, setNotice] = useState('');
+  const guided = scenario?.mode === 'guided';
+  const guideKey = guided ? scenario.storageKey('guide-actions') : null;
+  const [guide, setGuide] = useState<GuideActions>(() => {
+    try {
+      const s = guideKey ? JSON.parse(localStorage.getItem(guideKey) || 'null') : null;
+      if (s) return { enrolled: !!s.enrolled,
+        courses: Array.isArray(s.courses) ? s.courses : [],
+        labs: Array.isArray(s.labs) ? s.labs : [],
+        claimedBadges: Array.isArray(s.claimedBadges) ? s.claimedBadges : [],
+        readinessChecked: !!s.readinessChecked };
+    } catch { /* fresh guide */ }
+    return { enrolled: false, courses: [], labs: [], claimedBadges: [],
+      readinessChecked: false };
+  });
+  useEffect(() => {
+    if (guideKey) localStorage.setItem(guideKey, JSON.stringify(guide));
+  }, [guide, guideKey]);
 
   const r = useMemo(() => compute(ws), [ws]);
-  useEffect(() => { localStorage.setItem('certpath-ws', JSON.stringify(ws)); }, [ws]);
-  useEffect(() => { localStorage.setItem('certpath-passed', JSON.stringify(passed)); }, [passed]);
+  useEffect(() => { localStorage.setItem(draftKey || 'certpath-ws', JSON.stringify(ws)); }, [ws, draftKey]);
+  useEffect(() => { if (!scenario) localStorage.setItem('certpath-passed', JSON.stringify(passed)); }, [passed, scenario]);
+  useEffect(() => { scenario?.report({ workspace: ws, score: r.score }); }, [ws, r.score]);
+
+  /* Auto-guide (guided only): each step needs a real action this attempt
+     plus the matching live state, so undoing work unticks it.
+     1 click a path card to enrol · 2 complete 2 courses yourself
+     3 complete 2 labs inside 35 credits · 4 claim an earned badge
+     5 after 1-4, open Path breakdown or Exam & Certificate to check
+       the readiness score. Emitted on mount too (all false at starter). */
+  const guideCourses = guide.courses.filter(id =>
+    ws.completed_courses.includes(id) && r.pathCourses.some(c => c.id === id));
+  const guideLabs = guide.labs.filter(id => ws.completed_labs.includes(id));
+  const claimedEarned = ws.claimed_badges.filter(id => r.earned.includes(id));
+  const stepsDone = [
+    guide.enrolled && ws.enrolled,
+    guideCourses.length >= 2,
+    guideLabs.length >= 2 && ws.credits_spent > 0
+      && ws.credits_spent <= MONTHLY_CREDITS,
+    guide.claimedBadges.some(id => claimedEarned.includes(id)),
+    guide.readinessChecked,
+  ];
   useEffect(() => {
+    if (!guided) return;
+    const badge = BADGES.find(b => claimedEarned.includes(b.id));
+    emitScenarioProgress({ toolId: 'certpath', stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 · `
+        + `${stepsDone[0] ? `enrolled in ${ws.path_id} path` : 'not enrolled yet'} · `
+        + `courses completed by you ${guideCourses.length}/2 (${ws.completed_courses.length} total) · `
+        + `labs done by you ${guideLabs.length}/2 · credits ${ws.credits_spent}/${MONTHLY_CREDITS} · `
+        + `badge ${badge ? `claimed: ${badge.title}` : 'not claimed'} · `
+        + `readiness ${r.score}/100${guide.readinessChecked ? ' checked' : ' not checked yet'}` });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guided, guide, ws, r]);
+  useEffect(() => {
+    if (actual) return;
     api('/simulators/certpath/tasks/').then((d: any) => {
       if (d?.tasks?.length) {
         setTasks(d.tasks);
@@ -199,12 +265,18 @@ export default function CertPath() {
   }, []);
 
   const set = (patch: Partial<Workspace>) => { setWs(w => ({ ...w, ...patch })); setGrade(null); };
-  const toggleCourse = (id: string) => set({
-    completed_courses: ws.completed_courses.includes(id)
-      ? ws.completed_courses.filter(x => x !== id)
-      : [...ws.completed_courses, id] });
+  const toggleCourse = (id: string) => {
+    const turningOn = !ws.completed_courses.includes(id);
+    setGuide(g => ({ ...g, courses: turningOn
+      ? [...new Set([...g.courses, id])]
+      : g.courses.filter(x => x !== id) }));
+    set({ completed_courses: turningOn
+      ? [...ws.completed_courses, id]
+      : ws.completed_courses.filter(x => x !== id) });
+  };
   const toggleLab = (lab: typeof LABS[number]) => {
     if (ws.completed_labs.includes(lab.id)) {
+      setGuide(g => ({ ...g, labs: g.labs.filter(x => x !== lab.id) }));
       set({ completed_labs: ws.completed_labs.filter(x => x !== lab.id),
         credits_spent: Math.max(0, ws.credits_spent - lab.credits),
         claimed_badges: ws.claimed_badges.filter(b =>
@@ -217,6 +289,7 @@ export default function CertPath() {
       return;
     }
     setNotice('');
+    setGuide(g => ({ ...g, labs: [...new Set([...g.labs, lab.id])] }));
     set({ completed_labs: [...ws.completed_labs, lab.id],
       credits_spent: ws.credits_spent + lab.credits });
   };
@@ -226,6 +299,10 @@ export default function CertPath() {
       return;
     }
     setNotice('');
+    const turningOn = !ws.claimed_badges.includes(id);
+    setGuide(g => ({ ...g, claimedBadges: turningOn
+      ? [...new Set([...g.claimedBadges, id])]
+      : g.claimedBadges.filter(x => x !== id) }));
     set({ claimed_badges: ws.claimed_badges.includes(id)
       ? ws.claimed_badges.filter(x => x !== id)
       : [...ws.claimed_badges, id] });
@@ -252,7 +329,7 @@ export default function CertPath() {
           <div>
             <h1>Certification Path <span className="cp-sim">SIMULATED</span></h1>
             <p>Learn → Labs → Skill Badges → Practice Exam → Certificate ·
-              for our digital marketing platform</p>
+              {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'for our digital marketing platform'}</p>
           </div>
           <div className="cp-readiness">
             <strong>{r.score}/100</strong><span>{r.verdict}</span>
@@ -263,12 +340,12 @@ export default function CertPath() {
           {STAGES.map((s, i) => (
             <div key={s.id} className={`cp-stage${r.stageDone[s.id] ? ' done' : ''}`}>
               <b>{r.stageDone[s.id] ? '✓' : i + 1}</b>
-              <div><strong>{s.title}</strong><small>{s.detail}</small></div>
+              <div><strong>{s.title}</strong>{!actual && <small>{s.detail}</small>}</div>
             </div>
           ))}
         </div>
         {notice && <div className="cp-notice">{notice}</div>}
-        {r.crit.map(c => <div key={c.code} className="cp-critical">⚠ {c.detail}</div>)}
+        {!actual && r.crit.map(c => <div key={c.code} className="cp-critical">⚠ {c.detail}</div>)}
 
         {section === 'path' && (
           <>
@@ -276,7 +353,10 @@ export default function CertPath() {
               {PATHS.map(p => (
                 <button key={p.id} type="button"
                   className={`cp-card cp-path${ws.path_id === p.id ? ' active' : ''}`}
-                  onClick={() => set({ path_id: p.id, enrolled: true })}>
+                  onClick={() => {
+                    setGuide(g => ({ ...g, enrolled: true }));
+                    set({ path_id: p.id, enrolled: true });
+                  }}>
                   <small>{p.level} path</small><h2>{p.title}</h2>
                   <p>{p.best_for}</p>
                   <p><b>Exam:</b> {p.exam}</p>
@@ -285,7 +365,7 @@ export default function CertPath() {
                 </button>
               ))}
             </div>
-            <section className="cp-card">
+            {!actual && <section className="cp-card">
               <h2>Readiness breakdown</h2>
               {([['Learn', r.parts.learn, 25], ['Labs', r.parts.labs, 30],
                 ['Skill Badges', r.parts.badges, 15],
@@ -297,15 +377,15 @@ export default function CertPath() {
               ))}
               <p className="cp-muted">Course certificate ≠ certification. The exam is
                 booked separately, only after readiness 70+.</p>
-            </section>
+            </section>}
           </>
         )}
 
         {section === 'learn' && (
           <section className="cp-card">
             <h2>1 · Learn — {PATHS.find(p => p.id === ws.path_id)?.title}</h2>
-            <p className="cp-muted">Complete the course, then do its lab. Lessons are
-              draft content pending trainer verification.</p>
+            {!actual && <p className="cp-muted">Complete the course, then do its lab. Lessons are
+              draft content pending trainer verification.</p>}
             {r.pathCourses.map(c => (
               <label key={c.id} className="cp-row">
                 <input type="checkbox" checked={ws.completed_courses.includes(c.id)}
@@ -325,8 +405,8 @@ export default function CertPath() {
               <span>{ws.credits_spent}/{MONTHLY_CREDITS} spent this month</span>
               {bar(ws.credits_spent, MONTHLY_CREDITS)}
             </div>
-            <p className="cp-muted">Credits are limited every month — spend them on
-              badge labs first. Completing a lab here mirrors passing it in the simulator.</p>
+            {!actual && <p className="cp-muted">Credits are limited every month — spend them on
+              badge labs first. Completing a lab here mirrors passing it in the simulator.</p>}
             {r.pathLabs.map(l => (
               <div key={l.id} className="cp-row">
                 <span><strong>{l.title}</strong><small>{l.tool} · {l.credits} credits</small></span>
@@ -342,8 +422,8 @@ export default function CertPath() {
         {section === 'badges' && (
           <section className="cp-card">
             <h2>3 · Skill Badges</h2>
-            <p className="cp-muted">A badge unlocks only when every lab behind it is
-              complete. Claim it, then share it on LinkedIn.</p>
+            {!actual && <p className="cp-muted">A badge unlocks only when every lab behind it is
+              complete. Claim it, then share it on LinkedIn.</p>}
             <div className="cp-grid2">
               {r.pathBadges.map(b => {
                 const earned = r.earned.includes(b.id);
@@ -393,19 +473,18 @@ export default function CertPath() {
               <input type="checkbox" checked={ws.exam_booked}
                 onChange={e => set({ exam_booked: e.target.checked })} />
               <span><strong>Real exam booked</strong>
-                <small>Book only at readiness 60+, ideally 70+ practice</small></span>
+                {!actual && <small>Book only at readiness 60+, ideally 70+ practice</small>}</span>
             </label>
             <div className={`cp-cert${r.stageDone.certificate ? ' ready' : ''}`}>
               <strong>{r.stageDone.certificate
                 ? `Certificate ready — ${PATHS.find(p => p.id === ws.path_id)?.title}`
                 : 'Certificate locked'}</strong>
-              <span>Readiness {r.score}/100 · {r.verdict}. Needs 85+, badges
-                earned in labs, portfolio project, zero critical failures.</span>
+              <span>Readiness {r.score}/100 · {r.verdict}.{!actual && ' Needs 85+, badges earned in labs, portfolio project, zero critical failures.'}</span>
             </div>
           </section>
         )}
 
-        {section === 'tasks' && (
+        {!actual && section === 'tasks' && (
           <section className="cp-card">
             <h2>Student Tasks · {tasks.reduce((a, t) => a + (passed.includes(t.id) ? t.xp : 0), 0)}/
               {tasks.reduce((a, t) => a + t.xp, 0)} XP</h2>
@@ -445,28 +524,35 @@ export default function CertPath() {
       <aside className="cp-panel">
         <h3>Certification Path</h3>
         <nav className="cp-menu">
-          {SECTIONS.map(s => (
+          {SECTIONS.filter(s => !actual || s.id !== 'tasks').map(s => (
             <button key={s.id} type="button"
               className={section === s.id ? 'active' : ''}
-              onClick={() => setSection(s.id)}>{s.label}</button>
+              onClick={() => {
+                setSection(s.id);
+                /* Readiness check counts only once steps 1-4 are done,
+                   so opening these sections early cannot pre-tick it. */
+                if ((s.id === 'path' || s.id === 'exam')
+                    && stepsDone.slice(0, 4).every(Boolean))
+                  setGuide(g => ({ ...g, readinessChecked: true }));
+              }}>{s.label}</button>
           ))}
         </nav>
-        <label className="cp-field">Mode
+        {!scenario && <label className="cp-field">Mode
           <select value={ws.mode}
             onChange={e => set({ mode: e.target.value as Workspace['mode'] })}>
             <option value="guided">Guided</option>
             <option value="independent">Independent</option>
           </select>
-        </label>
+        </label>}
         <div className="cp-panel-box">
           <strong>Readiness {r.score}/100</strong>
           <span>{r.verdict}</span>
           {bar(r.score, 100)}
           <span>{MONTHLY_CREDITS - ws.credits_spent} credits left · {r.earned.length} badges earned</span>
-          <span>{passed.length}/5 tasks passed</span>
+          {!actual && <span>{passed.length}/5 tasks passed</span>}
         </div>
-        <p className="cp-muted">SIMULATED educational data. Badges are earned in
-          labs, never claimed first.</p>
+        {!actual && <p className="cp-muted">SIMULATED educational data. Badges are earned in
+          labs, never claimed first.</p>}
       </aside>
     </div>
   );

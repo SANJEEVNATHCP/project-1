@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { api, post } from '../api';
 import './aichat.css';
 
@@ -58,18 +59,37 @@ function localReply(templateId: string, message: string, temperature: number) {
   return { reply, intent, total_tokens: tokens, estimated_cost_inr: Math.round(tokens * 0.0012 * 10000) / 10000 };
 }
 
-export default function AiChatAssistant() {
-  const [model, setModel] = useState('balanced');
-  const [temperature, setTemperature] = useState(0.7);
-  const [systemPrompt, setSystemPrompt] = useState(DEFAULT_SYSTEM);
-  const [messages, setMessages] = useState<Msg[]>([]);
+export default function AiChatAssistant({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const draft0 = (() => { try { return scenario ? JSON.parse(localStorage.getItem(scenario.storageKey('draft')) || 'null') : null; } catch { return null; } })();
+  const defaultSystem = actual
+    ? `You are an expert digital marketer for ${scenario!.business.name}, a ${scenario!.business.category} business in ${scenario!.business.city}. Write clear, honest copy. Never invent prices or statistics.`
+    : DEFAULT_SYSTEM;
+  const [model, setModel] = useState(draft0?.model || 'balanced');
+  const [temperature, setTemperature] = useState(draft0?.temperature ?? 0.7);
+  const [systemPrompt, setSystemPrompt] = useState(draft0?.system_prompt ?? defaultSystem);
+  // Auto-guide interaction flags: starter defaults (balanced model +
+  // prefilled system prompt) must NOT pre-complete step 1. A restored
+  // draft that differs from the defaults is evidence of earlier work.
+  const [modelTouched, setModelTouched] = useState(!!(draft0?.model && draft0.model !== 'balanced'));
+  const [systemTouched, setSystemTouched] = useState(!!(draft0?.system_prompt && draft0.system_prompt !== defaultSystem));
+  const [templateUsed, setTemplateUsed] = useState(!actual && !!draft0?.last_template_id);
+  const [refinedDone, setRefinedDone] = useState(() => {
+    const m: Msg[] = draft0?.messages || [];
+    return m.filter(x => x.role === 'user').length >= 2
+      && m.filter(x => x.role === 'assistant').length >= 2;
+  });
+  const [factCheckedDone, setFactCheckedDone] = useState(
+    !!draft0?.fact_checked && (draft0?.messages || []).some((m: Msg) => m.role === 'assistant'));
+  const [savedBest, setSavedBest] = useState(!!draft0?.exported);
+  const [messages, setMessages] = useState<Msg[]>(draft0?.messages || []);
   const [input, setInput] = useState('');
-  const [templateId, setTemplateId] = useState('');
+  const [templateId, setTemplateId] = useState(actual ? '' : (draft0?.last_template_id || ''));
   const [busy, setBusy] = useState(false);
   const [tokens, setTokens] = useState(0);
   const [cost, setCost] = useState(0);
-  const [factChecked, setFactChecked] = useState(false);
-  const [exported, setExported] = useState(false);
+  const [factChecked, setFactChecked] = useState(!!draft0?.fact_checked);
+  const [exported, setExported] = useState(!!draft0?.exported);
   const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
   const [activeTask, setActiveTask] = useState(1);
   const [grade, setGrade] = useState<any>(null);
@@ -78,7 +98,7 @@ export default function AiChatAssistant() {
   const [panel, setPanel] = useState<'none'|'settings'|'tasks'>('none');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [history, setHistory] = useState<{ title: string; messages: Msg[] }[]>(
-    () => { try { return JSON.parse(localStorage.getItem('aichat-history') || '[]'); } catch { return []; } });
+    () => { try { return JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('history') : 'aichat-history') || '[]'); } catch { return []; } });
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
@@ -93,8 +113,50 @@ export default function AiChatAssistant() {
     last_template_id: templateId, fact_checked: factChecked, exported,
   }), [model, temperature, systemPrompt, messages, templateId, factChecked, exported]);
 
+  useEffect(() => {
+    if (scenario) { try { localStorage.setItem(scenario.storageKey('draft'), JSON.stringify(workspace)); } catch { /* ignore */ } }
+  }, [workspace]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace, score: grade?.score ?? null }); }, [workspace, grade]);
+
   const allText = messages.map(m => m.content).join(' ').toLowerCase();
   const hasReply = messages.some(m => m.role === 'assistant');
+  const userCount = messages.filter(m => m.role === 'user').length;
+  const replyCount = messages.filter(m => m.role === 'assistant').length;
+
+  // Latch "generate and refine" once a second round-trip completes, so
+  // starting a new chat does not un-complete work already performed.
+  useEffect(() => {
+    if (userCount >= 2 && replyCount >= 2) setRefinedDone(true);
+  }, [userCount, replyCount]);
+
+  // Auto-detect guide progress from REAL student actions/state — no
+  // manual guide checkboxes, no timers. Emits on mount (even all-false,
+  // so ScenarioFlow shows the auto guide) and on every relevant change.
+  // Harmless in scenario actual mode (no guide listening there).
+  // Steps: 1 model picked + system prompt edited by the student (not
+  // starter defaults)  2 marketing template used  3 generated and
+  // refined (2nd send + 2nd reply)  4 fact-checked an existing reply
+  // 5 best version saved/exported after a reply existed.
+  useEffect(() => {
+    const stepsDone = [
+      modelTouched && systemTouched && !!model && systemPrompt.trim().length >= 20,
+      templateUsed,
+      refinedDone || (userCount >= 2 && replyCount >= 2),
+      factCheckedDone,
+      savedBest,
+    ];
+    const progress = {
+      toolId: 'aichat',
+      stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 · model ${modelTouched ? `picked (${model})` : 'not picked yet'} · system prompt ${systemTouched ? 'edited' : 'not edited yet'} · template ${templateUsed ? (TEMPLATES.find(t => t.id === templateId)?.name || 'used') : 'none'} · replies ${replyCount} · fact-check ${factCheckedDone ? 'done' : 'pending'} · saved ${savedBest ? 'yes' : 'no'}`,
+    };
+    emitScenarioProgress(progress);
+    queueMicrotask(() => emitScenarioProgress(progress)); // parent listener registers after child mount effect
+    // templateId is detail-only; core deps cover step changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelTouched, systemTouched, model, systemPrompt, templateUsed,
+    refinedDone, userCount, replyCount, factCheckedDone, savedBest]);
   const checklist = (id: number): boolean[] => {
     const sys = systemPrompt.toLowerCase();
     if (id === 1) return [/(you are|expert|copywriter|marketer)/.test(sys) && sys.includes('kavya'), !!templateId && hasReply, factChecked];
@@ -129,7 +191,15 @@ export default function AiChatAssistant() {
   }
 
   function useTemplate(t: typeof TEMPLATES[0]) {
-    setTemplateId(t.id); setInput(t.prompt);
+    setTemplateId(t.id); setInput(t.prompt); setTemplateUsed(true);
+  }
+
+  function pickModel(v: string) { setModel(v); setModelTouched(true); }
+  function editSystemPrompt(v: string) { setSystemPrompt(v); setSystemTouched(true); }
+  function toggleFactChecked(checked: boolean) {
+    setFactChecked(checked);
+    // Only counts once a reply exists to check; unticking undoes it.
+    setFactCheckedDone(checked && hasReply);
   }
 
   function saveChat() {
@@ -137,14 +207,18 @@ export default function AiChatAssistant() {
     const title = messages.find(m => m.role === 'user')?.content.slice(0, 42) || 'Chat';
     const next = [{ title, messages }, ...history].slice(0, 10);
     setHistory(next);
-    localStorage.setItem('aichat-history', JSON.stringify(next));
-    setToast('Chat saved to history.');
+    try { localStorage.setItem(scenario ? scenario.storageKey('history') : 'aichat-history', JSON.stringify(next)); } catch { /* ignore */ }
+    // "Save best version" counts only when a generated reply is saved.
+    if (hasReply) setSavedBest(true);
+    setToast(hasReply ? 'Best version saved to history.' : 'Chat saved to history. Generate a reply, then save the best version.');
   }
 
   async function copyExport() {
     const text = messages.map(m => `${m.role === 'user' ? 'You' : 'AI'}: ${m.content}`).join('\n\n');
     try { await navigator.clipboard.writeText(text); } catch { /* clipboard may be blocked */ }
-    setExported(true); setToast('Copied / exported. Edit and fact-check before use.');
+    setExported(true);
+    if (hasReply) setSavedBest(true);
+    setToast('Copied / exported. Edit and fact-check before use.');
   }
 
   async function gradeActive() {
@@ -184,32 +258,32 @@ export default function AiChatAssistant() {
         <button className="cg-nav" onClick={() => { setMessages([]); setTemplateId(''); setGrade(null); }}>
           <span>✎</span> New chat
         </button>
-        <button className="cg-nav" onClick={() => setPanel(panel === 'tasks' ? 'none' : 'tasks')}><span>🎓</span> Mini tasks (5)</button>
+        {!actual && <button className="cg-nav" onClick={() => setPanel(panel === 'tasks' ? 'none' : 'tasks')}><span>🎓</span> Mini tasks (5)</button>}
         <button className="cg-nav" onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}><span>⚙</span> Settings</button>
-        <div className="cg-side-label">Templates</div>
+        {!actual && <><div className="cg-side-label">Templates</div>
         {TEMPLATES.map(t => (
           <button key={t.id} className={`cg-nav small ${templateId === t.id ? 'active' : ''}`} onClick={() => useTemplate(t)}>{t.name}</button>
-        ))}
-        <div className="cg-side-label">Chats</div>
+        ))}</>}
+        {!actual && <><div className="cg-side-label">Chats</div>
         <div className="cg-history">
           {history.length === 0 && <p className="cg-muted">No saved chats yet</p>}
           {history.map((h, i) => (
             <button key={i} className="cg-nav small" onClick={() => setMessages(h.messages)}>{h.title}…</button>
           ))}
-        </div>
+        </div></>}
         <div className="cg-side-foot">
           <button className="cg-nav" onClick={saveChat}><span>💾</span> Save chat</button>
           <button className="cg-nav" onClick={() => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); localStorage.setItem('aichat-theme', t); }}>
             <span>{theme === 'dark' ? '☀' : '☾'}</span> {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>
-          <div className="cg-user"><span className="cg-avatar">S</span><div><b>Student</b><small>Module 10 · Tool 14</small></div></div>
+          <div className="cg-user"><span className="cg-avatar">S</span><div><b>Student</b><small>Module 10 · Tool 14{scenario ? ` · ${scenario.business.name}` : ''}</small></div></div>
         </div>
       </aside>
 
       <main className="cg-main">
         <header className="cg-topbar">
           <div className="cg-model-wrap">
-            <select aria-label="Model" value={model} onChange={e => setModel(e.target.value)}>
+            <select aria-label="Model" value={model} onChange={e => pickModel(e.target.value)}>
               {MODELS.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
             <span className="cg-model-sub">{MODELS.find(m => m.id === model)?.best_for}</span>
@@ -217,7 +291,7 @@ export default function AiChatAssistant() {
           <span className="badge">SIMULATED</span>
           <div className="cg-top-actions">
             <button className="cg-pill" disabled={!hasReply} onClick={copyExport}>Share / Export</button>
-            <button className="cg-icon" title="Tasks" onClick={() => setPanel(panel === 'tasks' ? 'none' : 'tasks')}>🎓</button>
+            {!actual && <button className="cg-icon" title="Tasks" onClick={() => setPanel(panel === 'tasks' ? 'none' : 'tasks')}>🎓</button>}
           </div>
         </header>
 
@@ -226,12 +300,12 @@ export default function AiChatAssistant() {
             {messages.length === 0 ? (
               <div className="cg-empty">
                 <h2>What can I help with?</h2>
-                <p>Kavya Clothing practice brand · pick a template or type below</p>
-                <div className="cg-suggest">
+                <p>{scenario ? `${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : 'Kavya Clothing practice brand'}{actual ? ' · type below' : ' · pick a template or type below'}</p>
+                {!actual && <div className="cg-suggest">
                   {TEMPLATES.map(t => (
                     <button key={t.id} onClick={() => useTemplate(t)}>{t.name}</button>
                   ))}
-                </div>
+                </div>}
               </div>
             ) : (
               <div className="msgs">
@@ -260,7 +334,7 @@ export default function AiChatAssistant() {
               <button className="cg-send" disabled={busy || !input.trim()} onClick={send} title="Send">↑</button>
             </div>
             <div className="cg-under">
-              <label><input type="checkbox" checked={factChecked} onChange={e => setFactChecked(e.target.checked)} /> I fact-checked prices/claims</label>
+              <label><input type="checkbox" checked={factChecked} onChange={e => toggleFactChecked(e.target.checked)} /> I fact-checked prices/claims</label>
               <span>Tokens {tokens} · ₹{cost.toFixed(4)} · {modelName} · temp {temperature.toFixed(1)}</span>
             </div>
             <p className="cg-disclaimer">Simulated AI can make mistakes. Check important info. Never paste customer phone/email.</p>
@@ -276,34 +350,34 @@ export default function AiChatAssistant() {
           <div className="cg-menu-label">Menu</div>
           <div className="cg-menu" role="navigation" aria-label="Workspace menu">
             <button type="button" className={panel === 'none' ? 'active' : ''} aria-current={panel === 'none' ? 'page' : undefined} onClick={() => setPanel('none')}>💬 Chat</button>
-            <button type="button" className={panel === 'tasks' ? 'active' : ''} aria-current={panel === 'tasks' ? 'page' : undefined} onClick={() => setPanel('tasks')}>🎓 Mini tasks (5)</button>
+            {!actual && <button type="button" className={panel === 'tasks' ? 'active' : ''} aria-current={panel === 'tasks' ? 'page' : undefined} onClick={() => setPanel('tasks')}>🎓 Mini tasks (5)</button>}
             <button type="button" className={panel === 'settings' ? 'active' : ''} aria-current={panel === 'settings' ? 'page' : undefined} onClick={() => setPanel('settings')}>⚙ Settings</button>
           </div>
           {panel === 'none' ? (
             <div>
               <label>Model</label>
-              <select value={model} onChange={e => setModel(e.target.value)}>
+              <select value={model} onChange={e => pickModel(e.target.value)}>
                 {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} — {m.best_for}</option>)}
               </select>
-              <label>Template</label>
+              {!actual && <><label>Template</label>
               <select value={templateId} onChange={e => { const t = TEMPLATES.find(x => x.id === e.target.value); if (t) useTemplate(t); }}>
                 <option value="">Choose a template…</option>
                 {TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              </select></>}
               <p className="stat">Tokens used: <b>{tokens}</b> · Est. cost: <b>₹{cost.toFixed(4)}</b></p>
-              <p className="stat">Use the dropdown above to open Mini tasks or Settings without leaving the chat.</p>
+              {!actual && <p className="stat">Use the dropdown above to open Mini tasks or Settings without leaving the chat.</p>}
             </div>
           ) : panel === 'settings' ? (
             <div>
               <label>Model</label>
-              <select value={model} onChange={e => setModel(e.target.value)}>
+              <select value={model} onChange={e => pickModel(e.target.value)}>
                 {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} — {m.best_for}</option>)}
               </select>
               <label>Temperature: {temperature.toFixed(1)} {temperature <= 0.3 ? '(focused)' : temperature >= 1.1 ? '(creative/risky)' : '(balanced)'}</label>
               <input type="range" min={0} max={1.5} step={0.1} value={temperature}
                 onChange={e => setTemperature(Number(e.target.value))} style={{ width: '100%' }} />
               <label>System prompt (role + brand + rules)</label>
-              <textarea rows={6} value={systemPrompt} onChange={e => setSystemPrompt(e.target.value)} />
+              <textarea rows={6} value={systemPrompt} onChange={e => editSystemPrompt(e.target.value)} />
               <p className="stat">Tokens used: <b>{tokens}</b> · Est. cost: <b>₹{cost.toFixed(4)}</b></p>
               <div className="warn">⚠ <b>Responsible AI:</b> AI can invent facts — fact-check before use. No fake reviews or copied copyrighted text.</div>
             </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, post } from '../api';
 import './workflowbuilder.css';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 type NodeType = 'trigger' | 'agent' | 'tool' | 'condition' | 'output';
 type WNode = { id: string; type: NodeType; label: string; x: number; y: number; config: string };
@@ -53,9 +54,13 @@ function localScore(ws: WS) {
   return { score: Object.values(parts).reduce((a, b) => a + b, 0), parts, crit, reach };
 }
 
-export default function WorkflowBuilder() {
-  const [mode, setMode] = useState<'guided' | 'independent'>('guided');
-  const [ws, setWs] = useState<WS>(() => { try { return JSON.parse(localStorage.getItem('workflowbuilder-guided') || '') || STARTER; } catch { return STARTER; } });
+export default function WorkflowBuilder({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const draftKey = scenario ? scenario.storageKey('draft') : null;
+  const guideKey = scenario?.mode === 'guided' ? scenario.storageKey('guide') : null;
+  const fresh: WS = actual ? { name: `${scenario!.business.name} workflow`, active: false, nodes: [], edges: [] } : STARTER;
+  const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
+  const [ws, setWs] = useState<WS>(() => { try { return JSON.parse(localStorage.getItem(draftKey || 'workflowbuilder-guided') || '') || fresh; } catch { return fresh; } });
   const [view, setView] = useState<'canvas' | 'executions' | 'tasks'>('canvas');
   const [selected, setSelected] = useState<string | null>(null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
@@ -64,29 +69,52 @@ export default function WorkflowBuilder() {
   const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
   const [grade, setGrade] = useState<any>(null);
   const [msg, setMsg] = useState('');
+  // Auto-guide: actions the student has really performed this attempt
+  // (starter graph is complete, so state alone would tick every step).
+  const [touched, setTouched] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(guideKey || '') || '{}'); } catch { return {}; } });
+  const mark = (...ks: string[]) => setTouched(t => ks.every(k => t[k]) ? t : { ...t, ...Object.fromEntries(ks.map(k => [k, true])) });
   const drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const sc = useMemo(() => localScore(ws), [ws]);
   const sel = ws.nodes.find(n => n.id === selected) || null;
 
-  useEffect(() => { localStorage.setItem(`workflowbuilder-${mode}`, JSON.stringify(ws)); }, [ws, mode]);
-  useEffect(() => { api('/simulators/workflowbuilder/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
+  useEffect(() => { localStorage.setItem(draftKey || `workflowbuilder-${mode}`, JSON.stringify(ws)); }, [ws, mode, draftKey]);
+  useEffect(() => { scenario?.report({ workspace: ws, score: sc.score }); }, [ws, sc.score]);
+  useEffect(() => { if (guideKey) localStorage.setItem(guideKey, JSON.stringify(touched)); }, [touched, guideKey]);
+  // Auto-detect guide progress from real actions + valid state; no manual ticking.
+  useEffect(() => { if (scenario?.mode !== 'guided') return;
+    const has = (t: NodeType) => ws.nodes.some(n => n.type === t);
+    const reachType = (t: NodeType) => ws.nodes.some(n => n.type === t && sc.reach.has(n.id));
+    const branches = Math.max(0, ...ws.nodes.filter(n => n.type === 'condition')
+      .map(n => ws.edges.filter(ed => ed.from === n.id).length));
+    const done = [(touched.add_trigger || touched.edit_trigger) && has('trigger'),
+      touched.connected && reachType('agent') && reachType('tool'),
+      (touched.add_condition || touched.edit_condition) && branches >= 2,
+      (touched.add_output || touched.edit_output || touched.active) && reachType('output') && ws.active,
+      !!touched.executed];
+    emitScenarioProgress({ toolId: 'workflowbuilder', stepsDone: done.map(Boolean),
+      detail: `${ws.nodes.length} nodes, ${ws.edges.length} connections · trigger ${has('trigger') ? 'present' : 'missing'} · agent ${reachType('agent') ? 'reachable' : 'not reachable'}, tool ${reachType('tool') ? 'reachable' : 'not reachable'} · condition branches ${branches} · output ${reachType('output') ? 'connected' : 'not connected'}, workflow ${ws.active ? 'active' : 'inactive'} · execution ${exec?.logs?.length ? exec.logs.length + ' log lines' : touched.executed ? 'done' : 'not run yet'}` });
+  }, [ws, touched, exec, scenario?.mode]);
+  useEffect(() => { if (actual) return; api('/simulators/workflowbuilder/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
 
-  const switchMode = (m: 'guided' | 'independent') => { setMode(m); setGrade(null); setExec(null); setSelected(null);
+  const switchMode = (m: 'guided' | 'independent') => { if (scenario) return; setMode(m); setGrade(null); setExec(null); setSelected(null);
     try { setWs(JSON.parse(localStorage.getItem(`workflowbuilder-${m}`) || '') || (m === 'guided' ? STARTER : EMPTY)); }
     catch { setWs(m === 'guided' ? STARTER : EMPTY); } };
   const addNode = (type: NodeType) => { const id = nid();
-    const node: WNode = { id, type, label: META[type].defLabel, config: META[type].defConfig,
+    const node: WNode = { id, type, label: META[type].defLabel, config: actual ? '' : META[type].defConfig,
       x: 60 + (ws.nodes.length % 4) * 230, y: 60 + Math.floor(ws.nodes.length / 4) * 170 };
-    setWs({ ...ws, nodes: [...ws.nodes, node] }); setSelected(id); setMsg(`Added ${type} node — drag to place, click ○ port then target node to connect`); };
-  const updateNode = (id: string, patch: Partial<WNode>) =>
-    setWs({ ...ws, nodes: ws.nodes.map(n => n.id === id ? { ...n, ...patch } : n) });
+    mark('add_' + type); setWs({ ...ws, nodes: [...ws.nodes, node] }); setSelected(id); setMsg(`Added ${type} node — drag to place, click ○ port then target node to connect`); };
+  const updateNode = (id: string, patch: Partial<WNode>) => {
+    // Label/config edits count as configuring that node; drags (x/y) do not.
+    if ('label' in patch || 'config' in patch) { const n = ws.nodes.find(x => x.id === id); if (n) mark('edit_' + n.type); }
+    setWs({ ...ws, nodes: ws.nodes.map(n => n.id === id ? { ...n, ...patch } : n) }); };
   const deleteNode = (id: string) => { setWs({ ...ws, nodes: ws.nodes.filter(n => n.id !== id),
     edges: ws.edges.filter(e => e.from !== id && e.to !== id) }); setSelected(null); };
   const clickNode = (id: string) => {
     if (connectFrom && connectFrom !== id) {
-      if (!ws.edges.some(e => e.from === connectFrom && e.to === id))
-        setWs({ ...ws, edges: [...ws.edges, { id: 'e' + nid(), from: connectFrom, to: id }] });
+      if (!ws.edges.some(e => e.from === connectFrom && e.to === id)) {
+        mark('connected');
+        setWs({ ...ws, edges: [...ws.edges, { id: 'e' + nid(), from: connectFrom, to: id }] }); }
       setMsg('Connected ✓'); setConnectFrom(null); setSelected(id); return;
     }
     setSelected(id);
@@ -103,7 +131,7 @@ export default function WorkflowBuilder() {
   };
   const execute = async () => {
     setRunning(true); setView('executions');
-    try { const d = await post('/simulators/workflowbuilder/execute/', { workspace: ws }); setExec(d);
+    try { const d = await post('/simulators/workflowbuilder/execute/', { workspace: ws }); setExec(d); if (d.logs?.length) mark('executed');
       setMsg(d.success ? `Execution ${d.execution_id} succeeded · ${d.total_duration_ms}ms` : 'Execution finished with critical failures'); }
     catch { // local mirror
       const order = ws.nodes.filter(n => sc.reach.has(n.id));
@@ -111,6 +139,7 @@ export default function WorkflowBuilder() {
         critical_failures: sc.crit, total_duration_ms: order.length * 300,
         logs: order.map((n, i) => ({ step: i + 1, node: n.label, type: n.type, status: 'success',
           duration_ms: 300, message: 'Node executed (local simulation)' })) });
+      if (order.length) mark('executed');
       setMsg('Ran local simulation (backend not wired yet)');
     } finally { setRunning(false); }
   };
@@ -127,10 +156,10 @@ export default function WorkflowBuilder() {
       <header className="wfb-top">
         <div className="wfb-brand"><span className="wfb-logo">⬡</span>
           <input className="wfb-name" value={ws.name} onChange={e => setWs({ ...ws, name: e.target.value })} />
-          <span className="wfb-sim">SIMULATED</span><span className="wfb-mod">Modules 13–14 · Tool 23</span></div>
+          {scenario && <span className="wfb-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="wfb-sim">SIMULATED</span><span className="wfb-mod">Modules 13–14 · Tool 23</span></div>
         <div className="wfb-top-actions">
           <label className="wfb-active"><input type="checkbox" checked={ws.active}
-            onChange={e => setWs({ ...ws, active: e.target.checked })} /> Active</label>
+            onChange={e => { mark('active'); setWs({ ...ws, active: e.target.checked }); }} /> Active</label>
           <button className="wfb-execute" onClick={execute} disabled={running}>{running ? 'Executing…' : '▶ Execute workflow'}</button>
         </div>
       </header>
@@ -142,7 +171,7 @@ export default function WorkflowBuilder() {
               {(Object.keys(META) as NodeType[]).map(t =>
                 <button key={t} onClick={() => addNode(t)} style={{ borderColor: META[t].color }}>
                   {META[t].icon} {t}</button>)}
-              <span className="wfb-hint">Drag nodes · click ○ output port, then click target node to connect · click edge × to delete</span>
+              {!actual && <span className="wfb-hint">Drag nodes · click ○ output port, then click target node to connect · click edge × to delete</span>}
             </div>
             <div className="wfb-canvas" ref={canvasRef} onPointerMove={onPointerMove}
               onPointerUp={() => { drag.current = null; }} onClick={() => setSelected(null)}>
@@ -169,7 +198,7 @@ export default function WorkflowBuilder() {
                   <button className="wfb-port" title="Connect from here"
                     onClick={e => { e.stopPropagation(); setConnectFrom(n.id); setMsg(`Connecting from “${n.label}” — now click the target node`); }}>○</button>
                 </div>))}
-              {ws.nodes.length === 0 && <div className="wfb-empty">Empty canvas — add a ⚡ trigger node first, then agent → condition → tool → output.</div>}
+              {ws.nodes.length === 0 && <div className="wfb-empty">{actual ? 'Empty canvas.' : 'Empty canvas — add a ⚡ trigger node first, then agent → condition → tool → output.'}</div>}
             </div>
             {sel && <div className="wfb-editor">
               <strong>{META[sel.type].icon} Edit {sel.type} node</strong>
@@ -191,7 +220,7 @@ export default function WorkflowBuilder() {
                   <td>{l.type}</td><td>✅ {l.status}</td><td>{l.duration_ms}ms</td><td>{l.message}</td></tr>)}</tbody></table>
             </>}
           </div>}
-          {view === 'tasks' && <div className="wfb-panel">
+          {!actual && view === 'tasks' && <div className="wfb-panel">
             <h3>Student tasks — build on the canvas, then grade</h3>
             {tasks.map(t => <div key={t.id} className="wfb-task">
               <div><strong>{t.id}. {t.title}</strong> <span className="wfb-xp">{t.xp} XP</span>
@@ -215,19 +244,19 @@ export default function WorkflowBuilder() {
           <h4>NAVIGATE</h4>
           <div className="wfb-menu-label">Menu</div>
           <nav className="wfb-menu" aria-label="Workflow Builder sections">
-            {[['canvas','⬡ Workflow Canvas'],['executions','▶ Execution Logs'],['tasks','🎓 Student Tasks (5)']].map(([v,l]) => <button key={v} className={view===v?'active':''} aria-current={view===v?'page':undefined} onClick={() => setView(v as any)}>{l}</button>)}
+            {([['canvas','⬡ Workflow Canvas'],['executions','▶ Execution Logs'],['tasks','🎓 Student Tasks (5)']] as [string,string][]).filter(([v]) => !actual || v !== 'tasks').map(([v,l]) => <button key={v} className={view===v?'active':''} aria-current={view===v?'page':undefined} onClick={() => setView(v as any)}>{l}</button>)}
           </nav>
-          <label>Mode</label>
+          {!scenario && <><label>Mode</label>
           <select value={mode} onChange={e => switchMode(e.target.value as any)}>
             <option value="guided">Guided starter</option>
             <option value="independent">Independent clean</option>
-          </select>
+          </select></>}
           <div className="wfb-score"><span>Workflow score</span><strong>{sc.score}/100</strong>
             <div className="wfb-meter"><div style={{ width: sc.score + '%' }} /></div>
-            {Object.entries(sc.parts).map(([k, v]) => <p key={k}>{k.replace('_', ' ')}: {v}</p>)}
+            {!actual && Object.entries(sc.parts).map(([k, v]) => <p key={k}>{k.replace('_', ' ')}: {v}</p>)}
           </div>
           <p>{ws.nodes.length} nodes · {ws.edges.length} connections · {sc.reach.size} reachable</p>
-          {sc.crit.map((c, i) => <p key={i} className="wfb-bad">⛔ {c}</p>)}
+          {!actual && sc.crit.map((c, i) => <p key={i} className="wfb-bad">⛔ {c}</p>)}
           <button className="wfb-execute" onClick={execute} disabled={running}>▶ Execute</button>
           <p className="wfb-note">Simulated automation — no real API, email or WhatsApp is sent. Never hardcode secrets or customer data.</p>
         </aside>

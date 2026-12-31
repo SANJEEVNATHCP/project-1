@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import './crmagent.css';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 /* AI CRM Agent Workspace — Tool 26, Module 16. Own CrmAgent branding,
    SIMULATED. Lead inbox with AI qualify + draft reply + next action,
@@ -60,16 +61,16 @@ function aiQualify(l: Lead) {
   return { score, segment, reasons, suggested };
 }
 
-function aiDraft(l: Lead, agent: Agent) {
+function aiDraft(l: Lead, agent: Agent, brand = 'Kavya Clothing') {
   const name = (l.name || 'there').split(' ')[0];
   const opener = agent.tone === 'formal'
-    ? `Dear ${name}, thank you for contacting Kavya Clothing.`
-    : agent.tone === 'short' ? `Hi ${name}, Kavya Clothing here.`
-    : `Hi ${name}! Thanks for reaching out to Kavya Clothing.`;
+    ? `Dear ${name}, thank you for contacting ${brand}.`
+    : agent.tone === 'short' ? `Hi ${name}, ${brand} here.`
+    : `Hi ${name}! Thanks for reaching out to ${brand}.`;
   const price = l.budget
     ? `Options for ${l.interest} start within your ₹${l.budget.toLocaleString('en-IN')} budget. `
     : `We have fresh options in ${l.interest}. `;
-  return `${opener} ${price}Shall I share the catalogue on WhatsApp, or book a store visit in Peelamedu this week? Reply YES for the catalogue. ${agent.signature || '— Team Kavya Clothing'}`;
+  return `${opener} ${price}Shall I share the catalogue on WhatsApp, or book a store visit${brand === 'Kavya Clothing' ? ' in Peelamedu' : ''} this week? Reply YES for the catalogue. ${agent.signature || `— Team ${brand}`}`;
 }
 
 function draftQuality(l: Lead) {
@@ -203,27 +204,46 @@ const STARTER: Workspace = {
 const LS_KEY = 'crmagent-workspace-v1';
 const LS_PASS = 'crmagent-passed-v1';
 
-export default function CrmAgent() {
+export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const draftKey = scenario ? scenario.storageKey('draft') : null;
+  const fresh: Workspace = actual
+    ? { mode: 'independent',
+        agent: { name: `${scenario!.business.name} Lead Agent`, tone: 'friendly',
+          auto_qualify: false, require_approval: false, sla_hours: 24,
+          signature: `— Team ${scenario!.business.name}` },
+        leads: STARTER.leads.map(l => ({ ...l })) }
+    : STARTER;
   const [ws, setWs] = useState<Workspace>(() => {
     try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (raw) return { ...STARTER, ...JSON.parse(raw) };
+      const raw = localStorage.getItem(draftKey || LS_KEY);
+      if (raw) return { ...fresh, ...JSON.parse(raw) };
     } catch { /* ignore */ }
-    return STARTER;
+    return fresh;
   });
   const [section, setSection] = useState('inbox');
   const [selectedId, setSelectedId] = useState('l1');
   const [passed, setPassed] = useState<number[]>(() => {
+    if (scenario) return [];
     try { return JSON.parse(localStorage.getItem(LS_PASS) || '[]'); }
     catch { return []; }
   });
   const [taskId, setTaskId] = useState(1);
   const [grade, setGrade] = useState<Grade | null>(null);
   const [msg, setMsg] = useState('');
+  // Auto-guide evidence (session-only, so restored drafts / AI auto-set
+  // next actions never tick a step on load).
+  const [reviewedLeads, setReviewedLeads] = useState<string[]>([]);
+  const [draftedLeads, setDraftedLeads] = useState<string[]>([]);
+  const [approvedLeads, setApprovedLeads] = useState<string[]>([]);
+  const [visitedApprovals, setVisitedApprovals] = useState(false);
+  const [nextActionSet, setNextActionSet] = useState('');
+  const [pipelineChecked, setPipelineChecked] = useState(false);
 
-  useEffect(() => { localStorage.setItem(LS_KEY, JSON.stringify(ws)); }, [ws]);
-  useEffect(() => { localStorage.setItem(LS_PASS, JSON.stringify(passed)); }, [passed]);
+  useEffect(() => { localStorage.setItem(draftKey || LS_KEY, JSON.stringify(ws)); }, [ws, draftKey]);
+  useEffect(() => { if (!scenario) localStorage.setItem(LS_PASS, JSON.stringify(passed)); }, [passed, scenario]);
   useEffect(() => {
+    if (actual) return;
     api('/simulators/crmagent/tasks/').then((d: any) => {
       const done = (d.tasks || []).filter((t: any) => t.status === 'passed')
         .map((t: any) => t.id);
@@ -234,6 +254,25 @@ export default function CrmAgent() {
   const stats = useMemo(() => localStats(ws), [ws]);
   const crit = useMemo(() => criticals(ws), [ws]);
   const score = useMemo(() => localScore(ws), [ws]);
+  useEffect(() => { scenario?.report({ workspace: ws, score }); }, [ws, score]);
+  // Auto-guide: real performed actions/state only, no checkbox.
+  useEffect(() => {
+    if (actual || ws.mode !== 'guided') return;
+    const goodDraft = ws.leads.find(l => draftedLeads.includes(l.id)
+      && l.draft_reply.length >= 40 && draftQuality(l) >= 75);
+    const approved = ws.leads.find(l => approvedLeads.includes(l.id)
+      && ['approved', 'sent'].includes(l.approval));
+    const done = [reviewedLeads.length >= 2, !!goodDraft,
+      visitedApprovals && !!approved, !!nextActionSet, pipelineChecked];
+    emitScenarioProgress({ toolId: 'crmagent', stepsDone: done,
+      detail: `leads reviewed: ${reviewedLeads.length}/2`
+        + ` · personalised draft: ${goodDraft ? `${goodDraft.name} (quality ${draftQuality(goodDraft)})` : 'none yet'}`
+        + ` · approval queue ${visitedApprovals ? 'opened' : 'not opened yet'}`
+        + `${approved ? `, approved ${approved.name}` : ', nothing approved yet'}`
+        + ` · next action: ${nextActionSet || 'not set yet'}`
+        + ` · pipeline ${pipelineChecked ? 'checked' : 'not checked yet'}` });
+  }, [actual, ws, reviewedLeads, draftedLeads, approvedLeads,
+      visitedApprovals, nextActionSet, pipelineChecked]);
   const lead = ws.leads.find(l => l.id === selectedId) || ws.leads[0];
   const ai = lead ? aiQualify(lead) : null;
 
@@ -243,6 +282,7 @@ export default function CrmAgent() {
     setWs(w => ({ ...w, agent: { ...w.agent, ...patch } }));
 
   const qualify = (l: Lead) => {
+    setReviewedLeads(v => [...new Set([...v, l.id])]);
     const a = aiQualify(l);
     updateLead(l.id, { qualified: true, segment: a.segment,
       next_action: l.next_action || a.suggested,
@@ -261,10 +301,14 @@ export default function CrmAgent() {
     setMsg('AI qualified all leads. Review segments before drafting.');
   };
   const generateDraft = (l: Lead) => {
-    updateLead(l.id, { draft_reply: aiDraft(l, ws.agent), approval: 'pending' });
+    setDraftedLeads(v => [...new Set([...v, l.id])]);
+    updateLead(l.id, { draft_reply: aiDraft(l, ws.agent, actual ? scenario!.business.name : undefined), approval: 'pending' });
     setMsg(`Draft created for ${l.name} — waiting in approval queue. AI drafts, you send.`);
   };
-  const approve = (l: Lead) => updateLead(l.id, { approval: 'approved' });
+  const approve = (l: Lead) => {
+    setApprovedLeads(v => [...new Set([...v, l.id])]);
+    updateLead(l.id, { approval: 'approved' });
+  };
   const reject = (l: Lead) => updateLead(l.id, { approval: 'rejected' });
   const send = (l: Lead) => {
     if (l.approval !== 'approved') { setMsg('⚠ Approve the draft first — human approval is mandatory.'); return; }
@@ -290,6 +334,8 @@ export default function CrmAgent() {
 
   const segBadge = (l: Lead) => {
     const a = aiQualify(l);
+    if (actual && !l.qualified)
+      return <span className="ca-seg">{l.segment ? l.segment.toUpperCase() : '—'}</span>;
     return <span className={`ca-seg ca-${l.segment || a.segment}`}>
       {(l.segment || a.segment).toUpperCase()} {a.score}</span>;
   };
@@ -300,7 +346,7 @@ export default function CrmAgent() {
         <header className="ca-head">
           <div>
             <h2>🤖 AI CRM Agent Workspace <span className="ca-sim">SIMULATED</span></h2>
-            <p>Module 16 · Tool 26 · Kavya Clothing (fictional) · AI qualifies &amp; drafts — humans approve &amp; send</p>
+            <p>Module 16 · Tool 26 · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing (fictional)'} · AI qualifies &amp; drafts — humans approve &amp; send</p>
           </div>
           <div className="ca-kpis">
             <span><b>{stats.lead_count}</b> leads</span>
@@ -312,13 +358,14 @@ export default function CrmAgent() {
           </div>
         </header>
         {msg && <div className="ca-msg">{msg}</div>}
-        {crit.length > 0 && (
+        {!actual && crit.length > 0 && (
           <div className="ca-crit">⛔ {crit.map(c => c.detail).join(' ')}</div>
         )}
 
         {section === 'inbox' && lead && ai && (
           <div className="ca-inbox">
             <div className="ca-list">
+              {!actual && <p className="ca-sub">Guide: open 2 leads to review their AI scores and reasons ({reviewedLeads.length}/2).</p>}
               <div className="ca-listhead">
                 <b>Lead inbox</b>
                 <button onClick={qualifyAll}>AI qualify all</button>
@@ -326,7 +373,8 @@ export default function CrmAgent() {
               {ws.leads.map(l => (
                 <button key={l.id}
                   className={`ca-leadrow ${l.id === lead.id ? 'on' : ''}`}
-                  onClick={() => setSelectedId(l.id)}>
+                  onClick={() => { setSelectedId(l.id);
+                    setReviewedLeads(v => [...new Set([...v, l.id])]); }}>
                   <span className="ca-avatar">{l.name.split(' ').map(x => x[0]).join('')}</span>
                   <span className="ca-leadmeta">
                     <b>{l.name}</b>
@@ -346,8 +394,10 @@ export default function CrmAgent() {
               <div className="ca-bubble">“{lead.message}”</div>
 
               <div className="ca-card">
-                <b>🧠 AI qualification — {ai.score}/100 · {ai.segment.toUpperCase()}</b>
-                <ul>{ai.reasons.map(r => <li key={r}>{r}</li>)}</ul>
+                {actual && !lead.qualified
+                  ? <b>🧠 AI qualification</b>
+                  : <><b>🧠 AI qualification — {ai.score}/100 · {ai.segment.toUpperCase()}</b>
+                    <ul>{ai.reasons.map(r => <li key={r}>{r}</li>)}</ul></>}
                 <div className="ca-row">
                   <button className="ca-primary" onClick={() => qualify(lead)}>
                     {lead.qualified ? 'Re-run AI qualify' : 'AI qualify this lead'}</button>
@@ -374,9 +424,11 @@ export default function CrmAgent() {
                 <span className="ca-chip">approval: {lead.approval}</span>
                 <textarea rows={4} value={lead.draft_reply}
                   placeholder="Generate a draft, then personalise it before approval…"
-                  onChange={e => updateLead(lead.id,
+                  onChange={e => { updateLead(lead.id,
                     { draft_reply: e.target.value,
-                      approval: lead.approval === 'sent' ? 'sent' : 'pending' })} />
+                      approval: lead.approval === 'sent' ? 'sent' : 'pending' });
+                    if (draftQuality({ ...lead, draft_reply: e.target.value }) >= 75)
+                      setDraftedLeads(v => [...new Set([...v, lead.id])]); }} />
                 <div className="ca-row">
                   <button onClick={() => generateDraft(lead)}>Generate AI draft</button>
                   <button onClick={() => approve(lead)}
@@ -390,11 +442,12 @@ export default function CrmAgent() {
 
               <div className="ca-card">
                 <b>➡️ Next action</b>
-                <span className="ca-chip">AI suggests: {ai.suggested}</span>
+                {!actual && <span className="ca-chip">AI suggests: {ai.suggested}</span>}
                 <div className="ca-row">
                   <label>Action
                     <select value={lead.next_action}
-                      onChange={e => updateLead(lead.id, { next_action: e.target.value })}>
+                      onChange={e => { updateLead(lead.id, { next_action: e.target.value });
+                        if (e.target.value) setNextActionSet(`${lead.name}: ${e.target.value}`); }}>
                       <option value="">— pick —</option>
                       {NEXT_ACTIONS.map(a => <option key={a}>{a}</option>)}
                     </select></label>
@@ -494,14 +547,14 @@ export default function CrmAgent() {
             <label className="ca-check">
               <input type="checkbox" checked={ws.agent.require_approval}
                 onChange={e => updateAgent({ require_approval: e.target.checked })} />
-              Require human approval before sending (keep ON)</label>
-            <p className="ca-sub">Safety rules: no consent = no marketing message ·
+              {actual ? 'Require human approval before sending' : 'Require human approval before sending (keep ON)'}</label>
+            {!actual && <p className="ca-sub">Safety rules: no consent = no marketing message ·
               no deceptive claims · hot leads always get a next action ·
-              record lost reasons.</p>
+              record lost reasons.</p>}
           </div>
         )}
 
-        {section === 'tasks' && (
+        {!actual && section === 'tasks' && (
           <div className="ca-tasks">
             {TASKS.map(t => {
               const locked = t.id > 1 && !passed.includes(t.id - 1);
@@ -555,27 +608,29 @@ export default function CrmAgent() {
         <div className="ca-railcard">
           <div className="ca-menu-label">Menu</div>
           <nav className="ca-menu" aria-label="CRM Agent sections">
-            {[['inbox',`📥 Lead Inbox (${stats.lead_count})`],['pipeline','🗂 Pipeline'],['approvals',`✅ Approval Queue (${stats.pending})`],['settings','⚙️ Agent Settings'],['tasks',`🎓 Tasks (${passed.length}/5)`]].map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => setSection(v)}>{l}</button>)}
+            {([['inbox',`📥 Lead Inbox (${stats.lead_count})`],['pipeline','🗂 Pipeline'],['approvals',`✅ Approval Queue (${stats.pending})`],['settings','⚙️ Agent Settings'],['tasks',`🎓 Tasks (${passed.length}/5)`]] as [string,string][]).filter(([v]) => !actual || v !== 'tasks').map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => { setSection(v);
+              if (v === 'approvals') setVisitedApprovals(true);
+              if (v === 'pipeline' && (stats.qualified > 0 || stats.with_next > 0)) setPipelineChecked(true); }}>{l}</button>)}
           </nav>
-          <label className="ca-raillabel">Mode</label>
+          {!scenario && <><label className="ca-raillabel">Mode</label>
           <select className="ca-navselect" value={ws.mode}
             onChange={e => setWs(w => ({ ...w,
               mode: e.target.value as Workspace['mode'] }))}>
             <option value="guided">Guided</option>
             <option value="independent">Independent</option>
-          </select>
+          </select></>}
           <div className="ca-railstats">
             <p>Score <b>{score}/100</b></p>
             <p>Qualified {stats.qualified}/{stats.lead_count} · Hot {stats.hot}</p>
             <p>Drafts {stats.drafts} · Approved {stats.approved} · Sent {stats.sent}</p>
             <p>Won {stats.won} · Stale {stats.stale}</p>
             <p>Approval gate: <b>{ws.agent.require_approval ? 'ON ✓' : 'OFF ⚠'}</b></p>
-            <p>Tasks passed {passed.length}/5</p>
+            {!actual && <p>Tasks passed {passed.length}/5</p>}
           </div>
           <button onClick={qualifyAll}>AI qualify all leads</button>
-          <button onClick={() => { setWs(STARTER); setGrade(null);
+          {!actual && <button onClick={() => { setWs(STARTER); setGrade(null);
             setMsg('Workspace reset to the seeded inbox.'); }}>
-            Reset workspace</button>
+            Reset workspace</button>}
         </div>
       </aside>
     </div>

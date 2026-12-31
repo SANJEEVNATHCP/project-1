@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { post } from '../api';
 import './aiimage.css';
 
@@ -57,20 +58,46 @@ export function SimulatedArt({ ws, index, small }: { ws: WS; index: number; smal
   );
 }
 
-export default function AiImageWorkspace() {
+const EMPTY_WS: WS = {
+  prompt: '', subject: '', style: '', lighting: '', composition: '',
+  aspect: '1:1', negative_prompt: '', seed: 0, variations: 4,
+  brand_colors: [], use_case: '', headline_space: false,
+  copyright_checked: false, ai_labelled: false, gallery: [],
+  selected_variation: null, mode: 'independent',
+};
+
+export default function AiImageWorkspace({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const base = actual ? EMPTY_WS : GUIDED;
   const [ws, setWs] = useState<WS>(() => {
-    try { return { ...GUIDED, ...JSON.parse(localStorage.getItem('aiimage-draft') || '{}') }; }
-    catch { return GUIDED; }
+    try { return { ...base, ...JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('draft') : 'aiimage-draft') || '{}') }; }
+    catch { return base; }
   });
   const [generated, setGenerated] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [taskId, setTaskId] = useState(1);
   const [view, setView] = useState<'create'|'gallery'|'tasks'>('create');
-  const [passed, setPassed] = useState<number[]>(() => JSON.parse(localStorage.getItem('aiimage-passed') || '[]'));
-  const set = (patch: Partial<WS>) => setWs(prev => {
-    const next = { ...prev, ...patch };
-    localStorage.setItem('aiimage-draft', JSON.stringify(next)); return next;
+  const [passed, setPassed] = useState<number[]>(() => {
+    try { return JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('passed') : 'aiimage-passed') || '[]'); }
+    catch { return []; }
   });
+  // Guide auto-detection: guided defaults pre-fill prompt/style/checks/
+  // selection, so a step counts only when the student actually performed
+  // it. Every workspace edit flows through set(), so record which fields
+  // the student touched; untouched defaults never pre-complete a step.
+  const [touched, setTouched] = useState<ReadonlySet<keyof WS>>(new Set());
+  const set = (patch: Partial<WS>) => {
+    setTouched(prev => {
+      const keys = Object.keys(patch) as (keyof WS)[];
+      if (keys.every(k => prev.has(k))) return prev;
+      const next = new Set(prev); keys.forEach(k => next.add(k)); return next;
+    });
+    setWs(prev => {
+      const next = { ...prev, ...patch };
+      try { localStorage.setItem(scenario ? scenario.storageKey('draft') : 'aiimage-draft', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
   const score = useMemo(() => {
     let s = Math.min(25, ws.prompt.split(/\s+/).filter(Boolean).length * 1.2 + (ws.subject ? 5 : 0));
     s += (ws.style ? 10 : 0) + (ws.lighting ? 10 : 0) + (ws.composition ? 10 : 0) + 10;
@@ -80,6 +107,54 @@ export default function AiImageWorkspace() {
     return Math.round(s);
   }, [ws]);
   const copyrightHit = /mickey|disney|marvel|pokemon|harry potter|nike logo|celebrity face/i.test(ws.prompt);
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score }); }, [ws, score]);
+
+  // Auto-guide progress, read from real work — never a timer or checkbox.
+  // Steps tick in order (each requires the previous), so the guide always
+  // shows the next thing to perform:
+  //  1 subject+style prompt: student edited subject/prompt AND chose a
+  //    style, with a real subject and a prompt of 4+ words.
+  //  2 composition+aspect: student set both controls themselves.
+  //  3 generate: student pressed Generate with 2+ variations.
+  //  4 copyright+AI label: student toggled both checks on and the prompt
+  //    contains no copyrighted term.
+  //  5 pick final: student selected a variation (grid/heart/U) or saved
+  //    the selected image to the gallery.
+  const guide = useMemo(() => {
+    const words = ws.prompt.split(/\s+/).filter(Boolean).length;
+    const raw = [
+      (touched.has('subject') || touched.has('prompt')) && touched.has('style')
+        && ws.subject.trim().length >= 3 && words >= 4 && !!ws.style,
+      touched.has('composition') && touched.has('aspect')
+        && !!ws.composition && !!ws.aspect,
+      generated && ws.variations >= 2,
+      touched.has('copyright_checked') && touched.has('ai_labelled')
+        && ws.copyright_checked && ws.ai_labelled && !copyrightHit,
+      (touched.has('selected_variation') || touched.has('gallery'))
+        && ws.selected_variation !== null,
+    ];
+    const stepsDone = raw.map((done, i) => done && raw.slice(0, i).every(Boolean));
+    const detail = `${stepsDone.filter(Boolean).length}/5 · prompt ${words} words`
+      + ` · style ${ws.style || 'not chosen'} · ${ws.composition || 'no composition'} ${ws.aspect}`
+      + ` · ${generated ? `${ws.variations} variations generated` : 'not generated yet'}`
+      + ` · copyright ${!touched.has('copyright_checked') ? 'toggle to confirm' : ws.copyright_checked ? 'checked' : 'unchecked'}`
+      + `, AI label ${!touched.has('ai_labelled') ? 'toggle to confirm' : ws.ai_labelled ? 'on' : 'off'}`
+      + ` · final ${ws.selected_variation !== null && (touched.has('selected_variation') || touched.has('gallery')) ? `variation ${ws.selected_variation + 1}` : 'not picked'}`
+      + ` · gallery ${ws.gallery.length}`;
+    return { stepsDone, detail };
+  }, [ws, touched, generated, copyrightHit]);
+  // Emit on mount (even all-false, so manual checkboxes never show) and on
+  // every relevant change. The microtask re-emit only ensures delivery:
+  // ScenarioFlow registers its listener in a parent effect, which runs
+  // after this child's mount effect, so the first emit can be missed.
+  useEffect(() => {
+    const progress = { toolId: 'aiimage', stepsDone: guide.stepsDone, detail: guide.detail };
+    emitScenarioProgress(progress);
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) emitScenarioProgress(progress); });
+    return () => { cancelled = true; };
+  }, [guide]);
 
   async function generate() {
     setGenerated(true);
@@ -93,7 +168,7 @@ export default function AiImageWorkspace() {
     try {
       const r: any = await post('/simulators/aiimage/tasks/grade/', { task_id: taskId, workspace: ws, attempt_id: `ui-${Date.now()}` });
       setResult(r);
-      if (r.passed) { const p = [...new Set([...passed, taskId])]; setPassed(p); localStorage.setItem('aiimage-passed', JSON.stringify(p)); }
+      if (r.passed) { const p = [...new Set([...passed, taskId])]; setPassed(p); try { localStorage.setItem(scenario ? scenario.storageKey('passed') : 'aiimage-passed', JSON.stringify(p)); } catch { /* ignore */ } }
     } catch (e: any) { setResult({ feedback: [e.message || 'Grade failed — pass previous task first / backend offline.'] }); }
   }
   const sel = (label: string, key: keyof WS, options: string[]) => (
@@ -103,8 +178,8 @@ export default function AiImageWorkspace() {
   return (
     <div className="aiimage">
       <header className="topbar">
-        <div className="brand"><span className="orb" /> ImageLab <span className="sim">SIMULATED · Module 10</span></div>
-        <div className="scorepill">Prompt score <strong>{score}</strong>/100</div>
+        <div className="brand"><span className="orb" /> ImageLab <span className="sim">SIMULATED · Module 10{scenario ? ` · ${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : ''}</span></div>
+        {!actual && <div className="scorepill">Prompt score <strong>{score}</strong>/100</div>}
       </header>
       <p className="sub">Imagine → grid → upscale / vary → gallery. Art is simulated SVG from prompt + seed, not a real image model.</p>
       <div className="warn">Copyright: never prompt copyrighted characters, brand logos, or a real person's face. Label saved images “AI-generated illustration”.
@@ -125,7 +200,7 @@ export default function AiImageWorkspace() {
               <figcaption>seed {ws.seed + i} · {ws.aspect} · AI-generated illustration (simulated)</figcaption>
             </figure>))}
         </div>
-        {!generated && <p className="hint">Press ↑ Generate in the prompt bar below.</p>}
+        {!actual && !generated && <p className="hint">Press ↑ Generate in the prompt bar below.</p>}
         {result?.feedback?.map((f: string, i: number) => <p key={i} className="unmet">{f}</p>)}
         {result?.critical_failures?.map((c: any, i: number) => <p key={i} className="unmet">Critical: {c.message}</p>)}
       </section>}
@@ -137,7 +212,7 @@ export default function AiImageWorkspace() {
           {!ws.gallery.length && <p className="hint">No saved images yet. Hover a grid image and press U to save.</p>}</div>
       </section>}
 
-      {view === 'tasks' && <section id="ai-tasks" className="panel"><h3>Mini tasks — 5 missions, 350 XP</h3>
+      {!actual && view === 'tasks' && <section id="ai-tasks" className="panel"><h3>Mini tasks — 5 missions, 350 XP</h3>
         <div className="tasks">{TASKS.map(t => (
           <div className={`task ${taskId === t.id ? 'active' : ''}`} key={t.id} onClick={() => setTaskId(t.id)}>
             <strong>{t.id}. {t.title}</strong> · {t.xp} XP {passed.includes(t.id) ? '✅ Passed' : ''}
@@ -155,18 +230,18 @@ export default function AiImageWorkspace() {
         <div className="ai-menu" role="navigation" aria-label="Workspace menu">
           <button type="button" className={view === 'create' ? 'active' : ''} aria-current={view === 'create' ? 'page' : undefined} onClick={() => setView('create')}>🎨 Create</button>
           <button type="button" className={view === 'gallery' ? 'active' : ''} aria-current={view === 'gallery' ? 'page' : undefined} onClick={() => setView('gallery')}>🖼 Gallery ({ws.gallery.length})</button>
-          <button type="button" className={view === 'tasks' ? 'active' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>🎓 Tasks (5)</button>
+          {!actual && <button type="button" className={view === 'tasks' ? 'active' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>🎓 Tasks (5)</button>}
         </div>
-        <label>Mode</label>
+        {!scenario && <><label>Mode</label>
         <select aria-label="Mode" value={ws.mode} onChange={e => set({ mode: e.target.value })}>
           <option value="guided">Guided</option>
           <option value="independent">Independent</option>
-        </select>
-        <label>Task</label>
+        </select></>}
+        {!actual && <><label>Task</label>
         <select aria-label="Active task" value={taskId} onChange={e => { setTaskId(Number(e.target.value)); setView('tasks'); }}>
           {TASKS.map(t => <option key={t.id} value={t.id}>{t.id}. {t.title} · {t.xp} XP{passed.includes(t.id) ? ' ✅' : ''}</option>)}
-        </select>
-        <div className="rail-stat">Prompt score <strong>{score}</strong>/100</div>
+        </select></>}
+        {!actual && <div className="rail-stat">Prompt score <strong>{score}</strong>/100</div>}
         <div className="rail-stat">Gallery <strong>{ws.gallery.length}</strong> saved</div>
         <button className="primary" onClick={generate}>↑ Generate</button>
         <button className="ghost" onClick={saveToGallery}>Save selected</button>
@@ -183,7 +258,7 @@ export default function AiImageWorkspace() {
             {sel('Composition', 'composition', ['centered hero', 'rule of thirds', 'flat lay', 'close-up detail', 'negative space top for headline', 'negative space left for copy'])}
             {sel('Use case', 'use_case', ['instagram post', 'reel cover', 'ad creative', 'website banner', 'product listing', 'story'])}
             <div><label>Variations</label><input type="number" min={1} max={8} value={ws.variations} onChange={e => set({ variations: Number(e.target.value) })} /></div>
-            <div><label>Negative prompt</label><input value={ws.negative_prompt} onChange={e => set({ negative_prompt: e.target.value })} placeholder="blurry, extra fingers, watermark, text, logo" /></div>
+            <div><label>Negative prompt</label><input value={ws.negative_prompt} onChange={e => set({ negative_prompt: e.target.value })} placeholder={actual ? '' : 'blurry, extra fingers, watermark, text, logo'} /></div>
             <div><label>Seed</label><input type="number" value={ws.seed} onChange={e => set({ seed: Number(e.target.value) })} /></div>
             <div><label>Brand colours (comma hex)</label><input value={ws.brand_colors.join(',')} onChange={e => set({ brand_colors: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} /></div>
           </div>
@@ -203,7 +278,7 @@ export default function AiImageWorkspace() {
           </select>
           <button className="generate" onClick={generate} title="Generate variations">↑</button>
         </div>
-        <div className="chips"><span>--ar {ws.aspect}</span><span>--seed {ws.seed}</span><span>--style {ws.style || 'raw'}</span><span>{score >= 70 ? 'mastery prompt' : 'add detail / style / negative'}</span></div>
+        <div className="chips"><span>--ar {ws.aspect}</span><span>--seed {ws.seed}</span><span>--style {ws.style || 'raw'}</span>{!actual && <span>{score >= 70 ? 'mastery prompt' : 'add detail / style / negative'}</span>}</div>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { api } from '../api';
 import './promptlibrary.css';
 
@@ -21,6 +22,17 @@ type Workspace = {
     include_versions: boolean; include_examples: boolean;
     selected_ids: string[] };
 };
+/* Auto-guide interaction flags: seeded folders/prompts/tags/versions must
+   never pre-complete a step, so each step needs a real student action
+   (recorded here) plus the matching live state. Persisted per scenario so
+   a reload keeps earned ticks; no timer, no manual checkbox. */
+type GuideFlags = {
+  createdFolder: boolean; taggedPromptIds: string[];
+  addedPromptIds: string[]; savedVersion: boolean;
+  searched: boolean; exported: boolean;
+};
+const EMPTY_GUIDE: GuideFlags = { createdFolder: false, taggedPromptIds: [],
+  addedPromptIds: [], savedVersion: false, searched: false, exported: false };
 type Task = { id: number; title: string; xp: number; brief: string;
   criteria: string[]; status?: string };
 type Grade = { passed: boolean; xp: number; quality_score: number;
@@ -143,12 +155,18 @@ function localGrade(taskId: number, ws: Workspace): Grade {
       : ['Fix the unmet criteria, then grade again.'] };
 }
 
-export default function PromptLibrary() {
+export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const freshWs = (): Workspace => actual
+    ? { mode: 'independent', folders: STARTER.folders, prompts: [],
+        export: { format: 'markdown', portfolio_title: '', bio: '',
+          include_versions: true, include_examples: true, selected_ids: [] } }
+    : STARTER;
   const [ws, setWs] = useState<Workspace>(() => {
     try {
-      const saved = localStorage.getItem('promptlibrary-ws');
-      return saved ? JSON.parse(saved) : STARTER;
-    } catch { return STARTER; }
+      const saved = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'promptlibrary-ws');
+      return saved ? JSON.parse(saved) : freshWs();
+    } catch { return freshWs(); }
   });
   const [folderFilter, setFolderFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -158,15 +176,30 @@ export default function PromptLibrary() {
   const [tab, setTab] = useState<'library' | 'export' | 'tasks'>('library');
   const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
   const [passed, setPassed] = useState<number[]>(() => {
-    try { return JSON.parse(localStorage.getItem('promptlibrary-passed') || '[]'); }
+    try { return JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('passed') : 'promptlibrary-passed') || '[]'); }
     catch { return []; }
   });
   const [grade, setGrade] = useState<Grade | null>(null);
   const [toast, setToast] = useState('');
   const [newFolder, setNewFolder] = useState('');
   const [versionNote, setVersionNote] = useState('');
+  const guideKey = scenario ? scenario.storageKey('guide') : 'promptlibrary-guide';
+  const [guide, setGuide] = useState<GuideFlags>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(guideKey) || '{}');
+      return { ...EMPTY_GUIDE, ...saved,
+        taggedPromptIds: Array.isArray(saved.taggedPromptIds) ? saved.taggedPromptIds : [],
+        addedPromptIds: Array.isArray(saved.addedPromptIds) ? saved.addedPromptIds : [] };
+    } catch { return EMPTY_GUIDE; }
+  });
+  const markGuide = (part: Partial<GuideFlags>) =>
+    setGuide(g => ({ ...g, ...part }));
+  const markGuideId = (key: 'taggedPromptIds' | 'addedPromptIds', id: string) =>
+    setGuide(g => g[key].includes(id) ? g : { ...g, [key]: [...g[key], id] });
 
-  useEffect(() => { localStorage.setItem('promptlibrary-ws', JSON.stringify(ws)); }, [ws]);
+  useEffect(() => { try { localStorage.setItem(scenario ? scenario.storageKey('draft') : 'promptlibrary-ws', JSON.stringify(ws)); } catch { /* ignore */ } }, [ws]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: grade?.quality_score ?? localGrade(5, ws).quality_score }); }, [ws, grade]);
   useEffect(() => {
     api('/simulators/promptlibrary/tasks/').then(d => {
       if (d?.tasks?.length) {
@@ -187,18 +220,60 @@ export default function PromptLibrary() {
     && (!search || `${p.title} ${p.body} ${p.tags.join(' ')}`
       .toLowerCase().includes(search.toLowerCase())));
 
+  useEffect(() => { try { localStorage.setItem(guideKey, JSON.stringify(guide)); } catch { /* ignore */ } }, [guide]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Auto-guide: emit on mount (even all-false) and on every real change.
+  // ScenarioFlow ticks steps itself and shows the next one. Actual mode is
+  // unguided, so it emits nothing and behaves exactly as before.
+  useEffect(() => {
+    if (actual) return;
+    const tagged = ws.prompts.some(p =>
+      guide.taggedPromptIds.includes(p.id) && p.tags.length >= 2);
+    const added = ws.prompts.filter(p => guide.addedPromptIds.includes(p.id));
+    const bestQuality = added.length
+      ? Math.max(...added.map(p => quality(p))) : 0;
+    const maxVersions = ws.prompts.length
+      ? Math.max(...ws.prompts.map(p => p.versions.length)) : 0;
+    const favourites = ws.prompts.filter(p => p.favorite).length;
+    const stepsDone = [
+      // 1 Create folders and tags: own folder added + tags edited on a
+      // prompt that still carries 2+ tags (seeded ones don't count).
+      guide.createdFolder && ws.folders.length > STARTER.folders.length && tagged,
+      // 2 Add prompt with quality check: a student-added prompt whose
+      // live quality score passes 60/100.
+      added.length > 0 && bestQuality >= 60,
+      // 3 Save versions: Save-version clicked and a prompt really has v2+.
+      guide.savedVersion && maxVersions >= 2,
+      // 4 Search and favourite: a real search typed + a prompt starred now.
+      guide.searched && favourites > 0,
+      // 5 Export portfolio: portfolio downloaded/copied with prompts in it.
+      guide.exported && ws.prompts.length > 0,
+    ];
+    const progress = { toolId: 'promptlibrary', stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 · `
+        + `folder ${guide.createdFolder ? 'created' : 'create one'} · `
+        + `tags ${tagged ? 'done' : 'edit a prompt to 2+ tags'} · `
+        + `new prompt quality ${bestQuality}/100 (need 60+) · `
+        + `versions up to v${maxVersions} · `
+        + `search ${guide.searched ? 'done' : 'try the search box'} · `
+        + `favourites ${favourites} · `
+        + `export ${guide.exported ? 'done' : 'not yet'}` };
+    emitScenarioProgress(progress);
+    queueMicrotask(() => emitScenarioProgress(progress)); // parent listener registers after child mount effect
+  }, [ws, guide, actual]);
+
   const patch = (id: string, part: Partial<Prompt>) =>
     setWs(w => ({ ...w, prompts: w.prompts.map(p =>
       p.id === id ? { ...p, ...part } : p) }));
 
   const addPrompt = () => {
-    const p: Prompt = { id: uid(), title: 'New prompt', folder_id: 'social',
+    const p: Prompt = { id: uid(), title: 'New prompt', folder_id: actual ? '' : 'social',
       tags: [], favorite: false, module: 'M11 Prompt Engineering',
       purpose: '', example_output: '', rating: 0, use_count: 0,
-      body: 'You are an expert digital marketer. Context: {{brand}} serves {{audience}}. Write ... Format: bullet list. Tone: clear. Do not invent facts.',
+      body: actual ? '' : 'You are an expert digital marketer. Context: {{brand}} serves {{audience}}. Write ... Format: bullet list. Tone: clear. Do not invent facts.',
       versions: [] };
     p.versions = [{ version: 1, body: p.body, note: 'First saved version' }];
     setWs(w => ({ ...w, prompts: [p, ...w.prompts] }));
+    markGuideId('addedPromptIds', p.id);
     setSelectedId(p.id); setTab('library');
   };
 
@@ -207,6 +282,7 @@ export default function PromptLibrary() {
     patch(selected.id, { versions: [...selected.versions, {
       version: selected.versions.length + 1, body: selected.body,
       note: versionNote || 'Improved version' }] });
+    markGuide({ savedVersion: true });
     setVersionNote(''); flash('Version saved');
   };
 
@@ -243,7 +319,9 @@ export default function PromptLibrary() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([portfolio], { type: 'text/plain' }));
     a.download = `prompt-portfolio.${ext}`; a.click();
-    URL.revokeObjectURL(a.href); flash('Portfolio downloaded');
+    URL.revokeObjectURL(a.href);
+    if (ws.prompts.length) markGuide({ exported: true });
+    flash('Portfolio downloaded');
   };
 
   const gradeTask = async (task: Task) => {
@@ -258,7 +336,7 @@ export default function PromptLibrary() {
     if (result.passed && !passed.includes(task.id)) {
       const next = [...passed, task.id];
       setPassed(next);
-      localStorage.setItem('promptlibrary-passed', JSON.stringify(next));
+      try { localStorage.setItem(scenario ? scenario.storageKey('passed') : 'promptlibrary-passed', JSON.stringify(next)); } catch { /* ignore */ }
     }
   };
 
@@ -270,14 +348,14 @@ export default function PromptLibrary() {
       <header className="pl-head">
         <div>
           <h2>📚 Personal Prompt Library</h2>
-          <p>Tool 20 · Module 11 Prompt Engineering ·{' '}
+          <p>Tool 20 · Module 11 Prompt Engineering{scenario ? ` · ${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : ''} ·{' '}
             <span className="pl-badge">SIMULATED educational data</span></p>
         </div>
         <div className="pl-head-actions">
-          <span className="pl-xp">{xp} XP</span>
-          <button onClick={() => setWs({ ...STARTER,
+          {!actual && <span className="pl-xp">{xp} XP</span>}
+          {!scenario && <button onClick={() => setWs({ ...STARTER,
             mode: ws.mode === 'guided' ? 'independent' : 'guided' })}>
-            {ws.mode === 'guided' ? 'Guided' : 'Independent'} mode</button>
+            {ws.mode === 'guided' ? 'Guided' : 'Independent'} mode</button>}
           <button className="pl-primary" onClick={addPrompt}>+ New prompt</button>
         </div>
       </header>
@@ -288,7 +366,9 @@ export default function PromptLibrary() {
         <div className="pl-grid">
           <aside className="pl-side"><div className="pl-workspace"><span className="pl-ws-avatar">P</span><div><strong>Prompt Library</strong><span>Private workspace</span></div></div><div className="pl-side-label">Search</div>
             <input placeholder="🔍 Search title, body, tags…" value={search}
-              onChange={e => setSearch(e.target.value)} />
+              onChange={e => { setSearch(e.target.value);
+                if (e.target.value.trim().length >= 2)
+                  markGuide({ searched: true }); }} />
             <button className={folderFilter === 'all' ? 'active' : ''}
               onClick={() => setFolderFilter('all')}>
               📄 All prompts ({ws.prompts.length})</button>
@@ -306,6 +386,7 @@ export default function PromptLibrary() {
                 if (!newFolder.trim()) return;
                 setWs(w => ({ ...w, folders: [...w.folders,
                   { id: uid(), name: newFolder.trim(), color: '#334155' }] }));
+                markGuide({ createdFolder: true });
                 setNewFolder('');
               }}>Add</button>
             </div>
@@ -319,9 +400,9 @@ export default function PromptLibrary() {
                   onClick={() => setTagFilter(tagFilter === t ? '' : t)}>
                   #{t}</button>))}
             </div>
-            <p className="pl-hint">Folders by channel, tags by task.
+            {!actual && <p className="pl-hint">Folders by channel, tags by task.
               {'{{variables}}'} make a prompt reusable for any client.
-              Never save personal data or deceptive prompts.</p>
+              Never save personal data or deceptive prompts.</p>}
           </aside>
 
           <section className="pl-list">
@@ -343,7 +424,7 @@ export default function PromptLibrary() {
                   <span>{ws.folders.find(f => f.id === p.folder_id)?.name
                     || 'Uncategorised'}</span>
                   <span>{p.module}</span>
-                  <span>Quality {quality(p)}/100</span>
+                  {!actual && <span>Quality {quality(p)}/100</span>}
                   <span>Used {p.use_count}×</span>
                   <span>v{p.versions.length}</span>
                 </div>
@@ -373,20 +454,21 @@ export default function PromptLibrary() {
               </div>
               <label>Tags (comma separated)
                 <input value={selected.tags.join(', ')}
-                  onChange={e => patch(selected.id, { tags: e.target.value
-                    .split(',').map(t => t.trim().toLowerCase()).filter(Boolean) })} />
+                  onChange={e => { markGuideId('taggedPromptIds', selected.id);
+                    patch(selected.id, { tags: e.target.value
+                      .split(',').map(t => t.trim().toLowerCase()).filter(Boolean) }); }} />
               </label>
               <label>Purpose<input value={selected.purpose}
                 placeholder="What job does this prompt do?"
                 onChange={e => patch(selected.id, { purpose: e.target.value })} /></label>
-              <label>Prompt body — quality {quality(selected)}/100
+              <label>Prompt body{actual ? '' : ` — quality ${quality(selected)}/100`}
                 <textarea rows={8} value={selected.body}
                   onChange={e => patch(selected.id, { body: e.target.value })} />
               </label>
               <div className="pl-chips">
                 {vars(selected.body).map(v =>
                   <span key={v} className="var">{`{{${v}}}`}</span>)}
-                {!vars(selected.body).length &&
+                {!actual && !vars(selected.body).length &&
                   <span className="pl-warn">No {'{{variables}}'} yet — add {'{{brand}}'} {'{{audience}}'}</span>}
               </div>
               <label>Example output
@@ -473,6 +555,7 @@ export default function PromptLibrary() {
               <button className="pl-primary" onClick={download}>Download portfolio</button>
               <button onClick={async () => {
                 try { await navigator.clipboard.writeText(portfolio);
+                  if (ws.prompts.length) markGuide({ exported: true });
                   flash('Portfolio copied'); } catch { flash('Clipboard blocked'); }
               }}>Copy</button>
             </div>
@@ -480,7 +563,7 @@ export default function PromptLibrary() {
           <pre className="pl-preview">{portfolio}</pre>
         </div>)}
 
-      {tab === 'tasks' && (
+      {!actual && tab === 'tasks' && (
         <div className="pl-tasks">
           {tasks.map((t, i) => {
             const locked = i > 0 && !passed.includes(tasks[i - 1].id);
@@ -521,9 +604,9 @@ export default function PromptLibrary() {
         <div className="pl-menu" role="navigation" aria-label="Workspace menu">
           <button type="button" className={tab === 'library' ? 'active' : ''} aria-current={tab === 'library' ? 'page' : undefined} onClick={() => setTab('library')}>📚 Library</button>
           <button type="button" className={tab === 'export' ? 'active' : ''} aria-current={tab === 'export' ? 'page' : undefined} onClick={() => setTab('export')}>🎓 Export portfolio</button>
-          <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>🎯 Tasks ({passed.length}/5)</button>
+          {!actual && <button type="button" className={tab === 'tasks' ? 'active' : ''} aria-current={tab === 'tasks' ? 'page' : undefined} onClick={() => setTab('tasks')}>🎯 Tasks ({passed.length}/5)</button>}
         </div>
-        <p className="pl-navnote">{ws.prompts.length} prompts · {xp} XP · {passed.length}/5 tasks passed</p>
+        <p className="pl-navnote">{ws.prompts.length} prompts{actual ? '' : ` · ${xp} XP · ${passed.length}/5 tasks passed`}</p>
       </aside>
       </div>
     </div>

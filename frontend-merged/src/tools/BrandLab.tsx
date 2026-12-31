@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 import { post } from '../api';
 import './brandlab.css';
 import StageBusiness from './brandlab/StageBusiness';
@@ -25,22 +26,33 @@ const STAGES = [
   { id: 5 as const, label: '5 · Objectives & KPIs', tool: 'Objective workspace' },
 ];
 const starter = (): Module1State => ({
+  // Guided practice: only the name is given — student performs Stage 1.
   business: { ...emptyBusiness(), name: 'Kavya Clothing',
-    products: 'Cotton kurtis, sarees, leggings',
-    description: 'Cotton ethnic wear for women in Coimbatore with easy 7-day exchange and WhatsApp ordering.' },
+    category: '', products: '', location: '', priceRange: '',
+    description: '' },
   competitors: [],
   survey: { title: 'Kavya Clothing Customer Survey', questions: [],
     previewed: false, published: false, responses: [],
     insights: ['', '', '', '', ''] },
   persona: null, objective: null,
 });
-function load(): Saved {
+const actualStarter = (b: ScenarioContext['business']): Module1State => ({
+  business: { ...emptyBusiness(), name: b.name, category: b.category,
+    location: b.city, products: '', priceRange: '', description: '' },
+  competitors: [],
+  survey: { title: `${b.name} Customer Survey`, questions: [],
+    previewed: false, published: false, responses: [],
+    insights: ['', '', '', '', ''] },
+  persona: null, objective: null,
+});
+function load(scenario?: ScenarioContext): Saved {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(scenario ? scenario.storageKey('draft') : KEY);
     if (raw) { const d = JSON.parse(raw); if (d?.state?.business) return d; }
   } catch { /* fresh */ }
-  return { state: starter(), stage: 'dashboard', attempt: 1, completed: [],
-    savedAt: '' };
+  return { state: scenario?.mode === 'actual'
+      ? actualStarter(scenario.business) : starter(),
+    stage: 'dashboard', attempt: 1, completed: [], savedAt: '' };
 }
 const split = (v: string) => v.split(',').map(s => s.trim()).filter(Boolean);
 
@@ -65,7 +77,7 @@ function stageProgress(s: Module1State): number[] {
     survey, persona, objective];
 }
 
-function extendedWorkspace(s: Module1State, attempt: number) {
+function extendedWorkspace(s: Module1State, attempt: number, mode = 'guided') {
   const all = competitorDataset(s.business);
   const competitors = s.competitors.map(sel => {
     const c = all.find(x => x.id === sel.competitorId);
@@ -94,7 +106,7 @@ function extendedWorkspace(s: Module1State, attempt: number) {
     channels: s.persona.platforms,
   } : null;
   return {
-    mode: 'guided', attempt_number: attempt,
+    mode, attempt_number: attempt,
     business: { ...s.business, location: s.business.location,
       city: s.business.location,
       products_services: split(s.business.products),
@@ -124,8 +136,9 @@ function extendedWorkspace(s: Module1State, attempt: number) {
   };
 }
 
-export default function BrandLab() {
-  const [saved, setSaved] = useState<Saved>(load);
+export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const [saved, setSaved] = useState<Saved>(() => load(scenario));
   const [result, setResult] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -134,8 +147,28 @@ export default function BrandLab() {
   const overall = Math.round(progress.reduce((a, x) => a + x, 0) / 5);
 
   useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify(saved));
+    localStorage.setItem(scenario ? scenario.storageKey('draft') : KEY,
+      JSON.stringify(saved));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved]);
+  // Auto-detect guide: report REAL stage completion from state.
+  // Guide ticks itself and shows next step; no manual checkbox.
+  useEffect(() => {
+    if (actual) return;
+    const done = progress.map((pct, i) =>
+      completed.includes(i + 1) || pct >= 80);
+    emitScenarioProgress({ toolId: 'brandlab', stepsDone: done,
+      detail: `${done.filter(Boolean).length}/5 stages done · business ${progress[0]}% · competitors ${state.competitors.length}/3 · responses ${state.survey.responses.length}` });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress, completed, actual]);
+  const reportRef = useRef(scenario?.report);
+  reportRef.current = scenario?.report;
+  useEffect(() => {
+    reportRef.current?.({
+      workspace: extendedWorkspace(state, attempt, actual ? 'independent' : 'guided'),
+      score: overall });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, attempt]);
 
   const patch = (p: Partial<Saved>) => setSaved(s => ({
     ...s, ...p, savedAt: new Date().toLocaleTimeString() }));
@@ -151,11 +184,11 @@ export default function BrandLab() {
     setBusy(true); setErr('');
     try {
       const d: any = await post('/simulators/brandlab/simulate/',
-        { workspace: extendedWorkspace(state, attempt) });
+        { workspace: extendedWorkspace(state, attempt, actual ? 'independent' : 'guided') });
       setResult(d);
       if (d?.assessment?.mastery || d?.mastery) {
         patch({ unlockedModule2: true });
-        localStorage.setItem('brandlab-module2-unlocked', '1');
+        if (!scenario) localStorage.setItem('brandlab-module2-unlocked', '1');
       }
     } catch (e: any) {
       setErr(e?.message || 'Backend unavailable — start Django and retry assessment.');
@@ -169,18 +202,18 @@ export default function BrandLab() {
 
   const startRetry = () => {
     const r = result?.assessment?.retry_scenario || result?.retry_scenario;
-    const fresh = starter();
-    if (r) fresh.business = { ...emptyBusiness(), name: r.business,
+    const fresh = actual && scenario ? actualStarter(scenario.business) : starter();
+    if (r && !actual) fresh.business = { ...emptyBusiness(), name: r.business,
       category: r.category, location: r.city, products: '',
       description: '' };
-      fresh.survey.title = `${r.business} Customer Survey`;
+      if (!actual) fresh.survey.title = `${r.business} Customer Survey`;
     setResult(null); setErr('');
     patch({ state: fresh, stage: 1, attempt: attempt + 1, completed: [] });
   };
   const resetAll = () => {
     setResult(null);
-    patch({ state: starter(), stage: 'dashboard', attempt: 1, completed: [],
-      unlockedModule2: false });
+    patch({ state: actual && scenario ? actualStarter(scenario.business) : starter(),
+      stage: 'dashboard', attempt: 1, completed: [], unlockedModule2: false });
   };
 
   const a = result?.assessment || result;
@@ -195,11 +228,11 @@ export default function BrandLab() {
           {(state.business.name || 'BL').slice(0, 2).toUpperCase()}</div>
         <div>
           <h1>BrandLab <span className="bl-sim">SIMULATED</span></h1>
-          <p>Module 1 · Brand Setup &amp; Market Research — {state.business.name || 'practice business'} · Attempt {attempt}</p>
+          <p>Module 1 · Brand Setup &amp; Market Research — {state.business.name || 'practice business'}{actual && scenario ? ` · ${scenario.business.city} · ${scenario.business.category}` : ''} · Attempt {attempt}</p>
         </div>
-        <div className="bl-score"><b>{overall}%</b><span>Module progress</span></div>
+        {!actual && <div className="bl-score"><b>{overall}%</b><span>Module progress</span></div>}
       </header>
-      <div className="bl-progressbar"><i style={{ width: `${overall}%` }} /></div>
+      {!actual && <div className="bl-progressbar"><i style={{ width: `${overall}%` }} /></div>}
 
       <div className="bl-shell">
         <aside className="bl-left">
@@ -211,17 +244,17 @@ export default function BrandLab() {
             <button key={s.id} type="button"
               className={stage === s.id ? 'bl-menu on' : 'bl-menu'}
               onClick={() => go(s.id)}>
-              <span>{completed.includes(s.id) || progress[i] >= 80 ? '✅ ' : ''}{s.label}</span>
-              <small>{s.tool} · {progress[i]}%</small>
+              <span>{!actual && (completed.includes(s.id) || progress[i] >= 80) ? '✅ ' : ''}{s.label}</span>
+              <small>{s.tool}{actual ? '' : ` · ${progress[i]}%`}</small>
             </button>))}
           <p className="bl-side-title">Assessment</p>
           <button type="button" className={stage === 'assessment' ? 'bl-menu on' : 'bl-menu'}
             onClick={() => { setResult(null); go('assessment'); }}>
-            📊 Assessment Results<small>Mastery threshold 80%</small></button>
+            📊 Assessment Results{!actual && <small>Mastery threshold 80%</small>}</button>
           <div className="bl-side-box">
             <p>Saved <b>{saved.savedAt || 'auto'}</b></p>
-            <p>Overall <b>{overall}%</b></p>
-            <p>Module 2 <b>{saved.unlockedModule2 ? '🔓 Unlocked' : '🔒 Locked'}</b></p>
+            {!actual && <><p>Overall <b>{overall}%</b></p>
+            <p>Module 2 <b>{saved.unlockedModule2 ? '🔓 Unlocked' : '🔒 Locked'}</b></p></>}
           </div>
           <button type="button" className="bl-menu" onClick={resetAll}>↺ Reset module</button>
         </aside>
@@ -230,14 +263,16 @@ export default function BrandLab() {
           {stage === 'dashboard' && (<>
             <section className="bl-card">
               <h2>Module 1: Brand Setup &amp; Market Research</h2>
-              <p>Perform the work in simulated tools: create the business,
+              {actual && scenario
+                ? <p><b>{scenario.business.name}</b> · {scenario.business.city} · {scenario.business.category}</p>
+                : <><p>Perform the work in simulated tools: create the business,
                 research competitors in Google Search simulation, collect
                 customer responses in Google Forms simulation, generate a
                 buyer persona in ChatGPT simulation, then set objectives
                 and KPIs. Same business data flows through every stage.</p>
               <p className="bl-note">Mastery: <b>80%</b>. Below 80% you get
                 feedback and a new retry scenario. 80%+ unlocks Module 2:
-                Website &amp; Landing Page Development.</p>
+                Website &amp; Landing Page Development.</p></>}
               <div className="bl-actions">
                 <button type="button" className="bl-primary"
                   onClick={() => go(completed.length && overall < 100
@@ -251,7 +286,7 @@ export default function BrandLab() {
               {STAGES.map((s, i) => (
                 <button key={s.id} type="button" className="bl-kpi bl-stage-card"
                   onClick={() => go(s.id)}>
-                  <span>{s.tool}</span><b>{progress[i]}%</b>
+                  <span>{s.tool}</span>{!actual && <b>{progress[i]}%</b>}
                   <small>{s.label}</small>
                 </button>))}
             </div>
@@ -315,7 +350,7 @@ export default function BrandLab() {
                 <div className="bl-kpis">
                   <div className="bl-kpi"><span>Overall score</span>
                     <b>{a.overall_score ?? a.quality_score}%</b>
-                    <small>Mastery threshold 80%</small></div>
+                    {!actual && <small>Mastery threshold 80%</small>}</div>
                   <div className="bl-kpi"><span>Completion</span>
                     <b>{a.overall_completion_percentage ?? a.completion_percentage}%</b>
                     <small>Checklist completion</small></div>
@@ -347,7 +382,7 @@ export default function BrandLab() {
                 <ul>{(a.improvement_suggestions?.length
                   ? a.improvement_suggestions : a.feedback || [])
                   .map((f: string, i: number) => <li key={i}>{f}</li>)}</ul>
-                {!a.mastery && a.retry_scenario && (
+                {!actual && !a.mastery && a.retry_scenario && (
                   <div className="bl-retry">
                     <h3>New practical retry scenario</h3>
                     <p><b>{a.retry_scenario.business}</b> · {a.retry_scenario.category} · {a.retry_scenario.city}</p>
@@ -360,7 +395,7 @@ export default function BrandLab() {
                         Improve current attempt</button>
                     </div>
                   </div>)}
-                {a.mastery && (
+                {!actual && a.mastery && (
                   <div className="bl-retry">
                     <h3>🎉 Module 1 complete</h3>
                     <p>Module 2: Website &amp; Landing Page Development is unlocked.
@@ -379,22 +414,22 @@ export default function BrandLab() {
           {STAGES.map((s, i) => (
             <button key={s.id} type="button"
               className={stage === s.id ? 'bl-menu on' : 'bl-menu'}
-              onClick={() => go(s.id)}>{s.label} — {progress[i]}%</button>))}
+              onClick={() => go(s.id)}>{s.label}{actual ? '' : ` — ${progress[i]}%`}</button>))}
           <button type="button"
             className={stage === 'assessment' ? 'bl-menu on' : 'bl-menu'}
             onClick={() => { setResult(null); go('assessment'); }}>
-            Assessment — mastery 80%</button>
+            Assessment{actual ? '' : ' — mastery 80%'}</button>
           <div className="bl-side-box">
             <p>Business <b>{state.business.name || '—'}</b></p>
             <p>Competitors <b>{state.competitors.length}/3</b></p>
             <p>Responses <b>{state.survey.responses.length}</b></p>
             <p>Persona <b>{state.persona?.name || '—'}</b></p>
             <p>KPIs <b>{state.objective?.kpis.length || 0}</b></p>
-            <p>Progress <b>{overall}%</b></p>
+            {!actual && <p>Progress <b>{overall}%</b></p>}
             <p>Auto-saved <b>{saved.savedAt || 'yes'}</b></p>
           </div>
-          <p className="bl-note">Only 3 external tools simulated: Google Search,
-            Google Forms, ChatGPT. No external account or real publishing.</p>
+          {!actual && <p className="bl-note">Only 3 external tools simulated: Google Search,
+            Google Forms, ChatGPT. No external account or real publishing.</p>}
         </aside>
       </div>
     </div>

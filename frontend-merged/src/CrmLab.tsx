@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import { api, post } from './api';
 import './crmlab.css';
 
@@ -195,6 +196,43 @@ interface Criterion { label: string; target: string; achieved: (ws: Workspace, m
 interface StudentTask { id: number; title: string; xp: number; brief: string; starter: () => Workspace; criteria: Criterion[] }
 const enabledAutos = (ws: Workspace) => ws.automations.filter(a => a.enabled);
 const hasAuto = (ws: Workspace, t: string, a?: string) => enabledAutos(ws).some(x => x.trigger === t && (!a || x.action === a));
+
+/* ---------- auto-guide progress: read from real workspace changes ----------
+   Guide steps (in order): 1 merge duplicates, 2 scoring rules,
+   3 round-robin assignment, 4 pipeline moves + forecast, 5 source ROI.
+   Thresholds sit beyond the seeded workspace so nothing ticks on load:
+   guided seed already carries 2 scoring rules and round-robin routing,
+   so scoring needs a 3rd rule the student adds, and assignment needs
+   the new_lead → assign_owner automation switched on (seeded OFF)
+   while routing stays round-robin. Merges/moves count only genuine
+   changes (real duplicate IDs; stage different from the lead's seed
+   stage), and forecast/ROI count only their explicit "run" actions. */
+function guideProgress(ws: Workspace): { stepsDone: boolean[]; detail: string } {
+  const merged = new Set(ws.merged_duplicate_ids.filter(id => DUPLICATE_IDS.includes(id))).size;
+  const rules = ws.scoring_rules.length;
+  const roundRobinAssign = ws.assignment.mode === 'round_robin' && hasAuto(ws, 'new_lead', 'assign_owner');
+  const genuineMoves = Object.entries(ws.pipeline_moves).filter(([id, stage]) => {
+    const lead = ALL_LEADS.find(l => l.id === id);
+    return !!lead && stage !== lead.stage && (STAGES as string[]).includes(stage);
+  }).length;
+  const stepsDone = [
+    merged >= 8,
+    rules >= 3,
+    roundRobinAssign,
+    genuineMoves >= 3 && ws.forecast_checked,
+    ws.roi_checked,
+  ];
+  const detail = [
+    `${merged}/${DUPLICATE_IDS.length} duplicates merged (need 8)`,
+    `${rules} scoring rules (need 3)`,
+    roundRobinAssign ? 'round-robin auto-assign on'
+      : ws.assignment.mode !== 'round_robin' ? `routing ${ws.assignment.mode} (need round-robin + auto-assign)`
+      : 'round-robin set, auto-assign off',
+    `${genuineMoves} stage moves (need 3), forecast ${ws.forecast_checked ? 'checked' : 'not run'}`,
+    `source ROI ${ws.roi_checked ? 'checked' : 'not run'}`,
+  ].join(' · ');
+  return { stepsDone, detail };
+}
 function starterWith(mut: (ws: Workspace) => void): () => Workspace {
   return () => { const ws = guidedWorkspace(); mut(ws); return ws; };
 }
@@ -305,12 +343,14 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'reports', label: 'Reports' }, { id: 'student', label: '🎓 Student Tasks' },
 ];
 
-export default function CrmLab() {
+export default function CrmLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
   const [tab, setTab] = useState<Tab>('dashboard');
-  const [mode, setMode] = useState<Mode>('guided');
+  const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
+  const freshWs = (): Workspace => actual ? emptyWorkspace('independent') : guidedWorkspace();
   const [ws, setWs] = useState<Workspace>(() => {
-    try { const s = localStorage.getItem('crmlab-draft-guided'); if (s) return { ...guidedWorkspace(), ...JSON.parse(s) }; } catch { /* ignore */ }
-    return guidedWorkspace();
+    try { const s = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'crmlab-draft-guided'); if (s) return { ...freshWs(), ...JSON.parse(s) }; } catch { /* ignore */ }
+    return freshWs();
   });
   const [apiState, setApiState] = useState<'checking' | 'api' | 'local'>('checking');
   const [scenarioNote, setScenarioNote] = useState('');
@@ -319,7 +359,7 @@ export default function CrmLab() {
   const [grade, setGrade] = useState<GradeResult | null>(null);
   const [simResult, setSimResult] = useState<string>('');
   const [passed, setPassed] = useState<Record<number, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem('crmlab-passed') || '{}'); } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('passed') : 'crmlab-passed') || '{}'); } catch { return {}; }
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -344,7 +384,24 @@ export default function CrmLab() {
       if (Object.keys(map).length) setServerTasks(map);
     }).catch(() => { /* local tasks stand */ });
   }, []);
-  useEffect(() => { try { localStorage.setItem(`crmlab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ } }, [ws, mode]);
+  useEffect(() => { try { localStorage.setItem(scenario ? scenario.storageKey('draft') : `crmlab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ } }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => {
+    const health = Math.round(
+      pct(ws.merged_duplicate_ids.length, DUPLICATE_IDS.length) * 0.2 +
+      Math.min(100, ws.scoring_rules.length * 25) * 0.2 +
+      Math.min(100, enabledAutos(ws).length * 25) * 0.2 +
+      (ws.assignment.sla_hours <= 4 ? 100 : ws.assignment.sla_hours <= 24 ? 60 : 25) * 0.2 +
+      pct(ws.followups_done.length, Math.max(1, m.overdue.length + ws.followups_done.length)) * 0.2);
+    reportRef.current?.({ workspace: ws, score: health });
+  }, [ws, m]);
+  // Auto-guide: student performs in the tabs, guide reads the workspace
+  // and ticks/advances itself — no checkboxes. Guided mode only.
+  useEffect(() => {
+    if (actual || mode !== 'guided') return;
+    const { stepsDone, detail } = guideProgress(ws);
+    emitScenarioProgress({ toolId: 'crmlab', stepsDone, detail });
+  }, [ws, mode, actual]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3200); return () => clearTimeout(t); }, [toast]);
 
   const upd = (fn: (w: Workspace) => Workspace) => setWs(prev => fn(clone(prev)));
@@ -379,7 +436,7 @@ export default function CrmLab() {
     setGrade(result);
     if (result.passed) {
       const next = { ...passed, [activeTask.id]: true }; setPassed(next);
-      try { localStorage.setItem('crmlab-passed', JSON.stringify(next)); } catch { /* ignore */ }
+      try { localStorage.setItem(scenario ? scenario.storageKey('passed') : 'crmlab-passed', JSON.stringify(next)); } catch { /* ignore */ }
     }
     setTab('student');
   }
@@ -406,24 +463,24 @@ export default function CrmLab() {
       <header className="cl-topbar">
         <div className="cl-brand">
           <div className="cl-logo">◉</div>
-          <div><strong>CrmLab</strong><small>Lead CRM simulator — fictional training institute, no real customer data</small></div>
+          <div><strong>CrmLab</strong><small>Lead CRM simulator — {scenario ? `${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : 'fictional training institute'}, no real customer data</small></div>
           <span className="cl-sim">SIMULATED</span>
           <span className={`cl-api ${apiState}`}>{apiState === 'api' ? '● Backend connected' : apiState === 'local' ? '○ Local mirror (standalone)' : '… checking backend'}</span>
         </div>
         <div className="cl-top-actions">
-          <span className="cl-xp">{xpEarned} / 870 XP</span>
-          <div className="cl-seg">
+          {!actual && <span className="cl-xp">{xpEarned} / 870 XP</span>}
+          {!scenario && <div className="cl-seg">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-          </div>
+          </div>}
           <button className="cl-btn" onClick={runSimulate}>▶ Run simulation</button>
         </div>
       </header>
-      {scenarioNote && <p className="cl-scenario">Scenario: {scenarioNote}</p>}
+      {!scenario && scenarioNote && <p className="cl-scenario">Scenario: {scenarioNote}</p>}
       {toast && <div className="cl-toast">{toast}</div>}
       {simResult && <div className="cl-simresult">{simResult}<button onClick={() => setSimResult('')}>✕</button></div>}
 
-      {activeTask && (
+      {!actual && activeTask && (
         <section className="cl-brief">
           <div className="cl-brief-head">
             <h3>Task {activeTask.id}: {activeTask.title} <span className="cl-chip">+{activeTask.xp} XP</span>
@@ -448,7 +505,7 @@ export default function CrmLab() {
       <nav className="cl-tabs cl-right-panel" aria-label="Section navigation">
         <div className="cl-nav-label">Menu</div>
         <div className="cl-menu-list">
-          {TABS.map(t => (
+          {TABS.filter(t => !actual || t.id !== 'student').map(t => (
             <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
               <span>{t.label}</span>
               {t.id === 'tasks' && m.overdue.length > 0 && <span className="cl-badge">{m.overdue.length} overdue</span>}
@@ -462,12 +519,12 @@ export default function CrmLab() {
         {tab === 'dashboard' && <Dashboard ws={ws} m={m} go={setTab} openLead={setSelectedId} />}
         {tab === 'leads' && <Leads ws={ws} m={m} openLead={setSelectedId} />}
         {tab === 'pipeline' && <Pipeline ws={ws} m={m} upd={upd} moveLead={moveLead} openLead={setSelectedId} />}
-        {tab === 'scoring' && <Scoring ws={ws} m={m} upd={upd} />}
+        {tab === 'scoring' && <Scoring ws={ws} m={m} upd={upd} actual={actual} />}
         {tab === 'tasks' && <TasksTab ws={ws} m={m} upd={upd} openLead={setSelectedId} />}
         {tab === 'automations' && <Automations ws={ws} upd={upd} />}
         {tab === 'capture' && <Capture ws={ws} m={m} upd={upd} setToast={setToast} />}
         {tab === 'reports' && <Reports ws={ws} m={m} upd={upd} />}
-        {tab === 'student' && (
+        {!actual && tab === 'student' && (
           <section>
             <h2>Student Tasks — 10 missions, 870 XP</h2>
             <p className="cl-muted">Sequential unlock. Each task loads a starter workspace with a client brief and a live checklist. Grade when ready — target vs achieved, server-graded when the backend is wired, local mirror otherwise. Guided and independent drafts auto-save in this browser.</p>
@@ -679,7 +736,7 @@ const RULE_FIELDS = [
   { id: 'recency_days', label: 'Days since active', numeric: true }, { id: 'response_hours', label: 'First reply (hours)', numeric: true },
   { id: 'source', label: 'Source', numeric: false }, { id: 'city', label: 'City', numeric: false }, { id: 'language', label: 'Language', numeric: false },
 ];
-function Scoring({ ws, m, upd }: { ws: Workspace; m: Metrics; upd: (fn: (w: Workspace) => Workspace) => void }) {
+function Scoring({ ws, m, upd, actual }: { ws: Workspace; m: Metrics; upd: (fn: (w: Workspace) => Workspace) => void; actual?: boolean }) {
   const [field, setField] = useState('budget'); const [operator, setOperator] = useState('>=');
   const [value, setValue] = useState('50000'); const [points, setPoints] = useState(20);
   const isNum = RULE_FIELDS.find(f => f.id === field)?.numeric;
@@ -710,7 +767,7 @@ function Scoring({ ws, m, upd }: { ws: Workspace; m: Metrics; upd: (fn: (w: Work
             <input type="number" value={points} onChange={e => setPoints(Number(e.target.value))} title="Points (negative allowed)" />
             <button className="cl-btn primary" onClick={() => upd(w => { w.scoring_rules.push({ field, operator: isNum ? operator : '=', value: isNum ? value : (valueOptions.includes(value) ? value : valueOptions[0]), points }); return w; })}>+ Add rule</button>
           </div>
-          <p className="cl-muted">Suggested model: budget ≥ 50000 (+30) · engagement ≥ 70 (+30) · recency_days ≤ 3 (+20) · source = Referral (+15) · recency_days ≥ 15 (−20).</p>
+          {!actual && <p className="cl-muted">Suggested model: budget ≥ 50000 (+30) · engagement ≥ 70 (+30) · recency_days ≤ 3 (+20) · source = Referral (+15) · recency_days ≥ 15 (−20).</p>}
           <div className="cl-tempbar">
             <span className="hot" style={{ flex: Math.max(m.hot, 1) }}>🔥 Hot {m.hot}</span>
             <span className="warm" style={{ flex: Math.max(m.warm, 1) }}>Warm {m.warm}</span>

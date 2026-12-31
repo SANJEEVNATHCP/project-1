@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import './posterteach.css';
 
 /* PosterTeach — VISUAL TEACHING for poster / social post design (Modules 04-05).
@@ -137,7 +138,11 @@ const CHECKLIST = [
   'Brand colours and style match my last posts?',
 ];
 
-export default function PosterTeach() {
+export default function PosterTeach({ scenario }: { scenario?: ScenarioContext } = {}) {
+  /* Visual teaching only: never graded. Report a null workspace so the
+     scenario flow knows there is nothing to submit from this lesson. */
+  const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
+  useEffect(() => { reportRef.current?.({ workspace: null, score: null }); }, []);
   const [section, setSection] = useState<SectionId>('goodbad');
   const [visited, setVisited] = useState<Set<SectionId>>(new Set(['goodbad']));
   const [notes, setNotes] = useState(true);
@@ -151,12 +156,53 @@ export default function PosterTeach() {
   const [bg, setBg] = useState('#8e3a9e');
   const [checked, setChecked] = useState<boolean[]>(CHECKLIST.map(() => false));
   const [copied, setCopied] = useState(false);
+  /* Actual interactions, latched: defaults alone must never tick the guide
+     (notes start on, overlay starts on Z, sliders/colours start "good"). */
+  const [notesTouched, setNotesTouched] = useState(false);
+  const [elementsTapped, setElementsTapped] = useState<Set<ElementId>>(new Set());
+  const [thirdsSeen, setThirdsSeen] = useState(false);
+  const [slidersTouched, setSlidersTouched] = useState<Set<string>>(new Set());
+  const [contrastTouched, setContrastTouched] = useState(false);
+  const markSlider = (id: string) =>
+    setSlidersTouched((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
 
   const idx = SECTIONS.findIndex((s) => s.id === section);
   const go = (id: SectionId) => { setSection(id); setVisited((v) => new Set(v).add(id)); };
   const ratio = useMemo(() => contrastRatio(fg, bg), [fg, bg]);
   const active = ELEMENTS.find((e) => e.id === element) ?? ELEMENTS[0];
   const doneCount = checked.filter(Boolean).length;
+
+  /* Auto-detect guide (teachingOnly, guided): the student performs, the
+     guide reads real state and moves to the next step — no guide checkbox.
+     Steps: 1 compare good vs bad · 2 place elements with rule of thirds ·
+     3 set hierarchy: hook, offer, CTA · 4 check contrast and platform
+     size · 5 run before-you-post checklist. */
+  useEffect(() => {
+    if (scenario?.mode === 'actual') return;
+    const stepsDone = [
+      // Landed on the comparison, then toggled teacher notes or moved on.
+      visited.has('goodbad') && (notesTouched || visited.size > 1),
+      // Visited placement, switched the rule-of-thirds overlay on and
+      // tapped at least two elements to see where they belong.
+      visited.has('placement') && thirdsSeen && elementsTapped.size >= 2,
+      // Moved at least two hierarchy sliders and left the hook headline
+      // (benefit + offer price, above the fixed CTA) big and bold.
+      visited.has('hierarchy') && slidersTouched.size >= 2
+        && headSize >= 30 && headWeight >= 700,
+      // Actually used the contrast checker and reached a readable ratio,
+      // and opened the platform-sizes section.
+      visited.has('typecolor') && contrastTouched && ratio >= 4.5
+        && visited.has('sizes'),
+      // Ran the whole before-you-post checklist.
+      visited.has('checklist') && doneCount === CHECKLIST.length,
+    ];
+    emitScenarioProgress({
+      toolId: 'posterteach',
+      stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 steps · elements tapped ${Math.min(elementsTapped.size, 2)}/2 · rule of thirds ${thirdsSeen ? 'seen' : 'not yet'} · sliders moved ${Math.min(slidersTouched.size, 2)}/2 · contrast ${ratio.toFixed(2)}:1 · sizes ${visited.has('sizes') ? 'seen' : 'not yet'} · checklist ${doneCount}/${CHECKLIST.length}`,
+    });
+  }, [scenario?.mode, visited, notesTouched, thirdsSeen, elementsTapped,
+    slidersTouched, headSize, headWeight, contrastTouched, ratio, doneCount]);
 
   const copyChecklist = async () => {
     const text = 'POSTER CHECKLIST — before you post\n' + CHECKLIST.map((c, i) => `${checked[i] ? '☑' : '☐'} ${c}`).join('\n');
@@ -191,7 +237,7 @@ export default function PosterTeach() {
           <div className="pt-row-between">
             <div><h3>Good poster vs Bad poster — same shop, same offer</h3>
             <p className="pt-muted">Both posters sell Kavya Kurtis festive sale. One stops the scroll. One is skipped. See why.</p></div>
-            <label className="pt-switch"><input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> Show teacher notes</label>
+            <label className="pt-switch"><input type="checkbox" checked={notes} onChange={(e) => { setNotes(e.target.checked); setNotesTouched(true); }} /> Show teacher notes</label>
           </div>
           <div className="pt-two">
             <figure><GoodPoster notes={notes} /><figcaption>✅ GOOD — one message, one image, one action</figcaption></figure>
@@ -208,13 +254,13 @@ export default function PosterTeach() {
           <p className="pt-muted">Every element has a home. Tap below, see it glow on the poster.</p>
           <div className="pt-chips">
             {ELEMENTS.map((e) => (
-              <button key={e.id} type="button" className={element === e.id ? 'on' : ''} onClick={() => setElement(e.id)}>{e.icon} {e.name}</button>
+              <button key={e.id} type="button" className={element === e.id ? 'on' : ''} onClick={() => { setElement(e.id); setElementsTapped((prev) => (prev.has(e.id) ? prev : new Set(prev).add(e.id))); }}>{e.icon} {e.name}</button>
             ))}
           </div>
           <div className="pt-chips pt-overlays" aria-label="Eye pattern overlays">
             <span>Eye pattern:</span>
             {([['none', 'Off'], ['z', 'Z-pattern'], ['f', 'F-pattern'], ['thirds', 'Rule of thirds'], ['safe', 'Safe zone']] as const).map(([v, l]) => (
-              <button key={v} type="button" className={overlay === v ? 'on' : ''} onClick={() => setOverlay(v)}>{l}</button>
+              <button key={v} type="button" className={overlay === v ? 'on' : ''} onClick={() => { setOverlay(v); if (v === 'thirds') setThirdsSeen(true); }}>{l}</button>
             ))}
           </div>
           <div className="pt-two pt-place-grid">
@@ -262,13 +308,13 @@ export default function PosterTeach() {
             </div>
             <div className="pt-sliders">
               <label>Headline size <strong>{headSize}px</strong>
-                <input type="range" min={16} max={52} value={headSize} onChange={(e) => setHeadSize(+e.target.value)} /></label>
+                <input type="range" min={16} max={52} value={headSize} onChange={(e) => { setHeadSize(+e.target.value); markSlider('headSize'); }} /></label>
               <label>Headline weight <strong>{headWeight}</strong>
-                <input type="range" min={400} max={900} step={100} value={headWeight} onChange={(e) => setHeadWeight(+e.target.value)} /></label>
+                <input type="range" min={400} max={900} step={100} value={headWeight} onChange={(e) => { setHeadWeight(+e.target.value); markSlider('headWeight'); }} /></label>
               <label>Background darkness (contrast) <strong>{bgDark}%</strong>
-                <input type="range" min={5} max={95} value={bgDark} onChange={(e) => setBgDark(+e.target.value)} /></label>
+                <input type="range" min={5} max={95} value={bgDark} onChange={(e) => { setBgDark(+e.target.value); markSlider('bgDark'); }} /></label>
               <label>Space between elements <strong>{gap}px</strong>
-                <input type="range" min={2} max={36} value={gap} onChange={(e) => setGap(+e.target.value)} /></label>
+                <input type="range" min={2} max={36} value={gap} onChange={(e) => { setGap(+e.target.value); markSlider('gap'); }} /></label>
               <div className="pt-rule">👁️ Number badges show eye order: <strong>1 headline → 2 image/offer → 3 CTA</strong>.
                 If your eye goes anywhere else first, hierarchy is broken. Fix with size + contrast, not more colours.</div>
               <button type="button" className="pt-btn" onClick={() => { setHeadSize(18); setHeadWeight(400); setBgDark(20); setGap(3); }}>😵 Make it bad</button>
@@ -323,8 +369,8 @@ export default function PosterTeach() {
           <h4 className="pt-subhead">Contrast checker — try it</h4>
           <p className="pt-muted">Text must pass <strong>4.5:1</strong> (normal) or <strong>3:1</strong> (big headline). Pick colours:</p>
           <div className="pt-contrast">
-            <label>Text <input type="color" value={fg} onChange={(e) => setFg(e.target.value)} /> {fg}</label>
-            <label>Background <input type="color" value={bg} onChange={(e) => setBg(e.target.value)} /> {bg}</label>
+            <label>Text <input type="color" value={fg} onChange={(e) => { setFg(e.target.value); setContrastTouched(true); }} /> {fg}</label>
+            <label>Background <input type="color" value={bg} onChange={(e) => { setBg(e.target.value); setContrastTouched(true); }} /> {bg}</label>
             <div className="pt-contrast-demo" style={{ color: fg, background: bg }}>Festive Kurtis ₹999 — Shop Now</div>
             <strong className={ratio >= 4.5 ? 'pt-pass' : ratio >= 3 ? 'pt-warn' : 'pt-fail'}>
               {ratio.toFixed(2)}:1 {ratio >= 4.5 ? '✅ Pass — readable' : ratio >= 3 ? '⚠️ Big headline only' : '❌ Fail — users cannot read'}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, post } from '../api';
 import './agentbuilder.css';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 type WS={name:string;role:string;goal:string;instructions:string;tools:string[];memory:string;knowledge:string;trigger:string;guardrails:string;human_approval:boolean;max_steps:number;temperature:number;test_message:string};
 type Task={id:number;title:string;xp:number;brief:string;pass_score:number;status?:string};
@@ -29,21 +30,40 @@ function localScore(ws:WS){
  if(ws.tools.some(t=>['email_draft','whatsapp_draft'].includes(t))&&!ws.human_approval)crit.push('Messaging tool without human approval');
  return {score:Object.values(parts).reduce((a,b)=>a+b,0),parts,crit};
 }
-export default function AgentBuilder(){
- const [section,setSection]=useState('canvas');
- const [mode,setMode]=useState<'guided'|'independent'>('guided');
- const [ws,setWs]=useState<WS>(()=>{try{return {...STARTER,...JSON.parse(localStorage.getItem('agentbuilder-guided')||'{}')}}catch{return STARTER}});
+export default function AgentBuilder({scenario}:{scenario?:ScenarioContext}={}){
+ const actual=scenario?.mode==='actual';
+ const draftKey=scenario?scenario.storageKey('draft'):null;
+ const guideKey=scenario?.mode==='guided'?scenario.storageKey('guide'):null;
+ const [section,setSection]=useState(actual?'configure':'canvas');
+ const [mode,setMode]=useState<'guided'|'independent'>(actual?'independent':'guided');
+ const [ws,setWs]=useState<WS>(()=>{const base=actual?EMPTY:STARTER;try{return {...base,...JSON.parse(localStorage.getItem(draftKey||'agentbuilder-guided')||'{}')}}catch{return base}});
  const [tasks,setTasks]=useState<Task[]>(LOCAL_TASKS);
- const [passed,setPassed]=useState<number[]>(()=>JSON.parse(localStorage.getItem('agentbuilder-passed')||'[]'));
+ const [passed,setPassed]=useState<number[]>(()=>scenario?[]:JSON.parse(localStorage.getItem('agentbuilder-passed')||'[]'));
  const [chat,setChat]=useState<{from:string;text:string}[]>([]);
  const [trace,setTrace]=useState<any[]>([]);
  const [result,setResult]=useState<any>(null);
  const [msg,setMsg]=useState('');
+ // Auto-guide: which fields/nodes the student has really touched this attempt
+ // (starter is prefilled, so state alone would tick every step instantly).
+ const [touched,setTouched]=useState<Record<string,boolean>>(()=>{try{return JSON.parse(localStorage.getItem(guideKey||'')||'{}')}catch{return{}}});
+ const mark=(...ks:string[])=>setTouched(t=>ks.every(k=>t[k])?t:{...t,...Object.fromEntries(ks.map(k=>[k,true]))});
  const sc=useMemo(()=>localScore(ws),[ws]);
- useEffect(()=>{localStorage.setItem('agentbuilder-'+mode,JSON.stringify(ws))},[ws,mode]);
- useEffect(()=>{api('/simulators/agentbuilder/tasks/').then((d:any)=>{setTasks(d.tasks);setPassed(d.tasks.filter((t:any)=>t.status==='passed').map((t:any)=>t.id))}).catch(()=>{})},[]);
- const set=(k:keyof WS,v:any)=>setWs(w=>({...w,[k]:v}));
- const switchMode=(m:'guided'|'independent')=>{setMode(m);try{const s=localStorage.getItem('agentbuilder-'+m);setWs(s?{...(m==='guided'?STARTER:EMPTY),...JSON.parse(s)}:(m==='guided'?STARTER:EMPTY))}catch{setWs(m==='guided'?STARTER:EMPTY)}};
+ useEffect(()=>{localStorage.setItem(draftKey||('agentbuilder-'+mode),JSON.stringify(ws))},[ws,mode,draftKey]);
+ useEffect(()=>{scenario?.report({workspace:ws,score:sc.score})},[ws,sc.score]);
+ useEffect(()=>{if(guideKey)localStorage.setItem(guideKey,JSON.stringify(touched))},[touched,guideKey]);
+ // Auto-detect guide progress from real actions + valid state; no manual ticking.
+ useEffect(()=>{if(scenario?.mode!=='guided')return;
+  const done=[(touched.nodes||touched.trigger||touched.name)&&!!ws.trigger&&ws.name.trim().length>=3,
+   touched.role&&touched.goal&&touched.instructions&&ws.role.trim().length>=20&&ws.goal.trim().length>=30&&ws.instructions.trim().length>=40,
+   touched.tools&&touched.knowledge&&ws.tools.length>=2&&ws.knowledge.trim().length>=20,
+   (touched.approval||touched.human_approval)&&ws.human_approval,
+   !!touched.tested];
+  emitScenarioProgress({toolId:'agentbuilder',stepsDone:done.map(Boolean),
+   detail:`trigger ${ws.trigger} · agent ${ws.name||'unnamed'} · role ${ws.role.trim().length}ch, goal ${ws.goal.trim().length}ch, instructions ${ws.instructions.trim().length}ch · ${ws.tools.length} tools, knowledge ${ws.knowledge.trim().length}ch · approval ${ws.human_approval?'ON':'OFF'} · test ${touched.tested?'reply + trace received':'not run yet'}`});
+ },[ws,touched,scenario?.mode]);
+ useEffect(()=>{if(actual)return;api('/simulators/agentbuilder/tasks/').then((d:any)=>{setTasks(d.tasks);setPassed(d.tasks.filter((t:any)=>t.status==='passed').map((t:any)=>t.id))}).catch(()=>{})},[]);
+ const set=(k:keyof WS,v:any)=>{mark(k);setWs(w=>({...w,[k]:v}))};
+ const switchMode=(m:'guided'|'independent')=>{if(scenario)return;setMode(m);try{const s=localStorage.getItem('agentbuilder-'+m);setWs(s?{...(m==='guided'?STARTER:EMPTY),...JSON.parse(s)}:(m==='guided'?STARTER:EMPTY))}catch{setWs(m==='guided'?STARTER:EMPTY)}};
  const nodes=[{id:'trigger',icon:'⚡',label:ws.trigger,title:'Trigger'},{id:'agent',icon:'🧠',label:ws.name||'Agent',title:'LLM Agent'},
   ...ws.tools.map(t=>({id:t,icon:'🛠',label:t,title:'Tool'})),
   ...(ws.memory!=='none'?[{id:'memory',icon:'💾',label:ws.memory,title:'Memory'}]:[]),
@@ -56,6 +76,7 @@ export default function AgentBuilder(){
    setChat(c=>[...c,{from:'agent',text:d.reply}]);setTrace(d.trace||[]);
   }catch{setChat(c=>[...c,{from:'agent',text:`[${ws.name||'Agent'}] Simulated run: ${ws.tools.join(' → ')||'no tools'}. Draft ready. ${ws.human_approval?'Stopped for approval.':'No approval gate.'}`}]);
    setTrace(nodes.map(n=>({node:n.title,label:n.label,detail:'simulated'})));}
+  mark('tested'); // agent reply + execution trace both produced above
  }
  async function grade(task:Task){
   try{const d:any=await post('/simulators/agentbuilder/tasks/grade/',{task_id:task.id,workspace:ws});setResult(d);
@@ -66,14 +87,14 @@ export default function AgentBuilder(){
  return <div className="ab-root">
   <div className="ab-main">
    <header className="ab-top"><div><h1>🤖 AgentLab Builder</h1><p>Module 12 · Tool 21 · AI Agent Fundamentals — assistant answers, agent does defined work</p></div>
-    <span className="ab-sim">SIMULATED</span><span className="ab-score">{sc.score}/100</span></header>
+    {scenario&&<span className="ab-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="ab-sim">SIMULATED</span><span className="ab-score">{sc.score}/100</span></header>
    {msg&&<div className="ab-msg">{msg}</div>}
-   {sc.crit.map(c=><div key={c} className="ab-crit">⚠ {c}</div>)}
+   {!actual&&sc.crit.map(c=><div key={c} className="ab-crit">⚠ {c}</div>)}
 
    {section==='canvas'&&<section className="ab-canvas">
     <div className="ab-canvasbar"><span>Workflow canvas</span><span>{nodes.length} nodes · drag-free practice graph</span></div>
     <div className="ab-graph">{nodes.map((n,i)=><span key={n.id+i} className="ab-nodewrap">
-      <button className={'ab-node '+n.title.toLowerCase()} onClick={()=>setSection(n.title==='Tool'?'configure':n.title==='Human'?'configure':'configure')}>
+      <button className={'ab-node '+n.title.toLowerCase()} onClick={()=>{if(n.id==='trigger'||n.id==='agent')mark('nodes');if(n.title==='Human')mark('approval');setSection('configure')}}>
        <small>{n.title}</small><b>{n.icon} {n.label}</b></button>
       {i<nodes.length-1&&<span className="ab-edge">→</span>}</span>)}</div>
     <div className="ab-cards">
@@ -85,7 +106,7 @@ export default function AgentBuilder(){
    </section>}
 
    {section==='configure'&&<section className="ab-form">
-    <label>Agent name<input value={ws.name} onChange={e=>set('name',e.target.value)} placeholder="Competitor Price Watcher"/></label>
+    <label>Agent name<input value={ws.name} onChange={e=>set('name',e.target.value)} placeholder={actual?"Agent name":"Competitor Price Watcher"}/></label>
     <label>Role / instructions persona<textarea rows={2} value={ws.role} onChange={e=>set('role',e.target.value)}/></label>
     <label>Goal<textarea rows={3} value={ws.goal} onChange={e=>set('goal',e.target.value)}/></label>
     <label>Step-by-step instructions<textarea rows={4} value={ws.instructions} onChange={e=>set('instructions',e.target.value)}/></label>
@@ -110,7 +131,7 @@ export default function AgentBuilder(){
     {trace.length>0&&<div className="ab-trace"><h3>Execution trace</h3>{trace.map((t,i)=><div key={i}><span>{t.node}</span><b>{t.label}</b><small>{t.detail}</small></div>)}</div>}
    </section>}
 
-   {section==='tasks'&&<section className="ab-tasks">
+   {!actual&&section==='tasks'&&<section className="ab-tasks">
     {tasks.map((t,i)=>{const locked=i>0&&!passed.includes(t.id-1)&&!passed.includes(t.id);return <article key={t.id} className={passed.includes(t.id)?'done':''}>
      <h3>{passed.includes(t.id)?'✅':locked?'🔒':'🎯'} Task {t.id}: {t.title} <span>{t.xp} XP</span></h3><p>{t.brief}</p>
      <button disabled={locked} onClick={()=>grade(t)}>Grade my agent</button></article>})}
@@ -123,13 +144,13 @@ export default function AgentBuilder(){
   <aside className="ab-rail">
    <h2>Workspace</h2>
    <div className="ab-menu-label">Menu</div><nav className="ab-menu" aria-label="Agent Builder sections">
-    {[['canvas','🕸 Workflow canvas'],['configure','⚙ Configure agent'],['test','💬 Test chat'],['tasks','🎓 Mini tasks (5)']].map(([v,l])=><button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={()=>setSection(v)}>{l}</button>)}
+    {([['canvas','🕸 Workflow canvas'],['configure','⚙ Configure agent'],['test','💬 Test chat'],['tasks','🎓 Mini tasks (5)']] as [string,string][]).filter(([v])=>!actual||v!=='tasks').map(([v,l])=><button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={()=>setSection(v)}>{l}</button>)}
    </nav>
-   <label>Mode<select value={mode} onChange={e=>switchMode(e.target.value as any)}>
-    <option value="guided">Guided starter</option><option value="independent">Independent clean</option></select></label>
+   {!scenario&&<label>Mode<select value={mode} onChange={e=>switchMode(e.target.value as any)}>
+    <option value="guided">Guided starter</option><option value="independent">Independent clean</option></select></label>}
    <div className="ab-meter"><b>{sc.score}/100</b><div><i style={{width:sc.score+'%'}}/></div>
-    {Object.entries(sc.parts).map(([k,v])=><p key={k}><span>{k.replace('_',' ')}</span><b>{v}</b></p>)}</div>
-   <p className="ab-note">Tasks passed {passed.length}/5 · Tools {ws.tools.length} · Memory {ws.memory}</p>
+    {!actual&&Object.entries(sc.parts).map(([k,v])=><p key={k}><span>{k.replace('_',' ')}</span><b>{v}</b></p>)}</div>
+   <p className="ab-note">{!actual&&<>Tasks passed {passed.length}/5 · </>}Tools {ws.tools.length} · Memory {ws.memory}</p>
    <button className="ab-primary" onClick={()=>{setSection('test');runTest()}}>▶ Test run</button>
   </aside>
  </div>;

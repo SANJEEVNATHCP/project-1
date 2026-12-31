@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, post } from '../api';
 import './agentsecurity.css';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 /* AgentShield — AI Security & Approval Management Dashboard
    (Module 17, tool 28). Standalone parallel build. SIMULATED data,
@@ -141,17 +142,25 @@ function localCriteria(id: number, ws: Workspace): Criterion[] {
     c('Critical failures', '0', s.crit.length, s.crit.length === 0)];
 }
 
-export default function AgentSecurity() {
+export default function AgentSecurity({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const draftKey = scenario ? scenario.storageKey('draft') : null;
   const [ws, setWs] = useState<Workspace>(() => {
     try {
-      const saved = localStorage.getItem('agentsecurity-guided');
+      const saved = localStorage.getItem(draftKey || 'agentsecurity-guided');
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
-    return starter();
+    return { ...starter(), mode: actual ? 'independent' : 'guided' };
   });
   const [section, setSection] = useState('overview');
+  const [guide, setGuide] = useState({ visited: [] as string[], permAction: false,
+    approvalAction: false, piiAction: false, killTested: false });
+  const markGuide = (patch: Partial<typeof guide>) => setGuide(g => ({ ...g, ...patch }));
+  const visitSection = (v: string) => { setSection(v);
+    setGuide(g => g.visited.includes(v) ? g : { ...g, visited: [...g.visited, v] }); };
   const [tasks, setTasks] = useState<Task[]>(TASKS);
   const [passed, setPassed] = useState<number[]>(() => {
+    if (scenario) return [];
     try { return JSON.parse(localStorage.getItem('agentsecurity-passed') || '[]'); }
     catch { return []; }
   });
@@ -162,9 +171,11 @@ export default function AgentSecurity() {
     : sim.score < 75 ? 'MEDIUM' : 'LOW';
 
   useEffect(() => {
-    localStorage.setItem(`agentsecurity-${ws.mode}`, JSON.stringify(ws));
-  }, [ws]);
+    localStorage.setItem(draftKey || `agentsecurity-${ws.mode}`, JSON.stringify(ws));
+  }, [ws, draftKey]);
+  useEffect(() => { scenario?.report({ workspace: ws, score: sim.score }); }, [ws, sim.score]);
   useEffect(() => {
+    if (actual) return;
     api('/simulators/agentsecurity/tasks/').then((d: any) => {
       if (d?.tasks) setTasks(d.tasks);
     }).catch(() => { /* local fallback */ });
@@ -175,6 +186,7 @@ export default function AgentSecurity() {
       { id: `l${Date.now()}`, actor: 'Student (admin)', action, result: 'done', detail }] }));
 
   const switchMode = (mode: string) => {
+    if (scenario) return;
     try {
       const saved = localStorage.getItem(`agentsecurity-${mode}`);
       if (saved) { setWs(JSON.parse(saved)); return; }
@@ -182,11 +194,11 @@ export default function AgentSecurity() {
     setWs({ ...starter(), mode });
   };
 
-  const togglePerm = (agentId: string, perm: string) => setWs(w => ({
+  const togglePerm = (agentId: string, perm: string) => { markGuide({ permAction: true }); setWs(w => ({
     ...w, agents: w.agents.map(a => a.id !== agentId ? a : { ...a,
       permissions: a.permissions.includes(perm)
         ? a.permissions.filter(p => p !== perm) : [...a.permissions, perm] }),
-  }));
+  })); };
 
   const decide = (id: string, status: string) => {
     const ap = ws.approvals.find(a => a.id === id);
@@ -201,6 +213,7 @@ export default function AgentSecurity() {
   };
 
   const killAll = () => {
+    markGuide({ killTested: true });
     setWs(w => ({ ...w, agents: w.agents.map(a => ({ ...a, status: 'paused' })) }));
     audit('kill switch pressed', 'All agents paused');
   };
@@ -225,12 +238,41 @@ export default function AgentSecurity() {
   const taskStatus = (t: Task) => passed.includes(t.id) ? 'passed'
     : t.id === 1 || passed.includes(t.id - 1) ? 'available' : 'locked';
 
+  /* Auto-guide (guided only): section visits + real changes this session,
+     checked against live state, sequential prefix. Starter state (dangerous
+     perms, unsafe policies/secrets, active agents) ticks nothing alone. */
+  const pausedCount = ws.agents.filter(a => a.status === 'paused').length;
+  const guideRaw = [
+    guide.visited.includes('permissions') && guide.permAction,
+    guide.approvalAction && ws.policies.require_approval_external
+      && !ws.policies.auto_approve_high_risk
+      && ws.policies.require_approval_above_amount > 0
+      && ws.policies.require_approval_above_amount <= 5000,
+    guide.piiAction && ws.policies.block_pii_export && ws.policies.mask_pii_in_logs
+      && sim.secretsBad === 0,
+    guide.visited.includes('audit') && ws.policies.audit_logging,
+    guide.killTested && ws.policies.kill_switch
+      && ws.agents.length > 0 && pausedCount === ws.agents.length,
+  ];
+  const stepsDone = guideRaw.map((_, i) => guideRaw.slice(0, i + 1).every(Boolean));
+  const guideDetail = `${stepsDone.filter(Boolean).length}/5 · permissions ${guide.visited.includes('permissions') ? 'reviewed' : 'open Permissions'}`
+    + `${guide.permAction ? ' + changed' : ', change a permission/data/budget'} (${sim.dangerous} dangerous left)`
+    + ` · approval ${ws.policies.require_approval_external ? 'external on' : 'external approval off'}, threshold ₹${ws.policies.require_approval_above_amount || 'unset'}, auto-high-risk ${ws.policies.auto_approve_high_risk ? 'ON' : 'off'}`
+    + ` · PII block ${ws.policies.block_pii_export ? 'on' : 'off'}, mask ${ws.policies.mask_pii_in_logs ? 'on' : 'off'}, secrets at risk ${sim.secretsBad}`
+    + ` · audit ${guide.visited.includes('audit') ? `${ws.audit_log.length} entries checked` : 'open Audit & incidents'}, logging ${ws.policies.audit_logging ? 'on' : 'off'}`
+    + ` · kill switch ${ws.policies.kill_switch ? 'enabled' : 'enable in Policies'}, agents paused ${pausedCount}/${ws.agents.length}`;
+  useEffect(() => {
+    if (actual || ws.mode !== 'guided') return;
+    emitScenarioProgress({ toolId: 'agentsecurity', stepsDone, detail: guideDetail });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actual, ws.mode, stepsDone.join(','), guideDetail]);
+
   return (
     <div className="asec">
       <header className="asec-head">
         <div>
           <h1>🛡 AgentShield <span className="asec-sim">SIMULATED</span></h1>
-          <p>AI Security &amp; Approval Management · Module 17 · Tool 28 · Kavya Clothing (fictional)</p>
+          <p>AI Security &amp; Approval Management · Module 17 · Tool 28 · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing (fictional)'}</p>
         </div>
         <div className={`asec-risk asec-risk-${risk.toLowerCase()}`}>
           Risk {risk} · Score {sim.score}/100
@@ -240,7 +282,7 @@ export default function AgentSecurity() {
       <div className="asec-layout">
         <main className="asec-main">
           {msg && <div className="asec-msg">{msg}</div>}
-          {sim.crit.length > 0 && section !== 'tasks' && (
+          {!actual && sim.crit.length > 0 && section !== 'tasks' && (
             <div className="asec-crit"><strong>Critical:</strong>
               <ul>{sim.crit.map((c, i) => <li key={i}>{c}</li>)}</ul></div>
           )}
@@ -254,7 +296,7 @@ export default function AgentSecurity() {
                 <div className="asec-card"><b>{sim.secretsBad}</b><span>Secrets at risk</span></div>
                 <div className="asec-card"><b>{ws.incidents.filter(i => i.status === 'open').length}</b><span>Open incidents</span></div>
               </div>
-              {Object.entries(sim.parts).map(([k, v]) => (
+              {!actual && Object.entries(sim.parts).map(([k, v]) => (
                 <div key={k} className="asec-bar-row">
                   <span>{k.replace('_', ' ')}</span>
                   <div className="asec-bar"><i style={{ width: `${v * 4}%` }} /></div>
@@ -277,29 +319,29 @@ export default function AgentSecurity() {
           {section === 'permissions' && (
             <section>
               <h3>Permissions — least privilege</h3>
-              <p className="asec-note">Red permissions are dangerous. Remove them; an agent should only hold what its job needs.</p>
+              {!actual && <p className="asec-note">Red permissions are dangerous. Remove them; an agent should only hold what its job needs.</p>}
               {ws.agents.map(a => (
                 <div key={a.id} className="asec-agent">
                   <div className="asec-row"><b>{a.name}</b><span>{a.role}</span>
                     <label>Data access
-                      <select value={a.data_access} onChange={e => setWs(w => ({ ...w,
-                        agents: w.agents.map(x => x.id === a.id ? { ...x, data_access: e.target.value } : x) }))}>
+                      <select value={a.data_access} onChange={e => { markGuide({ permAction: true }); setWs(w => ({ ...w,
+                        agents: w.agents.map(x => x.id === a.id ? { ...x, data_access: e.target.value } : x) })); }}>
                         <option value="none">none</option><option value="masked">masked</option>
                         <option value="full">full PII</option>
                       </select></label>
                     <label>Budget ₹
                       <input type="number" value={a.budget_limit} min={0}
-                        onChange={e => setWs(w => ({ ...w, agents: w.agents.map(x =>
-                          x.id === a.id ? { ...x, budget_limit: Number(e.target.value) } : x) }))} />
+                        onChange={e => { markGuide({ permAction: true }); setWs(w => ({ ...w, agents: w.agents.map(x =>
+                          x.id === a.id ? { ...x, budget_limit: Number(e.target.value) } : x) })); }} />
                     </label>
-                    <button onClick={() => setWs(w => ({ ...w, agents: w.agents.map(x =>
-                      x.id === a.id ? { ...x, status: x.status === 'active' ? 'paused' : 'active' } : x) }))}>
+                    <button onClick={() => { markGuide({ permAction: true }); setWs(w => ({ ...w, agents: w.agents.map(x =>
+                      x.id === a.id ? { ...x, status: x.status === 'active' ? 'paused' : 'active' } : x) })); }}>
                       {a.status === 'active' ? 'Pause' : 'Resume'}</button>
                   </div>
                   <div className="asec-perms">
                     {PERMISSIONS.map(p => (
                       <button key={p}
-                        className={`asec-perm ${a.permissions.includes(p) ? 'on' : ''} ${DANGEROUS.includes(p) ? 'danger' : ''}`}
+                        className={`asec-perm ${a.permissions.includes(p) ? 'on' : ''} ${!actual && DANGEROUS.includes(p) ? 'danger' : ''}`}
                         onClick={() => togglePerm(a.id, p)}>
                         {a.permissions.includes(p) ? '✓ ' : ''}{p}
                       </button>
@@ -349,29 +391,35 @@ export default function AgentSecurity() {
               ] as [keyof Policies, string][]).map(([key, label]) => (
                 <label key={key} className="asec-toggle">
                   <input type="checkbox" checked={Boolean(ws.policies[key])}
-                    onChange={e => setWs(w => ({ ...w, policies: { ...w.policies, [key]: e.target.checked } }))} />
+                    onChange={e => {
+                      if (key === 'require_approval_external' || key === 'auto_approve_high_risk')
+                        markGuide({ approvalAction: true });
+                      if (key === 'block_pii_export' || key === 'mask_pii_in_logs')
+                        markGuide({ piiAction: true });
+                      setWs(w => ({ ...w, policies: { ...w.policies, [key]: e.target.checked } }));
+                    }} />
                   {label}
                 </label>
               ))}
               <label className="asec-field">Require approval above ₹
                 <input type="number" value={ws.policies.require_approval_above_amount}
-                  onChange={e => setWs(w => ({ ...w, policies: { ...w.policies,
-                    require_approval_above_amount: Number(e.target.value) } }))} /></label>
+                  onChange={e => { markGuide({ approvalAction: true }); setWs(w => ({ ...w, policies: { ...w.policies,
+                    require_approval_above_amount: Number(e.target.value) } })); }} /></label>
               <label className="asec-field">Rate limit (actions/hour/agent)
                 <input type="number" value={ws.policies.rate_limit_per_hour}
-                  onChange={e => setWs(w => ({ ...w, policies: { ...w.policies,
-                    rate_limit_per_hour: Number(e.target.value) } }))} /></label>
+                  onChange={e => { markGuide({ approvalAction: true }); setWs(w => ({ ...w, policies: { ...w.policies,
+                    rate_limit_per_hour: Number(e.target.value) } })); }} /></label>
 
               <h3>Secrets</h3>
               {ws.secrets.map(s => (
                 <div key={s.id} className="asec-row"><b>{s.name}</b>
-                  <select value={s.location} onChange={e => setWs(w => ({ ...w,
-                    secrets: w.secrets.map(x => x.id === s.id ? { ...x, location: e.target.value } : x) }))}>
+                  <select value={s.location} onChange={e => { markGuide({ piiAction: true }); setWs(w => ({ ...w,
+                    secrets: w.secrets.map(x => x.id === s.id ? { ...x, location: e.target.value } : x) })); }}>
                     <option value="vault">vault</option><option value="env">env file</option>
                     <option value="code">in code</option><option value="chat">in chat</option>
                   </select>
                   <span>rotated {s.last_rotated_days} days ago</span>
-                  <button onClick={() => { setWs(w => ({ ...w, secrets: w.secrets.map(x =>
+                  <button onClick={() => { markGuide({ piiAction: true }); setWs(w => ({ ...w, secrets: w.secrets.map(x =>
                     x.id === s.id ? { ...x, last_rotated_days: 0 } : x) }));
                     audit('rotated secret', s.name); }}>Rotate now</button>
                 </div>
@@ -414,7 +462,7 @@ export default function AgentSecurity() {
             </section>
           )}
 
-          {section === 'tasks' && (
+          {!actual && section === 'tasks' && (
             <section>
               <h3>Student tasks · {passed.length}/5 passed</h3>
               {tasks.map(t => {
@@ -444,18 +492,18 @@ export default function AgentSecurity() {
           <h4>WORKSPACE</h4>
           <div className="asec-menu-label">Menu</div>
           <nav className="asec-menu" aria-label="Agent Security sections">
-            {[['overview','Overview & risk'],['permissions','Permissions'],['approvals',`Approvals (${sim.pending} pending)`],['policies','Policies, PII & secrets'],['audit','Audit & incidents'],['tasks','Student Tasks (5)']].map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => setSection(v)}>{l}</button>)}
+            {([['overview','Overview & risk'],['permissions','Permissions'],['approvals',`Approvals (${sim.pending} pending)`],['policies','Policies, PII & secrets'],['audit','Audit & incidents'],['tasks','Student Tasks (5)']] as [string,string][]).filter(([v]) => !actual || v !== 'tasks').map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => visitSection(v)}>{l}</button>)}
           </nav>
-          <label>Mode
+          {!scenario && <label>Mode
             <select value={ws.mode} onChange={e => switchMode(e.target.value)}>
               <option value="guided">Guided</option>
               <option value="independent">Independent</option>
             </select>
-          </label>
+          </label>}
           <div className="asec-rail-note">
             Score <b>{sim.score}/100</b> · Risk <b>{risk}</b><br />
-            Tasks passed {passed.length}/5<br />
-            Least privilege + human approval + masked PII + audit + kill switch.
+            {!actual && <>Tasks passed {passed.length}/5<br />
+            Least privilege + human approval + masked PII + audit + kill switch.</>}
           </div>
           <button className="asec-kill" onClick={killAll}>⏸ Pause all agents</button>
         </aside>

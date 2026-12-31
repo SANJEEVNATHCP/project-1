@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import { api, post } from './api';
 import './adlab.css';
 import './taglab.css';
@@ -15,7 +16,7 @@ type TriggerType = 'consent_init' | 'init' | 'page_view' | 'dom_ready' | 'window
   'click_links' | 'form_submit' | 'scroll_depth' | 'element_visibility' | 'custom_event' | 'timer';
 type VarType = 'data_layer' | 'constant' | 'lookup' | 'url';
 
-interface Scenario {
+interface TagScenario {
   brand: string; container_id: string; ga4_id: string; ads_id: string;
   conversion_label: string; aov: number;
   pages?: unknown; builtin_variables?: unknown; tag_types?: unknown; trigger_types?: unknown;
@@ -60,7 +61,7 @@ interface TaskDef {
 }
 interface Version { id: string; name: string; description: string; ts: string; mode: Mode; container: Container }
 
-const FALLBACK_SCENARIO: Scenario = {
+const FALLBACK_SCENARIO: TagScenario = {
   brand: 'Practice Brand — Kurtis Store (simulated)', container_id: 'GTM-TAGLAB1',
   ga4_id: 'G-TAGLAB01', ads_id: 'AW-123456789', conversion_label: 'purchase_label_sim', aov: 1499,
 };
@@ -154,11 +155,11 @@ function makeVariable(partial: Partial<Variable> = {}): Variable {
 }
 
 /** Defensive normalisation: backend / old drafts may vary slightly in shape. */
-function normalizeContainer(raw: any, mode: Mode, scenario: Scenario): Container {
+function normalizeContainer(raw: any, mode: Mode, tagScenario: TagScenario): Container {
   const c = raw && typeof raw === 'object' ? raw : {};
-  const base = cleanContainer(mode, scenario);
+  const base = cleanContainer(mode, tagScenario);
   return {
-    name: str(c.name, base.name), container_id: str(c.container_id, scenario.container_id),
+    name: str(c.name, base.name), container_id: str(c.container_id, tagScenario.container_id),
     mode: c.mode === 'independent' || c.mode === 'guided' ? c.mode : mode,
     previewed: Boolean(c.previewed),
     published_version: c.published_version && typeof c.published_version === 'object'
@@ -200,15 +201,20 @@ function normalizeContainer(raw: any, mode: Mode, scenario: Scenario): Container
   };
 }
 
-function cleanContainer(mode: Mode, s: Scenario): Container {
+function cleanContainer(mode: Mode, s: TagScenario): Container {
   return { name: 'Practice Brand — Web', container_id: s.container_id, mode, previewed: false,
     published_version: null,
     consent: { defaults: { ad_storage: 'denied', analytics_storage: 'denied' }, mode: 'basic' },
     builtin_variables: ['Page URL', 'Page Path', 'Event'], tags: [], triggers: [], variables: [] };
 }
 
+function actualContainer(b: ScenarioContext['business'], s: TagScenario): Container {
+  const c = cleanContainer('independent', s);
+  c.name = `${b.name} — Web`;
+  return c;
+}
 /** Guided starter: Google tag + Conversion Linker prebuilt, with hints in UI. */
-function guidedStarter(s: Scenario): Container {
+function guidedStarter(s: TagScenario): Container {
   const c = cleanContainer('guided', s);
   const init = makeTrigger({ name: 'Initialization - All Pages', type: 'init' });
   const allPages = makeTrigger({ name: 'All Pages', type: 'page_view' });
@@ -230,7 +236,7 @@ function dlvSet(): Variable[] {
   ];
 }
 
-function brokenContainer(s: Scenario): Container {
+function brokenContainer(s: TagScenario): Container {
   const c = guidedStarter(s);
   const allPages = c.triggers.find(t => t.type === 'page_view')!;
   const init = c.triggers.find(t => t.type === 'init')!;
@@ -256,7 +262,7 @@ function brokenContainer(s: Scenario): Container {
 }
 
 /** Starter container per task: prerequisites built, the task's own piece missing. */
-function taskStarter(taskId: number, s: Scenario): Container {
+function taskStarter(taskId: number, s: TagScenario): Container {
   if (taskId === 10) return cleanContainer('independent', s);
   if (taskId === 8) return brokenContainer(s);
   if (taskId === 1) {
@@ -286,7 +292,7 @@ function taskStarter(taskId: number, s: Scenario): Container {
   return c;
 }
 
-function loadDraft(mode: Mode, s: Scenario): Container {
+function loadDraft(mode: Mode, s: TagScenario): Container {
   try {
     const raw = localStorage.getItem(`taglab-draft-${mode}-v1`);
     if (raw) return normalizeContainer(JSON.parse(raw), mode, s);
@@ -460,21 +466,39 @@ function JsonBlock({ title, data }: { title: string; data: any }) {
 }
 
 /* ---------- main component ---------- */
-export default function TagLab() {
-  const [scenario, setScenario] = useState<Scenario>(FALLBACK_SCENARIO);
-  const [scenarioLive, setScenarioLive] = useState(false);
-  const [mode, setMode] = useState<Mode>(() =>
-    localStorage.getItem('taglab-mode') === 'independent' ? 'independent' : 'guided');
-  const [container, setContainer] = useState<Container>(() =>
-    loadDraft(localStorage.getItem('taglab-mode') === 'independent' ? 'independent' : 'guided', FALLBACK_SCENARIO));
+export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const [tagScenario, setTagScenario] = useState<TagScenario>(FALLBACK_SCENARIO);
+  const [tagScenarioLive, setTagScenarioLive] = useState(false);
+  const [mode, setMode] = useState<Mode>(() => scenario
+    ? (actual ? 'independent' : 'guided')
+    : localStorage.getItem('taglab-mode') === 'independent' ? 'independent' : 'guided');
+  const [container, setContainer] = useState<Container>(() => {
+    if (!scenario) return loadDraft(
+      localStorage.getItem('taglab-mode') === 'independent' ? 'independent' : 'guided',
+      FALLBACK_SCENARIO);
+    try {
+      const raw = localStorage.getItem(scenario.storageKey('draft'));
+      if (raw) return { ...normalizeContainer(JSON.parse(raw),
+        actual ? 'independent' : 'guided', FALLBACK_SCENARIO),
+        mode: actual ? 'independent' as Mode : 'guided' as Mode };
+    } catch { /* fresh */ }
+    return actual ? actualContainer(scenario.business, FALLBACK_SCENARIO)
+      : guidedStarter(FALLBACK_SCENARIO);
+  });
   const [view, setView] = useState<View>('overview');
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState('');
   const [selTag, setSelTag] = useState<string | null>(null);
+  /* Tags the student actually opened in the editor this session. The guided
+     starter prebuilds a GA4 tag, so its mere presence must not tick the
+     guide step — opening/configuring it (or building a non-seed one) does. */
+  const [visitedTagIds, setVisitedTagIds] = useState<string[]>([]);
   const [selTrigger, setSelTrigger] = useState<string | null>(null);
   const [selVar, setSelVar] = useState<string | null>(null);
   const [tagSearch, setTagSearch] = useState('');
-  const [installed, setInstalled] = useState(() => localStorage.getItem('taglab-installed') === '1');
+  const [installed, setInstalled] = useState(() =>
+    !scenario && localStorage.getItem('taglab-installed') === '1');
   const [showSnippet, setShowSnippet] = useState(false);
 
   /* preview store session */
@@ -485,11 +509,15 @@ export default function TagLab() {
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [selEvent, setSelEvent] = useState(0);
   const [previewNotes, setPreviewNotes] = useState<{ critical: any[]; warnings: any[] }>({ critical: [], warnings: [] });
+  /* Tags seen firing in the last successful Preview evaluation this session.
+     container.previewed alone is not proof any tag actually fired. */
+  const [previewFiredCount, setPreviewFiredCount] = useState(0);
   const [submitResult, setSubmitResult] = useState<any>(null);
   const orderCount = useRef(0);
 
   /* versions + publish */
   const [versions, setVersions] = useState<Version[]>(() => {
+    if (scenario) return [];
     try { const r = JSON.parse(localStorage.getItem('taglab-versions-v1') || '[]'); if (Array.isArray(r)) return r; } catch { /* ignore */ }
     return [];
   });
@@ -502,9 +530,11 @@ export default function TagLab() {
   const [tasks, setTasks] = useState<TaskDef[]>(FALLBACK_TASKS);
   const [tasksLive, setTasksLive] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<number | null>(() => {
+    if (scenario) return null;
     const n = Number(localStorage.getItem('taglab-active-task')); return n > 0 ? n : null;
   });
   const [progress, setProgress] = useState<Record<number, { passed: boolean; best_score: number; xp: number }>>(() => {
+    if (scenario) return {};
     try { return JSON.parse(localStorage.getItem('taglab-task-progress-v1') || '{}'); } catch { return {}; }
   });
   const [gradeResult, setGradeResult] = useState<any>(null);
@@ -518,7 +548,7 @@ export default function TagLab() {
   useEffect(() => {
     api<any>('/simulators/taglab/scenario/')
       .then(d => {
-        const s: Scenario = { ...FALLBACK_SCENARIO,
+        const s: TagScenario = { ...FALLBACK_SCENARIO,
           brand: str(d?.brand || d?.business, FALLBACK_SCENARIO.brand),
           container_id: str(d?.container_id, FALLBACK_SCENARIO.container_id),
           ga4_id: str(d?.ga4_id || d?.measurement_id, FALLBACK_SCENARIO.ga4_id),
@@ -527,7 +557,7 @@ export default function TagLab() {
           aov: Number(d?.aov ?? d?.aov_inr) || FALLBACK_SCENARIO.aov,
           pages: d?.pages, builtin_variables: d?.builtin_variables,
           tag_types: d?.tag_types, trigger_types: d?.trigger_types };
-        setScenario(s); setScenarioLive(true);
+        setTagScenario(s); setTagScenarioLive(true);
         /* swap fallback fictional IDs in the current draft for scenario IDs */
         setContainer(prev => {
           let text = JSON.stringify(prev);
@@ -539,9 +569,10 @@ export default function TagLab() {
           return normalizeContainer(JSON.parse(text), prev.mode, s);
         });
       })
-      .catch(() => setScenarioLive(false));
+      .catch(() => setTagScenarioLive(false));
   }, []);
   useEffect(() => {
+    if (scenario) return;
     api<any>('/simulators/taglab/tasks/')
       .then(d => {
         const list = normalizeTasks(d);
@@ -560,14 +591,71 @@ export default function TagLab() {
       .catch(() => setTasksLive(false));
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(`taglab-draft-${mode}-v1`, JSON.stringify(container)); } catch { /* ignore */ }
-  }, [container, mode]);
+    try { localStorage.setItem(
+      scenario ? scenario.storageKey('draft') : `taglab-draft-${mode}-v1`,
+      JSON.stringify(container)); } catch { /* ignore */ }
+  }, [container, mode]); // eslint-disable-line
+  const reportRef = useRef(scenario?.report);
+  reportRef.current = scenario?.report;
   useEffect(() => {
-    try { localStorage.setItem('taglab-versions-v1', JSON.stringify(versions)); } catch { /* ignore */ }
-  }, [versions]);
+    reportRef.current?.({ workspace: { ...container, events }, score: health });
+  }, [container, events]); // eslint-disable-line
+
+  /* ----- auto-guide progress: read real work, no manual checkboxes -----
+     Guide steps: 1 GA4 configuration tag · 2 cart + purchase triggers ·
+     3 dataLayer variables · 4 Preview verifies tags fire ·
+     5 publish version with consent settings.
+     The guided starter prebuilds the GA4 tag, so step 1 additionally needs
+     a student action: opening that tag in the editor, or a GA4 tag that
+     differs from the seed template (built/edited by the student, incl. in
+     a restored draft). Steps 2/3/5 are absent from the seed, so real
+     container state (incl. restored student work) proves them. Step 4
+     needs a successful Preview this session where a tag actually fired;
+     any later edit clears container.previewed, so it un-ticks until the
+     student re-previews. */
   useEffect(() => {
-    try { localStorage.setItem('taglab-task-progress-v1', JSON.stringify(progress)); } catch { /* ignore */ }
-  }, [progress]);
+    if (selTag) setVisitedTagIds(prev => (prev.includes(selTag) ? prev : [...prev, selTag]));
+  }, [selTag]);
+  useEffect(() => {
+    if (scenario?.mode !== 'guided') return;
+    const c = container;
+    const triggerType = (id: string) => c.triggers.find(t => t.id === id)?.type;
+    const ga4Tags = c.tags.filter(t => t.type === 'google_tag' && !t.paused &&
+      t.fields.destination_id.trim() !== '' &&
+      t.firing_triggers.some(id => triggerType(id) === 'init' || triggerType(id) === 'page_view'));
+    const isSeedGa4Tag = (t: Tag) => t.name === 'Google tag - GA4' &&
+      (t.fields.destination_id === '{{CONST - GA4 ID}}' ||
+        t.fields.destination_id === tagScenario.ga4_id ||
+        t.fields.destination_id === FALLBACK_SCENARIO.ga4_id) &&
+      t.firing_triggers.length === 1 && triggerType(t.firing_triggers[0]) === 'init';
+    const step1 = ga4Tags.some(t => visitedTagIds.includes(t.id) || !isSeedGa4Tag(t));
+    const cartTrigger = c.triggers.some(t => t.type === 'custom_event' && t.event_name === 'add_to_cart');
+    const purchaseTrigger = c.triggers.some(t => t.type === 'custom_event' && t.event_name === 'purchase');
+    const dlvCount = c.variables.filter(v => v.type === 'data_layer' && v.key.trim() !== '').length;
+    const consentOk = ['denied', 'granted'].includes(c.consent.defaults.ad_storage) &&
+      ['denied', 'granted'].includes(c.consent.defaults.analytics_storage);
+    const stepsDone = [
+      step1,
+      cartTrigger && purchaseTrigger,
+      dlvCount >= 2,
+      c.previewed && previewFiredCount > 0,
+      Boolean(c.published_version?.name) && consentOk,
+    ];
+    emitScenarioProgress({ toolId: 'taglab', stepsDone,
+      detail: `${stepsDone.filter(Boolean).length}/5 done · GA4 tag ${step1 ? 'configured ✓' : 'not yet'} · ` +
+        `triggers add_to_cart ${cartTrigger ? '✓' : '○'} purchase ${purchaseTrigger ? '✓' : '○'} · ` +
+        `${dlvCount} dataLayer variable${dlvCount === 1 ? '' : 's'} · ` +
+        (c.previewed ? `preview fired ${previewFiredCount} tag${previewFiredCount === 1 ? '' : 's'}` : 'not previewed') +
+        (c.published_version?.name
+          ? ` · published “${c.published_version.name}” (consent ad=${c.consent.defaults.ad_storage}, analytics=${c.consent.defaults.analytics_storage})`
+          : ' · not published') });
+  }, [scenario?.mode, container, visitedTagIds, previewFiredCount, tagScenario.ga4_id]);
+  useEffect(() => {
+    if (!scenario) try { localStorage.setItem('taglab-versions-v1', JSON.stringify(versions)); } catch { /* ignore */ }
+  }, [versions]); // eslint-disable-line
+  useEffect(() => {
+    if (!scenario) try { localStorage.setItem('taglab-task-progress-v1', JSON.stringify(progress)); } catch { /* ignore */ }
+  }, [progress]); // eslint-disable-line
 
   /* ----- container editing ----- */
   /** Any container edit invalidates the previous preview proof. */
@@ -577,10 +665,10 @@ export default function TagLab() {
     setContainer(prev => { const next = fn(clone(prev)); next.mode = prev.mode; return next; });
 
   function switchMode(m: Mode) {
-    if (m === mode) return;
+    if (scenario || m === mode) return;
     try { localStorage.setItem(`taglab-draft-${mode}-v1`, JSON.stringify(container)); } catch { /* ignore */ }
     localStorage.setItem('taglab-mode', m);
-    const next = loadDraft(m, scenario);
+    const next = loadDraft(m, tagScenario);
     setMode(m); setContainer(next); setConsent({ ...next.consent.defaults });
     setSelTag(null); setSelTrigger(null); setSelVar(null); setSubmitResult(null);
     setToast(m === 'guided'
@@ -588,7 +676,10 @@ export default function TagLab() {
       : 'Independent mode: clean container, brief only. Publishing without Preview is a critical failure.');
   }
   function resetDraft() {
-    const fresh = mode === 'guided' ? guidedStarter(scenario) : cleanContainer('independent', scenario);
+    const fresh = actual && scenario
+      ? actualContainer(scenario.business, tagScenario)
+      : mode === 'guided' ? guidedStarter(tagScenario)
+      : cleanContainer('independent', tagScenario);
     setContainer(fresh); setConsent({ ...fresh.consent.defaults });
     setSelTag(null); setSelTrigger(null); setSelVar(null); setSubmitResult(null);
     setToast(mode === 'guided' ? 'Guided starter restored.' : 'Container cleared.');
@@ -656,10 +747,10 @@ export default function TagLab() {
       ...lifecycle('thankyou', consent),
       { type: 'custom_event', page: 'thankyou', path: pagePath('thankyou'),
         event_name: 'purchase', event: 'purchase', consent: { ...consent },
-        data: { event: 'purchase', ecommerce: { transaction_id: txn, value: scenario.aov,
-          currency: 'INR', items: [{ item_id: 'KURTI-01', item_name: 'Cotton Kurti', price: scenario.aov, quantity: 1 }] } } },
+        data: { event: 'purchase', ecommerce: { transaction_id: txn, value: tagScenario.aov,
+          currency: 'INR', items: [{ item_id: 'KURTI-01', item_name: 'Cotton Kurti', price: tagScenario.aov, quantity: 1 }] } } },
     ]);
-    setToast(`Order ${txn} placed — dataLayer purchase push sent (₹${scenario.aov}).`);
+    setToast(`Order ${txn} placed — dataLayer purchase push sent (₹${tagScenario.aov}).`);
   }
 
   /* ----- backend calls ----- */
@@ -670,6 +761,7 @@ export default function TagLab() {
       const r = await post('/simulators/taglab/preview/', { container, events: evs });
       const tl = normalizeTimeline(r, evs);
       if (tl.length) { setTimeline(tl); setSelEvent(tl.length - 1); }
+      setPreviewFiredCount(tl.reduce((a, e) => a + e.tags_fired.length, 0));
       setPreviewNotes({ critical: asArray(r?.critical_failures), warnings: asArray(r?.warnings) });
       updateKeepPreview(c => ({ ...c, previewed: true }));
       setView('preview');
@@ -713,9 +805,10 @@ export default function TagLab() {
   }
 
   function startTask(t: TaskDef) {
+    if (scenario) return;
     const m: Mode = t.id === 10 ? 'independent' : t.mode;
     localStorage.setItem('taglab-mode', m); setMode(m);
-    const starter = taskStarter(t.id, scenario);
+    const starter = taskStarter(t.id, tagScenario);
     setContainer(starter); setConsent({ ...starter.consent.defaults });
     setActiveTaskId(t.id); localStorage.setItem('taglab-active-task', String(t.id));
     setGradeResult(null); setSubmitResult(null);
@@ -771,7 +864,8 @@ export default function TagLab() {
     { key: 'triggers', label: `Triggers (${container.triggers.length})` },
     { key: 'variables', label: `Variables (${container.variables.length})` },
     { key: 'preview', label: 'Preview (store)' }, { key: 'versions', label: `Versions (${versions.length})` },
-    { key: 'tasks', label: `Tasks (${tasks.filter(t => progress[t.id]?.passed).length}/${tasks.length})` },
+    ...(scenario ? [] : [{ key: 'tasks' as View,
+      label: `Tasks (${tasks.filter(t => progress[t.id]?.passed).length}/${tasks.length})` }]),
   ];
 
   /* ---------- sub-views ---------- */
@@ -779,24 +873,25 @@ export default function TagLab() {
     return (<>
       <div className="al-pagehead"><div>
         <h2>Containers</h2>
-        <p>Account: <strong>Practice Brand</strong> · {scenario.brand}</p>
+        <p>Account: <strong>{scenario ? scenario.business.name : 'Practice Brand'}</strong> · {scenario
+          ? `${scenario.business.city} · ${scenario.business.category}` : tagScenario.brand}</p>
       </div>
       <div className="al-head-actions">
         <button className="al-btn" onClick={resetDraft}>{mode === 'guided' ? 'Restore guided starter' : 'Clear container'}</button>
       </div></div>
 
-      <div className="al-banner info">
+      {!actual && <div className="al-banner info">
         <strong>Tag = DO. Trigger = WHEN. Variable = WHAT.</strong> dataLayer = the website tells
         TagLab something happened. <strong>Preview = prove it before publish.</strong>
         {mode === 'guided' && <> Guided starter: Google tag + Conversion Linker are prebuilt — open
         Tags to see how they are wired, then build the next piece yourself.</>}
-      </div>
-      {!scenarioLive && <div className="al-banner warn">Scenario service not reachable — using built-in
+      </div>}
+      {!tagScenarioLive && <div className="al-banner warn">Scenario service not reachable — using built-in
         simulated IDs ({FALLBACK_SCENARIO.container_id}, {FALLBACK_SCENARIO.ga4_id}). Everything still works locally.</div>}
 
       <div className="al-kpis">
-        <div className="al-kpi"><span>Tracking health</span><strong>{health}/100</strong>
-          <small>{health >= 80 ? 'Healthy' : health >= 50 ? 'Needs work' : 'Broken / empty'}</small></div>
+        {!actual && <div className="al-kpi"><span>Tracking health</span><strong>{health}/100</strong>
+          <small>{health >= 80 ? 'Healthy' : health >= 50 ? 'Needs work' : 'Broken / empty'}</small></div>}
         <div className="al-kpi"><span>Tags</span><strong>{container.tags.length}</strong>
           <small>{container.tags.filter(t => t.paused).length} paused</small></div>
         <div className="al-kpi"><span>Triggers</span><strong>{container.triggers.length}</strong></div>
@@ -809,8 +904,8 @@ export default function TagLab() {
         <div className="al-card tl-container-card">
           <div className="tl-cardhead"><strong>{container.name}</strong>
             <span className="al-pill blue">Web</span></div>
-          <p className="al-muted">Container ID <code>{container.container_id}</code> · GA4 <code>{scenario.ga4_id}</code> ·
-            Ads <code>{scenario.ads_id}</code> · label <code>{scenario.conversion_label}</code> · AOV ₹{scenario.aov}</p>
+          <p className="al-muted">Container ID <code>{container.container_id}</code> · GA4 <code>{tagScenario.ga4_id}</code> ·
+            Ads <code>{tagScenario.ads_id}</code> · label <code>{tagScenario.conversion_label}</code> · AOV ₹{tagScenario.aov}</p>
           <p>{installed
             ? <span className="al-pill green">Snippet installed ✓ (simulated check)</span>
             : <span className="al-pill amber">Snippet not verified yet</span>}</p>
@@ -818,7 +913,7 @@ export default function TagLab() {
             <button className="al-btn small" onClick={() => setShowSnippet(v => !v)}>
               {showSnippet ? 'Hide install snippet' : 'View install snippet'}</button>
             <button className="al-btn small" onClick={() => {
-              setInstalled(true); localStorage.setItem('taglab-installed', '1');
+              setInstalled(true); if (!scenario) localStorage.setItem('taglab-installed', '1');
               setToast(`Simulated install check: container ${container.container_id} found on the practice store ✓`);
             }}>Run installed check</button>
             <button className="al-btn small" onClick={() => setView('preview')}>Open Preview store</button>
@@ -834,7 +929,7 @@ export default function TagLab() {
         </div>
       </div>
 
-      <div className="al-card">
+      {!actual && <div className="al-card">
         <h3>Tracking health checks</h3>
         <ul className="al-checklist">
           {healthChecks(container).map(ch => (
@@ -843,7 +938,7 @@ export default function TagLab() {
               <div><strong>{ch.label}</strong><small>{ch.points} pts</small></div>
             </li>))}
         </ul>
-      </div>
+      </div>}
 
       <div className="al-card">
         <h3>Consent settings</h3>
@@ -935,7 +1030,7 @@ export default function TagLab() {
 
           {(tag.type === 'google_tag' || tag.type === 'ga4_event') && (
             <FieldWithPicker label={tag.type === 'google_tag' ? 'Destination ID (GA4 G-… or Ads AW-…)' : 'Measurement ID'}
-              value={tag.fields.destination_id} options={varOptions} placeholder={scenario.ga4_id}
+              value={tag.fields.destination_id} options={varOptions} placeholder={tagScenario.ga4_id}
               onChange={v => setField('destination_id', v)} />)}
           {tag.type === 'ga4_event' && (
             <FieldWithPicker label="Event name (case-sensitive)" value={tag.fields.event_name}
@@ -943,10 +1038,10 @@ export default function TagLab() {
           {(tag.type === 'ads_conversion' || tag.type === 'remarketing') && (<>
             <div className="tl-grid2">
               <FieldWithPicker label="Conversion ID (numeric)" value={tag.fields.conversion_id}
-                options={varOptions} placeholder={scenario.ads_id.replace('AW-', '')}
+                options={varOptions} placeholder={tagScenario.ads_id.replace('AW-', '')}
                 onChange={v => setField('conversion_id', v)} />
               <FieldWithPicker label="Conversion label" value={tag.fields.conversion_label}
-                options={varOptions} placeholder={scenario.conversion_label}
+                options={varOptions} placeholder={tagScenario.conversion_label}
                 onChange={v => setField('conversion_label', v)} />
               <FieldWithPicker label="Conversion value" value={tag.fields.value} options={varOptions}
                 placeholder="{{DLV - ecommerce.value}}" onChange={v => setField('value', v)} />
@@ -1158,7 +1253,7 @@ export default function TagLab() {
               onChange={e => setVar(x => { x.default = e.target.value; })} /></label>
           </div>)}
           {v.type === 'constant' && (
-            <label>Constant value<input value={v.value} placeholder={scenario.ga4_id}
+            <label>Constant value<input value={v.value} placeholder={tagScenario.ga4_id}
               onChange={e => setVar(x => { x.value = e.target.value; })} /></label>)}
           {v.type === 'url' && (<div className="tl-grid2">
             <label>URL component
@@ -1230,13 +1325,13 @@ export default function TagLab() {
             <p className="al-muted">Every action here streams an event into the Preview timeline →</p>
           </>)}
           {storePage === 'product' && (<>
-            <h3>Cotton Kurti — ₹{scenario.aov}</h3>
+            <h3>Cotton Kurti — ₹{tagScenario.aov}</h3>
             <p>Breathable cotton, sizes S–3XL. Free shipping in India.</p>
             <label>Size<select defaultValue="M"><option>S</option><option>M</option><option>L</option><option>XL</option></select></label>
             <div className="tl-storeactions">
               <button className="tl-cta" onClick={() => customEvent('add_to_cart', {
-                ecommerce: { value: scenario.aov, currency: 'INR',
-                  items: [{ item_id: 'KURTI-01', item_name: 'Cotton Kurti', price: scenario.aov, quantity: 1 }] } })}>
+                ecommerce: { value: tagScenario.aov, currency: 'INR',
+                  items: [{ item_id: 'KURTI-01', item_name: 'Cotton Kurti', price: tagScenario.aov, quantity: 1 }] } })}>
                 Add to Cart</button>
               <button className="al-btn" onClick={() => {
                 clickEvent('Chat on WhatsApp', 'https://wa.me/919999999999', 'whatsapp-btn', 'whatsapp-cta');
@@ -1246,7 +1341,7 @@ export default function TagLab() {
           </>)}
           {storePage === 'checkout' && (<>
             <h3>Checkout</h3>
-            <p>Cotton Kurti × 1 — <strong>₹{scenario.aov}</strong> (COD available)</p>
+            <p>Cotton Kurti × 1 — <strong>₹{tagScenario.aov}</strong> (COD available)</p>
             <label>Name<input placeholder="Your name" /></label>
             <label>Phone<input placeholder="10-digit mobile" /></label>
             <label>Email<input placeholder="you@example.com" /></label>
@@ -1255,7 +1350,7 @@ export default function TagLab() {
           </>)}
           {storePage === 'thankyou' && (<>
             <h3>🎉 Thank you — order confirmed!</h3>
-            <p>The website just pushed <code>{`{event: 'purchase', ecommerce: {transaction_id, value: ${scenario.aov}, currency: 'INR', items}}`}</code> to the dataLayer. Check the timeline: did your purchase tags fire exactly once?</p>
+            <p>The website just pushed <code>{`{event: 'purchase', ecommerce: {transaction_id, value: ${tagScenario.aov}, currency: 'INR', items}}`}</code> to the dataLayer. Check the timeline: did your purchase tags fire exactly once?</p>
             <button className="al-btn" onClick={() => gotoPage('home')}>Continue shopping</button>
           </>)}
           {storePage === 'lead' && (<>
@@ -1315,10 +1410,10 @@ export default function TagLab() {
           <button className="al-btn primary" disabled={busy === 'preview'} onClick={runPreview}>
             {busy === 'preview' ? 'Evaluating…' : '▶ Run Preview'}</button>
         </div></div>
-      {previewNotes.critical.length > 0 && (
+      {!actual && previewNotes.critical.length > 0 && (
         <div className="al-banner error"><strong>Critical failures</strong>
           <ul>{previewNotes.critical.map((x, i) => <li key={i}>{str(x?.message || x?.detail || x)}</li>)}</ul></div>)}
-      {previewNotes.warnings.length > 0 && (
+      {!actual && previewNotes.warnings.length > 0 && (
         <div className="al-banner warn"><strong>Warnings</strong>
           <ul>{previewNotes.warnings.map((x, i) => <li key={i}>{str(x?.message || x?.detail || x)}</li>)}</ul></div>)}
       <div className="tl-preview">
@@ -1383,7 +1478,7 @@ export default function TagLab() {
         <p>Publish = freeze a named version and make it live for everyone. Preview first.</p></div>
         <button className="al-btn primary" onClick={() => { setPublishOpen(true); setPubAck(false); }}>
           Submit / Publish</button></div>
-      {submitResult && (
+      {!actual && submitResult && (
         <div className="al-card">
           <h3>Last submission result</h3>
           <p>Mastery: <strong>{submitResult.mastery === true ? 'Mastered ✓'
@@ -1415,7 +1510,7 @@ export default function TagLab() {
                   <td>{v.container.tags.length} tags · {v.container.triggers.length} triggers</td>
                   <td><div className="al-rowactions">
                     <button className="al-btn small" onClick={() => {
-                      const snap = normalizeContainer(clone(v.container), mode, scenario);
+                      const snap = normalizeContainer(clone(v.container), mode, tagScenario);
                       setContainer(snap); setConsent({ ...snap.consent.defaults });
                       setToast(`Rolled back to “${v.name}”. Preview again before re-publishing.`);
                     }}>Rollback</button>
@@ -1511,17 +1606,19 @@ export default function TagLab() {
           <span className="al-logo tl-logo" aria-hidden="true">T</span>
           <div>
             <strong>TagLab Simulator</strong>
-            <small>{scenario.brand} · {container.container_id}</small>
+            <small>{scenario
+              ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`
+              : tagScenario.brand} · {container.container_id}</small>
           </div>
           <span className="al-sim-pill">SIMULATED educational data</span>
         </div>
         <div className="al-topbar-right">
-          <span className={`al-pill ${health >= 80 ? 'green' : health >= 50 ? 'amber' : 'red'}`}
-            title="Tracking health score">Health {health}/100</span>
-          <div className="al-segment" role="tablist" aria-label="Mode">
+          {!actual && <span className={`al-pill ${health >= 80 ? 'green' : health >= 50 ? 'amber' : 'red'}`}
+            title="Tracking health score">Health {health}/100</span>}
+          {!scenario && <div className="al-segment" role="tablist" aria-label="Mode">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-          </div>
+          </div>}
           <button className="al-btn" disabled={busy === 'preview'} onClick={runPreview}>
             {busy === 'preview' ? 'Evaluating…' : '▶ Preview'}</button>
           <button className="al-btn primary" onClick={() => { setPublishOpen(true); setPubAck(false); }}>
@@ -1546,8 +1643,8 @@ export default function TagLab() {
                 ? `Live: ${container.published_version.name}` : 'Nothing published'}</span></p>
             {activeTask && <p>Task {activeTask.id}: {activeTask.title}<span>+{activeTask.xp} XP · see Tasks</span></p>}
           </div>
-          <p className="al-rail-note">Tag = DO · Trigger = WHEN · Variable = WHAT.
-            Custom code is never executed here.</p>
+          {!actual && <p className="al-rail-note">Tag = DO · Trigger = WHEN · Variable = WHAT.
+            Custom code is never executed here.</p>}
         </aside>
         <main className="al-main">
           {toast && <div className="al-toast"><span>{toast}</span>
@@ -1567,8 +1664,9 @@ export default function TagLab() {
           <div className="tl-modal">
             <h3>Publish and create version</h3>
             {!container.previewed && (mode === 'independent'
-              ? <p className="al-banner error">⛔ Independent mode: publishing without Preview is a
-                  critical failure and is blocked. Run Preview first.</p>
+              ? <p className="al-banner error">{actual
+                  ? '⛔ Run Preview before publishing.'
+                  : '⛔ Independent mode: publishing without Preview is a critical failure and is blocked. Run Preview first.'}</p>
               : <p className="al-banner warn">Guided warning: this draft has not been previewed.
                   Preview proves tags fire before everyone sees them.</p>)}
             <label>Version name<input value={pubName} placeholder={`Version ${versions.length + 1} - GA4 + linker`}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, post } from '../api';
 import './apitester.css';
+import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 /* API Integration & Webhook Tester — Module 14, Tool 24.
    Postman-style workflow/theme, own branding, no vendor logo/assets.
@@ -81,20 +82,24 @@ function localScore(ws: Ws): number {
   return s;
 }
 
-export default function ApiTester() {
-  const [mode, setMode] = useState<'guided' | 'independent'>('guided');
+export default function ApiTester({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const draftKey = scenario ? scenario.storageKey('draft') : null;
+  const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
   const [ws, setWs] = useState<Ws>(() => {
-    try { return JSON.parse(localStorage.getItem('apitester-guided') || '') || STARTER; }
-    catch { return STARTER; }
+    try { return JSON.parse(localStorage.getItem(draftKey || 'apitester-guided') || '') || (actual ? CLEAN : STARTER); }
+    catch { return actual ? CLEAN : STARTER; }
   });
   const [section, setSection] = useState('request');
   const [tab, setTab] = useState('params');
   const [resp, setResp] = useState<any>(null);
   const [wh, setWh] = useState<any>(null);
   const [history, setHistory] = useState<any[]>(() => {
+    if (scenario) return [];
     try { return JSON.parse(localStorage.getItem('apitester-history') || '[]'); } catch { return []; }
   });
   const [passed, setPassed] = useState<number[]>(() => {
+    if (scenario) return [];
     try { return JSON.parse(localStorage.getItem('apitester-passed') || '[]'); } catch { return []; }
   });
   const [taskId, setTaskId] = useState(1);
@@ -102,10 +107,18 @@ export default function ApiTester() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [env, setEnv] = useState('test');
+  // Auto-guide evidence (session-only, so prefilled starter/restored draft
+  // never ticks a step on load): tabs actually opened, send outcomes in
+  // order, webhook test actually sent, history opened after a send.
+  const [visitedTabs, setVisitedTabs] = useState<string[]>([]);
+  const [outcomes, setOutcomes] = useState<{ status: number; crit: number }[]>([]);
+  const [historyChecked, setHistoryChecked] = useState(false);
 
-  useEffect(() => { localStorage.setItem(`apitester-${mode}`, JSON.stringify(ws)); }, [ws, mode]);
-  useEffect(() => { localStorage.setItem('apitester-history', JSON.stringify(history.slice(0, 30))); }, [history]);
+  useEffect(() => { localStorage.setItem(draftKey || `apitester-${mode}`, JSON.stringify(ws)); }, [ws, mode, draftKey]);
+  useEffect(() => { scenario?.report({ workspace: ws, score: localScore(ws) }); }, [ws]);
+  useEffect(() => { if (!scenario) localStorage.setItem('apitester-history', JSON.stringify(history.slice(0, 30))); }, [history, scenario]);
   useEffect(() => {
+    if (actual) return;
     api('/simulators/apitester/tasks/').then((d: any) => {
       const p = (d.tasks || []).filter((t: any) => t.status === 'passed').map((t: any) => t.id);
       if (p.length) { setPassed(p); localStorage.setItem('apitester-passed', JSON.stringify(p)); }
@@ -113,6 +126,7 @@ export default function ApiTester() {
   }, []);
 
   const switchMode = (m: 'guided' | 'independent') => {
+    if (scenario) return;
     setMode(m); setResp(null); setGrade(null);
     try { setWs(JSON.parse(localStorage.getItem(`apitester-${m}`) || '') || (m === 'guided' ? STARTER : CLEAN)); }
     catch { setWs(m === 'guided' ? STARTER : CLEAN); }
@@ -120,6 +134,25 @@ export default function ApiTester() {
   const set = (patch: Partial<Ws>) => setWs(w => ({ ...w, ...patch }));
   const setWhField = (patch: Partial<Ws['webhook']>) => setWs(w => ({ ...w, webhook: { ...w.webhook, ...patch } }));
   const score = resp?.score ?? localScore(ws);
+  // Auto-guide: real performed actions/state only, no checkbox.
+  useEffect(() => {
+    if (actual || mode !== 'guided') return;
+    const reqValid = !!ws.method && ws.headers.some(h => h.enabled && h.key && h.value)
+      && ws.auth.type !== 'none' && ws.auth.token.length >= 4;
+    const step1 = reqValid && visitedTabs.includes('headers') && visitedTabs.includes('auth');
+    const errIdx = outcomes.findIndex(o => o.status >= 400);
+    const fixed = errIdx >= 0 && outcomes.slice(errIdx + 1).some(o => o.status < 300);
+    const clean = outcomes.some(o => o.status < 300 && o.crit === 0);
+    const whValid = !!wh && ws.webhook.signing && !!ws.webhook.secret
+      && ws.webhook.url.startsWith('https://') && ws.webhook.events.length > 0;
+    const done = [step1, outcomes.length > 0, fixed || clean, whValid, historyChecked];
+    emitScenarioProgress({ toolId: 'apitester', stepsDone: done,
+      detail: `${ws.method} + ${ws.headers.filter(h => h.enabled && h.key).length} headers + ${ws.auth.type} auth (tabs opened: ${visitedTabs.join(',') || 'none'})`
+        + ` · sends: ${outcomes.map(o => o.status).join('→') || 'none'}`
+        + `${fixed ? ' · error fixed' : clean ? ' · clean 2xx, no error to fix' : ''}`
+        + ` · webhook signing ${ws.webhook.signing ? 'ON' : 'OFF'}${wh ? ', test event sent' : ''}`
+        + ` · history ${historyChecked ? `checked (${history.length} entries)` : 'not checked yet'}` });
+  }, [actual, mode, ws, visitedTabs, outcomes, wh, historyChecked, history.length]);
   const crit = resp?.critical_failures ?? localCrit(ws);
   const xp = useMemo(() => TASKS.filter(t => passed.includes(t.id)).reduce((a, t) => a + t.xp, 0), [passed]);
 
@@ -129,6 +162,7 @@ export default function ApiTester() {
     try { r = await post('/simulators/apitester/send/', { workspace: ws }); }
     catch { r = localSimulate(ws); }
     setResp(r); setBusy(false);
+    setOutcomes(o => [...o, { status: r.status, crit: (r.critical_failures || []).length }]);
     setHistory(h => [{ method: ws.method, url: ws.url, status: r.status, time_ms: r.time_ms,
                        at: new Date().toLocaleTimeString(), ws }, ...h].slice(0, 30));
   }
@@ -161,7 +195,7 @@ export default function ApiTester() {
   }
   const loadEndpoint = (m: string, p: string) => {
     set({ method: m, url: BASE + p }); setSection('request');
-    if (m === 'POST' && p === '/leads') set({ method: m, url: BASE + p, body: STARTER.body });
+    if (!actual && m === 'POST' && p === '/leads') set({ method: m, url: BASE + p, body: STARTER.body });
   };
   const rowsEditor = (kind: 'params' | 'headers') => (
     <div className="at-rows">
@@ -180,8 +214,8 @@ export default function ApiTester() {
         </div>))}
       <button className="at-add" onClick={() => set({ [kind]: [...ws[kind], { key: '', value: '', enabled: true }] } as any)}>
         + Add {kind === 'params' ? 'query param' : 'header'}</button>
-      {kind === 'headers' && <p className="at-hint">Try: Content-Type: application/json · Idempotency-Key: lead-2026-0001</p>}
-      {kind === 'params' && <p className="at-hint">Try: source=instagram, city=Coimbatore, limit=20</p>}
+      {!actual && kind === 'headers' && <p className="at-hint">Try: Content-Type: application/json · Idempotency-Key: lead-2026-0001</p>}
+      {!actual && kind === 'params' && <p className="at-hint">Try: source=instagram, city=Coimbatore, limit=20</p>}
     </div>
   );
 
@@ -191,9 +225,9 @@ export default function ApiTester() {
         <div className="at-brand"><span className="at-logo">⇄</span>
           <div><strong>ApiLab</strong><span>API Integration &amp; Webhook Tester · Module 14 · Tool 24</span></div>
         </div>
-        <span className="at-badge">SIMULATED</span>
+        {scenario && <span className="at-badge">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="at-badge">SIMULATED</span>
         <span className="at-env">Environment: <b>{env === 'test' ? 'Test (sandbox)' : 'Production (simulated)'}</b></span>
-        <span className="at-xp">{xp} XP</span>
+        {!actual && <span className="at-xp">{xp} XP</span>}
       </header>
       {msg && <div className="at-msg">{msg}</div>}
       <div className="at-layout">
@@ -212,7 +246,7 @@ export default function ApiTester() {
               {[['params', `Params (${ws.params.filter(r => r.enabled && r.key).length})`],
                 ['headers', `Headers (${ws.headers.filter(r => r.enabled && r.key).length})`],
                 ['auth', 'Authorization'], ['body', 'Body']].map(([k, label]) => (
-                <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>))}
+                <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setVisitedTabs(v => [...new Set([...v, k])]); }}>{label}</button>))}
             </div>
             <div className="at-pane">
               {tab === 'params' && rowsEditor('params')}
@@ -227,13 +261,13 @@ export default function ApiTester() {
                   {ws.auth.type !== 'none' && <label>{ws.auth.type === 'bearer' ? 'Token' : 'Key'}
                     <input value={ws.auth.token} placeholder="sk_test_…"
                            onChange={e => set({ auth: { ...ws.auth, token: e.target.value } })} /></label>}
-                  <p className="at-hint">Sent as <code>Authorization: Bearer &lt;token&gt;</code>. Use a test key while learning — never a live secret, never in the URL.</p>
+                  {!actual && <p className="at-hint">Sent as <code>Authorization: Bearer &lt;token&gt;</code>. Use a test key while learning — never a live secret, never in the URL.</p>}
                 </div>)}
               {tab === 'body' && (<>
                 <div className="at-bodykind"><span className="on">raw</span><span>JSON</span>
                   <button onClick={() => { try { set({ body: JSON.stringify(JSON.parse(ws.body), null, 2) }); } catch { setMsg('Body is not valid JSON yet.'); } }}>Beautify</button></div>
                 <textarea className="at-body" rows={9} value={ws.body} spellCheck={false}
-                          placeholder={'{\n  "name": "Priya Sharma",\n  "phone": "+919876500001"\n}'}
+                          placeholder={actual ? '{ }' : '{\n  "name": "Priya Sharma",\n  "phone": "+919876500001"\n}'}
                           onChange={e => set({ body: e.target.value })} />
               </>)}
             </div>
@@ -260,7 +294,7 @@ export default function ApiTester() {
 
           {section === 'webhooks' && (<div className="at-wh">
             <h3>Webhook subscription</h3>
-            <p className="at-hint">Your server receives an HTTP POST whenever an event happens — no polling needed.</p>
+            {!actual && <p className="at-hint">Your server receives an HTTP POST whenever an event happens — no polling needed.</p>}
             <label>Endpoint URL<input value={ws.webhook.url} placeholder="https://hooks.yourapp.example/orders"
               onChange={e => setWhField({ url: e.target.value })} /></label>
             <div className="at-events"><span>Events</span>
@@ -304,7 +338,7 @@ export default function ApiTester() {
             {!!history.length && <button className="at-add" onClick={() => setHistory([])}>Clear history</button>}
           </div>)}
 
-          {section === 'tasks' && (<div className="at-tasks">
+          {!actual && section === 'tasks' && (<div className="at-tasks">
             <h3>Mini tasks — {passed.length}/5 passed · {xp} XP</h3>
             {TASKS.map(t => {
               const locked = t.id > 1 && !passed.includes(t.id - 1) && !passed.includes(t.id);
@@ -333,13 +367,13 @@ export default function ApiTester() {
           <span className="at-rail-head">WORKSPACE</span>
           <div className="at-menu-label">Menu</div>
           <nav className="at-menu" aria-label="API Tester sections">
-            {[['request','⇄ Request Builder'],['webhooks','🪝 Webhooks'],['history',`🕘 History (${history.length})`],['tasks',`🎓 Mini Tasks (${passed.length}/5)`]].map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => setSection(v)}>{l}</button>)}
+            {([['request','⇄ Request Builder'],['webhooks','🪝 Webhooks'],['history',`🕘 History (${history.length})`],['tasks',`🎓 Mini Tasks (${passed.length}/5)`]] as [string,string][]).filter(([v]) => !actual || v !== 'tasks').map(([v,l]) => <button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={() => { setSection(v); if (v === 'history' && history.length > 0) setHistoryChecked(true); }}>{l}</button>)}
           </nav>
-          <label>Mode
+          {!scenario && <label>Mode
             <select value={mode} onChange={e => switchMode(e.target.value as any)}>
               <option value="guided">Guided (starter loaded)</option>
               <option value="independent">Independent (clean)</option>
-            </select></label>
+            </select></label>}
           <label>Environment
             <select value={env} onChange={e => setEnv(e.target.value)}>
               <option value="test">Test (sandbox)</option>
@@ -353,7 +387,7 @@ export default function ApiTester() {
             {ENDPOINTS.map(([m, p, d]) => <button key={m + p} onClick={() => loadEndpoint(m, p)}>
               <b style={{ color: MCOLOR[m] }}>{m}</b><span>{p}<small>{d}</small></span></button>)}
           </div>
-          <p className="at-hint">Simulated API. Nothing leaves this page; secrets here are demo values.</p>
+          {!actual && <p className="at-hint">Simulated API. Nothing leaves this page; secrets here are demo values.</p>}
         </aside>
       </div>
     </div>

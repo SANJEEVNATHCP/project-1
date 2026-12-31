@@ -107,36 +107,36 @@ export default function App() {
         {page === 'dashboard' && <Dashboard onOpen={goModule} onOpenSim={(p: string) => setPage(p as Page)} />}
         {page === 'module' && <ModulePage n={moduleNo} onAssess={() => setPage('assessment')} onBack={() => setPage('dashboard')} />}
         {page === 'assessment' && <AssessmentPage n={moduleNo} onBack={() => setPage('dashboard')} />}
-        {page === 'simulator' && <ScenarioFlow id="simulator" onHome={() => setPage('dashboard')}><AdLab /></ScenarioFlow>}
-        {page === 'taglab' && <ScenarioFlow id="taglab" onHome={() => setPage('dashboard')}><TagLab /></ScenarioFlow>}
-        {page === 'ga4lab' && <ScenarioFlow id="ga4lab" onHome={() => setPage('dashboard')}><Ga4Lab /></ScenarioFlow>}
-        {page === 'maillab' && <ScenarioFlow id="maillab" onHome={() => setPage('dashboard')}><MailLab /></ScenarioFlow>}
-        {page === 'posterteach' && <ScenarioFlow id="posterteach" onHome={() => setPage('dashboard')}><PosterTeach /></ScenarioFlow>}
-        {page === 'whatslab' && <ScenarioFlow id="whatslab" onHome={() => setPage('dashboard')}><WhatsLab /></ScenarioFlow>}
-        {page === 'crmlab' && <ScenarioFlow id="crmlab" onHome={() => setPage('dashboard')}><CrmLab /></ScenarioFlow>}
-        {page === 'sociallab' && <ScenarioFlow id="sociallab" onHome={() => setPage('dashboard')}><SocialLab /></ScenarioFlow>}
-        {page === 'aichat' && <ScenarioFlow id="aichat" onHome={() => setPage('dashboard')}><AiChatAssistant /></ScenarioFlow>}
-        {page === 'aiimage' && <ScenarioFlow id="aiimage" onHome={() => setPage('dashboard')}><AiImageWorkspace /></ScenarioFlow>}
-        {page === 'aicompare' && <ScenarioFlow id="aicompare" onHome={() => setPage('dashboard')}><AiToolCompare /></ScenarioFlow>}
-        {page === 'promptstudio' && <ScenarioFlow id="promptstudio" onHome={() => setPage('dashboard')}><PromptStudio /></ScenarioFlow>}
-        {page === 'prompteval' && <ScenarioFlow id="prompteval" onHome={() => setPage('dashboard')}><PromptEval /></ScenarioFlow>}
-        {page === 'promptcatalogue' && <ScenarioFlow id="promptcatalogue" onHome={() => setPage('dashboard')}><PromptCatalogue /></ScenarioFlow>}
-        {page === 'promptlibrary' && <ScenarioFlow id="promptlibrary" onHome={() => setPage('dashboard')}><PromptLibrary /></ScenarioFlow>}
-        {page === 'agentbuilder' && <ScenarioFlow id="agentbuilder" onHome={() => setPage('dashboard')}><AgentBuilder /></ScenarioFlow>}
-        {page === 'modelconfig' && <ScenarioFlow id="modelconfig" onHome={() => setPage('dashboard')}><ModelConfig /></ScenarioFlow>}
-        {page === 'workflowbuilder' && <ScenarioFlow id="workflowbuilder" onHome={() => setPage('dashboard')}><WorkflowBuilder /></ScenarioFlow>}
-        {page === 'apitester' && <ScenarioFlow id="apitester" onHome={() => setPage('dashboard')}><ApiTester /></ScenarioFlow>}
-        {page === 'aianalytics' && <ScenarioFlow id="aianalytics" onHome={() => setPage('dashboard')}><AiAnalytics /></ScenarioFlow>}
-        {page === 'crmagent' && <ScenarioFlow id="crmagent" onHome={() => setPage('dashboard')}><CrmAgent /></ScenarioFlow>}
-        {page === 'agentmonitor' && <ScenarioFlow id="agentmonitor" onHome={() => setPage('dashboard')}><AgentMonitor /></ScenarioFlow>}
-        {page === 'agentsecurity' && <ScenarioFlow id="agentsecurity" onHome={() => setPage('dashboard')}><AgentSecurity /></ScenarioFlow>}
-        {page === 'certpath' && <ScenarioFlow id="certpath" onHome={() => setPage('dashboard')}><CertPath /></ScenarioFlow>}
-        {page === 'certexam' && <ScenarioFlow id="certexam" onHome={() => setPage('dashboard')}><CertExam /></ScenarioFlow>}
-        {page === 'brandlab' && <ScenarioFlow id="brandlab" onHome={() => setPage('dashboard')}><BrandLab /></ScenarioFlow>}
-        {page === 'sitelab' && <ScenarioFlow id="sitelab" onHome={() => setPage('dashboard')}><SiteLab /></ScenarioFlow>}
-        {page === 'seolab' && <ScenarioFlow id="seolab" onHome={() => setPage('dashboard')}><SeoLab /></ScenarioFlow>}
-        {page === 'metalab' && <ScenarioFlow id="metalab" onHome={() => setPage('dashboard')}><MetaLab /></ScenarioFlow>}
-        {page === 'capstonelab' && <ScenarioFlow id="capstonelab" onHome={() => setPage('dashboard')}><CapstoneLab /></ScenarioFlow>}
+        {page === 'simulator' && <ScenarioFlow id="simulator" userId={user.id} onHome={() => setPage('dashboard')}><AdLab /></ScenarioFlow>}
+        {page === 'taglab' && <ScenarioFlow id="taglab" userId={user.id} onHome={() => setPage('dashboard')}><TagLab /></ScenarioFlow>}
+        {page === 'ga4lab' && <ScenarioFlow id="ga4lab" userId={user.id} onHome={() => setPage('dashboard')}><Ga4Lab /></ScenarioFlow>}
+        {page === 'maillab' && <ScenarioFlow id="maillab" userId={user.id} onHome={() => setPage('dashboard')}><MailLab /></ScenarioFlow>}
+        {page === 'posterteach' && <ScenarioFlow id="posterteach" userId={user.id} onHome={() => setPage('dashboard')}><PosterTeach /></ScenarioFlow>}
+        {page === 'whatslab' && <ScenarioFlow id="whatslab" userId={user.id} onHome={() => setPage('dashboard')}><WhatsLab /></ScenarioFlow>}
+        {page === 'crmlab' && <ScenarioFlow id="crmlab" userId={user.id} onHome={() => setPage('dashboard')}><CrmLab /></ScenarioFlow>}
+        {page === 'sociallab' && <ScenarioFlow id="sociallab" userId={user.id} onHome={() => setPage('dashboard')}><SocialLab /></ScenarioFlow>}
+        {page === 'aichat' && <ScenarioFlow id="aichat" userId={user.id} onHome={() => setPage('dashboard')}><AiChatAssistant /></ScenarioFlow>}
+        {page === 'aiimage' && <ScenarioFlow id="aiimage" userId={user.id} onHome={() => setPage('dashboard')}><AiImageWorkspace /></ScenarioFlow>}
+        {page === 'aicompare' && <ScenarioFlow id="aicompare" userId={user.id} onHome={() => setPage('dashboard')}><AiToolCompare /></ScenarioFlow>}
+        {page === 'promptstudio' && <ScenarioFlow id="promptstudio" userId={user.id} onHome={() => setPage('dashboard')}><PromptStudio /></ScenarioFlow>}
+        {page === 'prompteval' && <ScenarioFlow id="prompteval" userId={user.id} onHome={() => setPage('dashboard')}><PromptEval /></ScenarioFlow>}
+        {page === 'promptcatalogue' && <ScenarioFlow id="promptcatalogue" userId={user.id} onHome={() => setPage('dashboard')}><PromptCatalogue /></ScenarioFlow>}
+        {page === 'promptlibrary' && <ScenarioFlow id="promptlibrary" userId={user.id} onHome={() => setPage('dashboard')}><PromptLibrary /></ScenarioFlow>}
+        {page === 'agentbuilder' && <ScenarioFlow id="agentbuilder" userId={user.id} onHome={() => setPage('dashboard')}><AgentBuilder /></ScenarioFlow>}
+        {page === 'modelconfig' && <ScenarioFlow id="modelconfig" userId={user.id} onHome={() => setPage('dashboard')}><ModelConfig /></ScenarioFlow>}
+        {page === 'workflowbuilder' && <ScenarioFlow id="workflowbuilder" userId={user.id} onHome={() => setPage('dashboard')}><WorkflowBuilder /></ScenarioFlow>}
+        {page === 'apitester' && <ScenarioFlow id="apitester" userId={user.id} onHome={() => setPage('dashboard')}><ApiTester /></ScenarioFlow>}
+        {page === 'aianalytics' && <ScenarioFlow id="aianalytics" userId={user.id} onHome={() => setPage('dashboard')}><AiAnalytics /></ScenarioFlow>}
+        {page === 'crmagent' && <ScenarioFlow id="crmagent" userId={user.id} onHome={() => setPage('dashboard')}><CrmAgent /></ScenarioFlow>}
+        {page === 'agentmonitor' && <ScenarioFlow id="agentmonitor" userId={user.id} onHome={() => setPage('dashboard')}><AgentMonitor /></ScenarioFlow>}
+        {page === 'agentsecurity' && <ScenarioFlow id="agentsecurity" userId={user.id} onHome={() => setPage('dashboard')}><AgentSecurity /></ScenarioFlow>}
+        {page === 'certpath' && <ScenarioFlow id="certpath" userId={user.id} onHome={() => setPage('dashboard')}><CertPath /></ScenarioFlow>}
+        {page === 'certexam' && <ScenarioFlow id="certexam" userId={user.id} onHome={() => setPage('dashboard')}><CertExam /></ScenarioFlow>}
+        {page === 'brandlab' && <ScenarioFlow id="brandlab" userId={user.id} onHome={() => setPage('dashboard')}><BrandLab /></ScenarioFlow>}
+        {page === 'sitelab' && <ScenarioFlow id="sitelab" userId={user.id} onHome={() => setPage('dashboard')}><SiteLab /></ScenarioFlow>}
+        {page === 'seolab' && <ScenarioFlow id="seolab" userId={user.id} onHome={() => setPage('dashboard')}><SeoLab /></ScenarioFlow>}
+        {page === 'metalab' && <ScenarioFlow id="metalab" userId={user.id} onHome={() => setPage('dashboard')}><MetaLab /></ScenarioFlow>}
+        {page === 'capstonelab' && <ScenarioFlow id="capstonelab" userId={user.id} onHome={() => setPage('dashboard')}><CapstoneLab /></ScenarioFlow>}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>
@@ -146,8 +146,8 @@ export default function App() {
 
 function AuthPage({ health, onLogin }: { health: string; onLogin: (u: User) => void }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('demo@lasak.local');
-  const [password, setPassword] = useState('DemoPass1234');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [college, setCollege] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
 
@@ -172,7 +172,6 @@ function AuthPage({ health, onLogin }: { health: string; onLogin: (u: User) => v
         <button className="primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Login' : 'Register & Login'}</button>
         <button type="button" className="link" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
           {mode === 'login' ? 'New student? Register' : 'Already registered? Login'}</button>
-        <p className="hint">Demo student: demo@lasak.local / DemoPass1234<br />Demo staff: staff@lasak.local / StaffPass1234</p>
       </form>
     </div>
   );
@@ -194,7 +193,7 @@ function Dashboard({ onOpen, onOpenSim }: { onOpen: (n: number) => void; onOpenS
   return (<>
     <h2>Course Map — {mastered}/{total} mastered</h2>
     <div className="progress"><div style={{ width: `${total ? (mastered / total) * 100 : 0}%` }} /></div>
-    <p className="hint">Master a module (boss score ≥70) to unlock the next. Lesson content is DRAFT placeholder pending trainer verification.</p>
+    <p className="hint">Master a module (boss score ≥70) to unlock the next. Work through the lessons, then take the boss assessment.</p>
     <h3>Simulators — Practice Scenario → Guided Tool → Actual Scenario (No Guide)</h3>
     <div className="sim-cards">
       {SIMULATORS.map(sim => (
@@ -232,7 +231,7 @@ function ModulePage({ n, onAssess, onBack }: { n: number; onAssess: () => void; 
     {msg && <p className="ok">{msg}</p>}
     {data.topics.map((t: any) => (
       <div className="card" key={t.id}><h3>{t.title}</h3>
-        {t.lessons.map((l: any) => <div key={l.id}><strong>{l.title}</strong>{l.is_draft && <span className="badge">DRAFT</span>}<p>{l.body}</p></div>)}
+        {t.lessons.map((l: any) => <div key={l.id}><strong>{l.title}</strong><p>{l.body}</p></div>)}
         {t.activities.map((a: any) => <p key={a.id}>Activity: {a.title} (+{a.xp} XP)</p>)}
         <button className="primary" onClick={() => complete(t.id)}>Complete step (+10 XP)</button>
       </div>))}

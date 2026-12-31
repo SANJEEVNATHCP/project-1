@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { emitScenarioProgress, type ScenarioContext } from './scenario-contract';
 import { api, post } from './api';
 import './adlab.css';
 
@@ -14,7 +15,7 @@ interface BankKeyword {
   text: string; monthly_searches?: number; competition?: string;
   cpc_low_inr?: number; cpc_high_inr?: number; theme?: string;
 }
-interface Scenario {
+interface AdScenario {
   label?: string; business?: string; budget_inr_30d?: number;
   conversion?: string; aov_inr?: number; keyword_bank?: BankKeyword[];
   asset_options?: { sitelinks?: unknown[]; callouts?: unknown[]; snippets?: unknown[] };
@@ -112,7 +113,7 @@ const SUGGESTED_DESCRIPTIONS = ['Shop cotton, festive and office-wear kurtis wit
 const SUGGESTED_NEGATIVES = ['free', 'jobs', 'wholesale', 'diy', 'stitching', 'franchise', 'salary', 'course'];
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const FALLBACK_SCENARIO: Scenario = {
+const FALLBACK_SCENARIO: AdScenario = {
   label: 'SIMULATED educational data',
   business: 'Fictional clothing store — women\u2019s kurtis (simulated)',
   budget_inr_30d: 20000, conversion: 'purchase', aov_inr: 1499,
@@ -288,6 +289,14 @@ function independentDraft(): Draft {
     tracking_enabled: false,
   });
 }
+function actualDraft(b: ScenarioContext['business']): Draft {
+  const d = independentDraft();
+  d.campaign.name = b.name;
+  d.campaign.locations = [b.city];
+  d.pmax.asset_group.business_name = b.name;
+  d.pmax.asset_group.logo_text = b.name;
+  return d;
+}
 function brokenDraft(): Draft {
   const d = guidedDraft();
   d.campaign = { ...d.campaign, name: 'Inherited Campaign — Fix Me', network: 'search', locations: ['All India'],
@@ -431,11 +440,11 @@ const hintFor = (step: number, d: Draft) =>
     kept for the existing engine/tasks, and the agreed new contract fields
     (campaign_type, settings.bidding_strategy, conversion_actions, audiences,
     schedule, devices, extended assets, pmax) are sent alongside them. */
-function buildInputs(draft: Draft, mode: Mode, scenario: Scenario) {
+function buildInputs(draft: Draft, mode: Mode, adScenario: AdScenario) {
   const d = normalizeDraft(structuredClone(draft));
   const bidding = d.campaign.bidding;
   return {
-    mode, objective: d.objective, conversion: scenario.conversion || 'purchase',
+    mode, objective: d.objective, conversion: adScenario.conversion || 'purchase',
     campaign_type: d.campaign_type,
     settings: {
       campaign_type: d.campaign_type,
@@ -1033,13 +1042,26 @@ function QsBadge({ score, components }: { score: number; components?: Record<str
   );
 }
 
-export default function AdLab() {
-  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('adlab-mode') === 'independent' ? 'independent' : 'guided'));
-  const [draft, setDraft] = useState<Draft>(() => loadDraft(localStorage.getItem('adlab-mode') === 'independent' ? 'independent' : 'guided'));
+export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {}) {
+  const actual = scenario?.mode === 'actual';
+  const [mode, setMode] = useState<Mode>(() => scenario
+    ? (actual ? 'independent' : 'guided')
+    : (localStorage.getItem('adlab-mode') === 'independent' ? 'independent' : 'guided'));
+  const [draft, setDraft] = useState<Draft>(() => {
+    if (!scenario) return loadDraft(
+      localStorage.getItem('adlab-mode') === 'independent' ? 'independent' : 'guided');
+    try {
+      const raw = localStorage.getItem(scenario.storageKey('draft'));
+      if (raw) { const d = JSON.parse(raw);
+        if (d?.campaign && Array.isArray(d.ad_groups) && d.ad_groups.length)
+          return normalizeDraft(d, !actual); }
+    } catch { /* fresh */ }
+    return actual ? actualDraft(scenario.business) : guidedDraft();
+  });
   const [view, setView] = useState<View>('campaigns');
   const [step, setStep] = useState(0);
-  const [scenario, setScenario] = useState<Scenario>(FALLBACK_SCENARIO);
-  const [scenarioLive, setScenarioLive] = useState<boolean | null>(null);
+  const [adScenario, setAdScenario] = useState<AdScenario>(FALLBACK_SCENARIO);
+  const [adScenarioLive, setScenarioLive] = useState<boolean | null>(null);
   const [result, setResult] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [apiErr, setApiErr] = useState('');
@@ -1048,23 +1070,28 @@ export default function AdLab() {
   const [tasks, setTasks] = useState<TaskDef[]>([]);
   const [tasksErr, setTasksErr] = useState('');
   const [progress, setProgress] = useState<Record<number, TaskProgress>>(() => {
+    if (scenario) return {};
     try { return JSON.parse(localStorage.getItem('adlab-task-progress-v1') || '{}'); } catch { return {}; }
   });
   const [activeTaskId, setActiveTaskId] = useState<number | null>(() => {
+    if (scenario) return null;
     const v = Number(localStorage.getItem('adlab-active-task')); return v >= 1 && v <= 10 ? v : null;
   });
   const [taskReport, setTaskReport] = useState<any>(null);
   const [toast, setToast] = useState('');
   const [explanationCorrect, setExplanationCorrect] = useState(false);
   const [rows, setRows] = useState<CampaignRow[]>(() => {
+    if (scenario) return [];
     try { const r = JSON.parse(localStorage.getItem('adlab-campaigns-v1') || '[]'); if (Array.isArray(r)) return r; } catch { /* ignore */ }
     return [];
   });
   const [dismissedRecs, setDismissedRecs] = useState<string[]>(() => {
+    if (scenario) return [];
     try { const r = JSON.parse(localStorage.getItem('adlab-dismissed-recs-v1') || '[]'); if (Array.isArray(r)) return r.map(String); } catch { /* ignore */ }
     return [];
   });
   const [changeLog, setChangeLog] = useState<ChangeEntry[]>(() => {
+    if (scenario) return [];
     try { const r = JSON.parse(localStorage.getItem('adlab-change-history-v1') || '[]'); if (Array.isArray(r)) return r; } catch { /* ignore */ }
     return [];
   });
@@ -1073,20 +1100,23 @@ export default function AdLab() {
   const logChange = (action: string, detail: string) => {
     setChangeLog(prev => {
       const next = [{ id: uid(), ts: new Date().toISOString(), action, detail }, ...prev].slice(0, 100);
-      try { localStorage.setItem('adlab-change-history-v1', JSON.stringify(next)); } catch { /* ignore */ }
+      if (!scenario) try { localStorage.setItem('adlab-change-history-v1', JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
   };
 
   useEffect(() => {
-    api<Scenario>('/simulators/google-ads/scenario/')
-      .then(s => { setScenario({ ...FALLBACK_SCENARIO, ...s }); setScenarioLive(true); })
+    api<AdScenario>('/simulators/google-ads/scenario/')
+      .then(s => { setAdScenario({ ...FALLBACK_SCENARIO, ...s }); setScenarioLive(true); })
       .catch(() => setScenarioLive(false));
   }, []);
-  useEffect(() => { localStorage.setItem(`adlab-draft-${mode}-v1`, JSON.stringify(draft)); }, [draft, mode]);
-  useEffect(() => { localStorage.setItem('adlab-campaigns-v1', JSON.stringify(rows)); }, [rows]);
-  useEffect(() => { localStorage.setItem('adlab-task-progress-v1', JSON.stringify(progress)); }, [progress]);
+  useEffect(() => { localStorage.setItem(
+    scenario ? scenario.storageKey('draft') : `adlab-draft-${mode}-v1`,
+    JSON.stringify(draft)); }, [draft, mode]); // eslint-disable-line
+  useEffect(() => { if (!scenario) localStorage.setItem('adlab-campaigns-v1', JSON.stringify(rows)); }, [rows]); // eslint-disable-line
+  useEffect(() => { if (!scenario) localStorage.setItem('adlab-task-progress-v1', JSON.stringify(progress)); }, [progress]); // eslint-disable-line
   useEffect(() => {
+    if (scenario) return;
     api<any>('/simulators/adlab/tasks/')
       .then(d => {
         setTasks(Array.isArray(d.tasks) ? d.tasks : []);
@@ -1113,6 +1143,7 @@ export default function AdLab() {
   const xpEarned = tasks.reduce((a, t) => a + (progress[t.id]?.passed ? t.xp : 0), 0);
   const totalXp = tasks.reduce((a, t) => a + t.xp, 0);
   function startTask(t: TaskDef) {
+    if (scenario) return;
     const m: Mode = t.mode === 'independent' ? 'independent' : 'guided';
     localStorage.setItem('adlab-mode', m); setMode(m);
     setDraft(t.id === 8 ? brokenDraft() : m === 'independent' ? independentDraft() : guidedDraft());
@@ -1145,14 +1176,14 @@ export default function AdLab() {
     }
   }
 
-  const bank: BankKeyword[] = (scenario.keyword_bank?.length ? scenario.keyword_bank : FALLBACK_SCENARIO.keyword_bank) || [];
+  const bank: BankKeyword[] = (adScenario.keyword_bank?.length ? adScenario.keyword_bank : FALLBACK_SCENARIO.keyword_bank) || [];
   const assetOptions = {
-    sitelinks: (scenario.asset_options?.sitelinks?.length ? scenario.asset_options.sitelinks : FALLBACK_SCENARIO.asset_options!.sitelinks!).map(asText).filter(Boolean),
-    callouts: (scenario.asset_options?.callouts?.length ? scenario.asset_options.callouts : FALLBACK_SCENARIO.asset_options!.callouts!).map(asText).filter(Boolean),
-    snippets: (scenario.asset_options?.snippets?.length ? scenario.asset_options.snippets : FALLBACK_SCENARIO.asset_options!.snippets!).map(asText).filter(Boolean),
+    sitelinks: (adScenario.asset_options?.sitelinks?.length ? adScenario.asset_options.sitelinks : FALLBACK_SCENARIO.asset_options!.sitelinks!).map(asText).filter(Boolean),
+    callouts: (adScenario.asset_options?.callouts?.length ? adScenario.asset_options.callouts : FALLBACK_SCENARIO.asset_options!.callouts!).map(asText).filter(Boolean),
+    snippets: (adScenario.asset_options?.snippets?.length ? adScenario.asset_options.snippets : FALLBACK_SCENARIO.asset_options!.snippets!).map(asText).filter(Boolean),
   };
-  const locationOptions = (scenario.locations?.length ? scenario.locations : FALLBACK_SCENARIO.locations!).map(asText).filter(Boolean);
-  const cap = scenario.budget_inr_30d || BUDGET_CAP_30D;
+  const locationOptions = (adScenario.locations?.length ? adScenario.locations : FALLBACK_SCENARIO.locations!).map(asText).filter(Boolean);
+  const cap = adScenario.budget_inr_30d || BUDGET_CAP_30D;
   const { errors, warnings } = useMemo(() => validate(draft, mode), [draft, mode]);
 
   /** Any edit invalidates a previous run. Edit entries are throttled so
@@ -1170,6 +1201,48 @@ export default function AdLab() {
   const updateKeepResult = (fn: (d: Draft) => Draft) =>
     setDraft(d => normalizeDraft(fn(structuredClone(d))));
   const optimisation = useMemo(() => computeOptimisation(draft), [draft]);
+  const reportRef = useRef(scenario?.report);
+  reportRef.current = scenario?.report;
+  useEffect(() => {
+    reportRef.current?.({
+      workspace: buildInputs(draft, mode, adScenario),
+      score: result?.quality_score != null
+        ? Number(result.quality_score) : optimisation.score });
+  }, [draft, mode, result, adScenario]); // eslint-disable-line
+  // Auto-detect guide: tick from REAL draft/result + builder steps worked in.
+  const [guideTouched, setGuideTouched] = useState<number[]>([]);
+  const [guideVisited, setGuideVisited] = useState<string[]>(['campaigns']);
+  const guideInit = useRef(JSON.stringify(draft));
+  useEffect(() => { setGuideVisited(v =>
+    v.includes(view) ? v : [...v, view]); }, [view]);
+  useEffect(() => { if (view === 'builder'
+      && JSON.stringify(draft) !== guideInit.current)
+    setGuideTouched(v => v.includes(step) ? v : [...v, step]);
+  }, [draft]); // eslint-disable-line
+  useEffect(() => { if (actual) return;
+    const kws = draft.ad_groups.flatMap(g => g.keywords);
+    const headlines = Math.max(0, ...draft.ad_groups.map(g =>
+      g.ad.headlines.filter(h => h.trim()).length),
+      draft.pmax.asset_group.headlines.filter(h => h.trim()).length);
+    const descriptions = Math.max(0, ...draft.ad_groups.map(g =>
+      g.ad.descriptions.filter(x => x.trim()).length),
+      draft.pmax.asset_group.descriptions.filter(x => x.trim()).length);
+    const landingRated = Object.values(draft.landing).every(v => !!v);
+    const done = [
+      (guideTouched.includes(0) || guideTouched.includes(1))
+        && draft.objective === 'sales'
+        && draft.campaign.daily_budget_inr > 0
+        && draft.campaign.daily_budget_inr * 30 <= cap,
+      guideTouched.includes(2) && draft.ad_groups.some(g => g.name.trim())
+        && kws.length >= 3,
+      guideTouched.includes(3) && headlines >= 5 && descriptions >= 2,
+      draft.negatives.length >= 3 && draft.assets.sitelinks.length >= 2
+        && draft.assets.callouts.length >= 2 && landingRated
+        && draft.tracking_enabled,
+      !!result && guideVisited.includes('results')];
+    emitScenarioProgress({ toolId: 'simulator', stepsDone: done,
+      detail: `${done.filter(Boolean).length}/5 done · budget ₹${draft.campaign.daily_budget_inr}/day · keywords ${kws.length} · headlines ${headlines} · negatives ${draft.negatives.length} · ${result ? 'results ready' : 'not run yet'}` });
+  }, [draft, result, guideTouched, guideVisited, actual]); // eslint-disable-line
   const applyRec = (rec: Recommendation, fromResults = false) => {
     const next = structuredClone(draft);
     const outcome = applyRecommendation(next, rec);
@@ -1178,7 +1251,7 @@ export default function AdLab() {
       else { setDraft(normalizeDraft(next)); setResult(null); }
       setDismissedRecs(prev => {
         const next = prev.filter(id => id !== rec.id);
-        try { localStorage.setItem('adlab-dismissed-recs-v1', JSON.stringify(next)); } catch { /* ignore */ }
+        if (!scenario) try { localStorage.setItem('adlab-dismissed-recs-v1', JSON.stringify(next)); } catch { /* ignore */ }
         return next;
       });
     }
@@ -1189,7 +1262,7 @@ export default function AdLab() {
   const dismissRec = (rec: Recommendation) => {
     setDismissedRecs(prev => {
       const next = [...new Set([...prev, rec.id])];
-      try { localStorage.setItem('adlab-dismissed-recs-v1', JSON.stringify(next)); } catch { /* ignore */ }
+      if (!scenario) try { localStorage.setItem('adlab-dismissed-recs-v1', JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
     logChange('Dismiss recommendation', rec.title);
@@ -1212,13 +1285,14 @@ export default function AdLab() {
     setToast(`Added “${t}” as an [Exact] keyword. Re-run the simulation (Edit campaign → Publish) to see the effect.`);
   };
   const switchMode = (m: Mode) => {
-    if (m === mode) return;
+    if (scenario || m === mode) return;
     localStorage.setItem(`adlab-draft-${mode}-v1`, JSON.stringify(draft));
     localStorage.setItem('adlab-mode', m);
     setMode(m); setDraft(loadDraft(m)); setResult(null); setStep(0); setActiveGroup(0); setShowErrors(false); setPolicyAck(false);
   };
   const resetDraft = () => {
-    const fresh = mode === 'guided' ? guidedDraft() : independentDraft();
+    const fresh = actual && scenario ? actualDraft(scenario.business)
+      : mode === 'guided' ? guidedDraft() : independentDraft();
     setDraft(fresh); setResult(null); setStep(0); setActiveGroup(0); setShowErrors(false); setPolicyAck(false);
     logChange('Edit', `Draft reset (${mode === 'guided' ? 'template restored' : 'cleared'})`);
   };
@@ -1233,7 +1307,7 @@ export default function AdLab() {
       logChange('Publish blocked', `Policy check blocked publish (${disapproved.length} disapproved)`);
       return;
     }
-    const inputs = buildInputs(draft, mode, scenario);
+    const inputs = buildInputs(draft, mode, adScenario);
     setBusy(true);
     try {
       const r = await post('/simulators/google-ads/submit/',
@@ -1264,7 +1338,7 @@ export default function AdLab() {
   const sampleRow: CampaignRow = { id: 'sample', name: 'Example — Festive Kurtis (sample)', status: 'Paused',
     budget: 600, clicks: 842, conversions: 38, cost: 17420, sample: true,
     campaign_type: 'search', optimisation_score: 72, learning_status: 'Eligible' };
-  const allRows = [...rows, sampleRow];
+  const allRows = actual ? rows : [...rows, sampleRow];
 
   return (
     <div className="adlab">
@@ -1273,15 +1347,17 @@ export default function AdLab() {
           <span className="al-logo" aria-hidden="true">A</span>
           <div>
             <strong>AdLab Simulator — Module 06</strong>
-            <small>{scenario.business || 'Fictional clothing store (simulated)'}</small>
+            <small>{scenario
+              ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`
+              : adScenario.business || 'Fictional clothing store (simulated)'}</small>
           </div>
           <span className="al-sim-pill">SIMULATED educational data</span>
         </div>
         <div className="al-topbar-right">
-          <div className="al-segment" role="tablist" aria-label="Practice mode">
+          {!scenario && <div className="al-segment" role="tablist" aria-label="Practice mode">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-          </div>
+          </div>}
           <button className="al-btn primary" onClick={() => { setView('builder'); setStep(0); }}>+ New campaign</button>
         </div>
       </header>
@@ -1291,44 +1367,45 @@ export default function AdLab() {
           <nav className="al-navmenu" aria-label="Section">
             <span className="al-navlabel">Section</span>
             <button type="button" className={view === 'campaigns' ? 'on' : ''} aria-current={view === 'campaigns' ? 'page' : undefined} onClick={() => setView('campaigns')}>▦ Campaigns</button>
-            <button type="button" className={view === 'tasks' ? 'on' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>✓ Tasks{tasks.length ? ` (${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</button>
+            {!scenario && <button type="button" className={view === 'tasks' ? 'on' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>✓ Tasks{tasks.length ? ` (${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</button>}
             <button type="button" className={view === 'builder' ? 'on' : ''} aria-current={view === 'builder' ? 'page' : undefined} onClick={() => setView('builder')}>✎ Campaign builder</button>
             <button type="button" className={view === 'results' ? 'on' : ''} aria-current={view === 'results' ? 'page' : undefined} disabled={!result} onClick={() => setView('results')}>▥ Reports{!result ? ' (publish first)' : ''}</button>
           </nav>
-          <div className="al-brief">
+          {!actual && <div className="al-brief">
             <h4>Scenario brief</h4>
-            <p><span>Business</span>{scenario.business || 'Fictional clothing store'}</p>
+            <p><span>Business</span>{adScenario.business || 'Fictional clothing store'}</p>
             <p><span>Budget cap</span>{inr(cap)} / 30 days</p>
-            <p><span>Conversion</span>{scenario.conversion || 'purchase'}</p>
-            <p><span>Avg. order value</span>{inr(scenario.aov_inr ?? 1499)}</p>
+            <p><span>Conversion</span>{adScenario.conversion || 'purchase'}</p>
+            <p><span>Avg. order value</span>{inr(adScenario.aov_inr ?? 1499)}</p>
             <p><span>Mode</span>{mode === 'guided' ? 'Guided (hints + template)' : 'Independent (stricter checks)'}</p>
             <p><span>Campaign type</span>{draft.campaign_type === 'pmax' ? 'Performance Max' : 'Search'}</p>
             <p><span>Optimisation score</span>{optimisation.score}% (live estimate)</p>
-          </div>
+          </div>}
           <p className="al-rail-note">Practice account. No real ads, no real money, no live ad account.</p>
         </aside>
 
         <section className="al-main">
           {toast && <div className="al-toast" role="status">{toast}
             <button aria-label="Dismiss" onClick={() => setToast('')}>×</button></div>}
-          {scenarioLive === false && (
-            <div className="al-banner warn">Scenario service is not reachable right now — showing the built-in simulated scenario. Publishing needs the backend running.</div>
+          {adScenarioLive === false && (
+            <div className="al-banner warn">Scenario service is not reachable right now — showing the built-in simulated adScenario. Publishing needs the backend running.</div>
           )}
           {view === 'campaigns' && (
             <Campaigns rows={allRows} mode={mode} switchMode={switchMode} changeLog={changeLog}
-              taskSummary={tasks.length ? `${tasks.filter(t => progress[t.id]?.passed).length}/10 tasks passed · ${xpEarned}/${totalXp} XP` : ''}
+              unguided={actual} hideMode={!!scenario}
+              taskSummary={!scenario && tasks.length ? `${tasks.filter(t => progress[t.id]?.passed).length}/10 tasks passed · ${xpEarned}/${totalXp} XP` : ''}
               onTasks={() => setView('tasks')}
               onNew={() => { setView('builder'); setStep(0); }}
               onView={row => {
                 if (row.draft) {
-                  if (row.mode) { localStorage.setItem('adlab-mode', row.mode); setMode(row.mode); }
+                  if (row.mode && !scenario) { localStorage.setItem('adlab-mode', row.mode); setMode(row.mode); }
                   setDraft(normalizeDraft(structuredClone(row.draft), row.mode === 'guided'));
                 }
                 if (row.result) { setResult(row.result); setView('results'); }
               }}
               onEdit={row => {
                 if (row.draft) {
-                  if (row.mode) { localStorage.setItem('adlab-mode', row.mode); setMode(row.mode); }
+                  if (row.mode && !scenario) { localStorage.setItem('adlab-mode', row.mode); setMode(row.mode); }
                   setDraft(normalizeDraft(structuredClone(row.draft), row.mode === 'guided'));
                   setResult(null); setPolicyAck(false);
                 }
@@ -1347,19 +1424,19 @@ export default function AdLab() {
               onExit={() => { setActiveTaskId(null); localStorage.removeItem('adlab-active-task'); setView('tasks'); }} />
           )}
           {view === 'builder' && (
-            <Builder draft={draft} update={update} mode={mode} step={step} setStep={setStep}
+            <Builder draft={draft} update={update} mode={mode} unguided={actual} step={step} setStep={setStep}
               bank={bank} assetOptions={assetOptions} locationOptions={locationOptions} cap={cap}
               errors={errors} warnings={warnings} showErrors={showErrors} setShowErrors={setShowErrors}
               activeGroup={activeGroup} setActiveGroup={setActiveGroup}
               publish={publish} busy={busy} apiErr={apiErr} resetDraft={resetDraft}
-              scenario={scenario} optimisation={optimisation}
+              scenario={adScenario} optimisation={optimisation}
               dismissedRecs={dismissedRecs}
               onApplyRec={rec => applyRec(rec, false)} onDismissRec={dismissRec}
               policyAck={policyAck} setPolicyAck={setPolicyAck}
               backendPolicyIssues={result ? normalizePolicy(result.policy_issues) : []} />
           )}
           {view === 'results' && result && (
-            <Results result={result} draft={draft} taskReport={taskReport} activeTask={activeTask}
+            <Results result={result} draft={draft} unguided={actual} taskReport={taskReport} activeTask={activeTask}
               optimisation={optimisation} dismissedRecs={dismissedRecs}
               onApplyRec={rec => applyRec(rec, true)} onDismissRec={dismissRec}
               onAddNegative={addSearchTermNegative} onAddKeyword={addSearchTermKeyword}
@@ -1370,7 +1447,7 @@ export default function AdLab() {
               onExplanation={async (correct: boolean) => {
                 setExplanationCorrect(correct);
                 if (correct && activeTaskId === 10 && taskReport && !taskReport.passed) {
-                  const inputs = buildInputs(draft, mode, scenario);
+                  const inputs = buildInputs(draft, mode, adScenario);
                   await gradeActiveTask(inputs, true);
                 }
               }}
@@ -1394,8 +1471,9 @@ const CAMPAIGN_COLUMNS = [
   { key: 'cpa', label: 'CPA' }, { key: 'quality', label: 'Quality' },
   { key: 'opt', label: 'Optimisation score' }, { key: 'learning', label: 'Bid strategy status' },
 ];
-function Campaigns({ rows, mode, switchMode, onNew, onView, onEdit, taskSummary, onTasks, changeLog }: {
+function Campaigns({ rows, mode, switchMode, onNew, onView, onEdit, taskSummary, onTasks, changeLog, unguided, hideMode }: {
   rows: CampaignRow[]; mode: Mode; switchMode: (m: Mode) => void;
+  unguided?: boolean; hideMode?: boolean;
   onNew: () => void; onView: (r: CampaignRow) => void; onEdit: (r: CampaignRow) => void;
   taskSummary?: string; onTasks?: () => void; changeLog?: ChangeEntry[];
 }) {
@@ -1409,10 +1487,10 @@ function Campaigns({ rows, mode, switchMode, onNew, onView, onEdit, taskSummary,
       <div className="al-pagehead">
         <div><h2>Campaigns</h2><p>All campaigns · Last 30 days (simulated)</p></div>
         <div className="al-head-actions">
-          <div className="al-segment" aria-label="Practice mode">
+          {!hideMode && <div className="al-segment" aria-label="Practice mode">
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
-          </div>
+          </div>}
           <button className="al-btn primary" onClick={onNew}>+ New campaign</button>
         </div>
       </div>
@@ -1468,7 +1546,7 @@ function Campaigns({ rows, mode, switchMode, onNew, onView, onEdit, taskSummary,
             ))}
           </tbody>
         </table>
-        {mine.length === 0 && <p className="al-empty">No campaigns yet. Click <strong>+ New campaign</strong> — {mode === 'guided' ? 'a good template is prefilled for you.' : 'you build from scratch in Independent mode.'}</p>}
+        {mine.length === 0 && <p className="al-empty">No campaigns yet. Click <strong>+ New campaign</strong>{unguided ? '.' : <> — {mode === 'guided' ? 'a good template is prefilled for you.' : 'you build from scratch in Independent mode.'}</>}</p>}
       </div>
       {changeLog && <ChangeHistoryPanel entries={changeLog} />}
     </>
@@ -1481,13 +1559,14 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub?: string
 
 interface BuilderProps {
   draft: Draft; update: (fn: (d: Draft) => Draft) => void; mode: Mode;
+  unguided?: boolean;
   step: number; setStep: (n: number) => void; bank: BankKeyword[];
   assetOptions: { sitelinks: string[]; callouts: string[]; snippets: string[] };
   locationOptions: string[]; cap: number; errors: VErr[]; warnings: VErr[];
   showErrors: boolean; setShowErrors: (b: boolean) => void;
   activeGroup: number; setActiveGroup: (n: number) => void;
   publish: () => void; busy: boolean; apiErr: string; resetDraft: () => void;
-  scenario: Scenario;
+  scenario : AdScenario;
   optimisation: { score: number; recommendations: Recommendation[] };
   dismissedRecs: string[];
   onApplyRec: (r: Recommendation) => void; onDismissRec: (r: Recommendation) => void;
@@ -1526,13 +1605,13 @@ function Builder(p: BuilderProps) {
           </button>
         </p>
       </div>
-      <div className="al-sidecard">
+      {!p.unguided && <div className="al-sidecard">
         <h3>Recommendations</h3>
         <RecommendationsPanel score={p.optimisation.score}
           recommendations={p.optimisation.recommendations}
           dismissed={p.dismissedRecs} onApply={p.onApplyRec} onDismiss={p.onDismissRec}
           limit={3} note="Live estimate — recomputes as you edit. Apply edits your draft automatically." />
-      </div>
+      </div>}
       </div>
 
       <div className="al-panel">
@@ -1543,7 +1622,7 @@ function Builder(p: BuilderProps) {
         {mode === 'guided' && step === 0 && (
           <div className="al-banner info">A good template campaign is prefilled — walk through each step, read the hints, and change anything you like.</div>
         )}
-        {mode === 'independent' && step === 0 && (
+        {mode === 'independent' && !p.unguided && step === 0 && (
           <div className="al-banner info">Independent mode: clean draft, stricter checks (5+ headlines, 3+ keywords per ad group, 2+ match types, negatives and assets required).</div>
         )}
         {mode === 'guided' && <p className="al-hint">{hintFor(step, d)}</p>}
@@ -1895,12 +1974,12 @@ function KeywordStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdG
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addNegatives(neg); } }} />
         <button className="al-btn" disabled={!neg.trim()} onClick={() => addNegatives(neg)}>Add negatives</button>
       </div>
-      <div className="al-chips">
+      {!p.unguided && <div className="al-chips">
         <span className="al-muted">Suggestions:</span>
         {['free', 'jobs', 'wholesale', 'diy', 'stitching', 'franchise'].filter(s => !d.negatives.includes(s)).map(s => (
           <button key={s} className="al-chip" onClick={() => addNegatives(s)}>+ {s}</button>
         ))}
-      </div>
+      </div>}
       <AudiencesSection p={p} />
     </>
   );
@@ -2127,7 +2206,7 @@ function AdsStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdGroup
               onChange={e => setAd(a => { a.path2 = e.target.value.replace(/\s+/g, '-'); })} />
           </div>
 
-          <h3>Headlines <small className="al-muted">({headlines.length}/15 · {p.mode === 'independent' ? 'need 5+' : 'aim for 8+'})</small></h3>
+          <h3>Headlines <small className="al-muted">({headlines.length}/15{p.unguided ? '' : ` · ${p.mode === 'independent' ? 'need 5+' : 'aim for 8+'}`})</small></h3>
           {ad.headlines.map((h, i) => (
             <div key={i} className="al-countrow">
               <input value={h} maxLength={30} placeholder={`Headline ${i + 1}`}
@@ -2135,7 +2214,7 @@ function AdsStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdGroup
               <span className={h.length >= 30 ? 'al-count full' : 'al-count'}>{h.length}/30</span>
             </div>
           ))}
-          <h3>Descriptions <small className="al-muted">({descriptions.length}/4 · {p.mode === 'independent' ? 'need 2+' : 'aim for 2+'})</small></h3>
+          <h3>Descriptions <small className="al-muted">({descriptions.length}/4{p.unguided ? '' : ` · ${p.mode === 'independent' ? 'need 2+' : 'aim for 2+'}`})</small></h3>
           {ad.descriptions.map((desc, i) => (
             <div key={i} className="al-countrow">
               <textarea rows={2} value={desc} maxLength={90} placeholder={`Description ${i + 1}`}
@@ -2517,13 +2596,13 @@ function ReviewStep({ p }: { p: BuilderProps }) {
         )}
       </div>
 
-      <div className="al-card">
+      {!p.unguided && <div className="al-card">
         <h3>Optimisation score &amp; recommendations</h3>
         <RecommendationsPanel score={p.optimisation.score}
           recommendations={p.optimisation.recommendations}
           dismissed={p.dismissedRecs} onApply={p.onApplyRec} onDismiss={p.onDismissRec}
           note="Live client-side estimate. After publishing, Reports shows the simulation score." />
-      </div>
+      </div>}
 
       <div className="al-reviewgrid">
         {sections.map(s => (
@@ -2552,8 +2631,9 @@ const SEARCH_TERM_COLUMNS = [
   { key: 'conv', label: 'Conversions' }, { key: 'reason', label: 'Why flagged' },
 ];
 function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask, onTasks, onNextTask, onExplanation,
-  optimisation, dismissedRecs, onApplyRec, onDismissRec, onAddNegative, onAddKeyword, changeLog }: {
+  optimisation, dismissedRecs, onApplyRec, onDismissRec, onAddNegative, onAddKeyword, changeLog, unguided }: {
   result: any; draft: Draft; onCampaigns: () => void; onEdit: () => void;
+  unguided?: boolean;
   taskReport?: any; activeTask?: TaskDef | null; onTasks?: () => void;
   onNextTask?: () => void; onExplanation?: (correct: boolean) => void;
   optimisation: { score: number; recommendations: Recommendation[] };
@@ -2637,7 +2717,7 @@ function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask
         </div>
       </div>
 
-      <div className={`al-banner ${mastered ? 'ok' : hasCritical ? 'error' : 'warn'}`}>
+      {!unguided && <div className={`al-banner ${mastered ? 'ok' : hasCritical ? 'error' : 'warn'}`}>
         <strong>
           {mastered
             ? `🎉 Mastery achieved — quality ${num(quality)}/100 (70+ with no critical failure). Module 06 boss criteria met; the next module unlocks.`
@@ -2645,7 +2725,7 @@ function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask
               ? `Quality ${num(quality)}/100, but a critical failure blocks mastery. Fix it below, edit the campaign and run again.`
               : `Quality ${num(quality)}/100 — mastery needs 70+ with no critical failure. ${r.weak_skill ? `Weakest skill: ${r.weak_skill}. ` : ''}Use the feedback below, edit, and retry.`}
         </strong>
-      </div>
+      </div>}
 
       <div className="al-kpis ten">
         <Kpi label="Impressions" value={num(impressions)} />
@@ -2665,14 +2745,14 @@ function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask
       </div>
 
       <div className="al-resultgrid">
-        <div className="al-card">
+        {!unguided && <div className="al-card">
           <h3>Optimisation score &amp; recommendations</h3>
           <RecommendationsPanel score={optScore} recommendations={recommendations}
             dismissed={dismissedRecs} onApply={onApplyRec} onDismiss={onDismissRec}
             note={backendRecs.length
               ? 'Score and recommendations from the simulation. Apply edits your draft — re-run to see the effect.'
               : 'Live estimate from your current draft. Apply edits your draft — re-run to see the effect.'} />
-        </div>
+        </div>}
         <div className="al-card al-tablewrap">
           <h3>Auction insights <small className="al-muted">(fictional competitors, simulated)</small></h3>
           <table className="al-table">
@@ -2875,7 +2955,7 @@ function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask
         <p className="al-muted">Compare device CPA before adjusting bids — most kurti shopping happens on mobile, but check your own numbers.</p>
       </div>
 
-      <div className="al-resultgrid">
+      {!unguided && <div className="al-resultgrid">
         <div className="al-card">
           <h3>Rubric breakdown {rubricMax ? `— ${num(rubricTotal)}/${num(rubricMax)}` : `— quality ${num(quality)}/100`}</h3>
           {rubric.length ? rubric.map((x: any, i: number) => {
@@ -2906,7 +2986,7 @@ function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask
             ? <ul className="al-feedback">{feedback.map((f, i) => <li key={i}>{f}</li>)}</ul>
             : <p className="al-muted">No written feedback returned for this run.</p>}
         </div>
-      </div>
+      </div>}
 
       {taskReport && activeTask && (
         <div className="al-card al-taskreport">
@@ -2933,7 +3013,7 @@ function Results({ result: r, draft, onCampaigns, onEdit, taskReport, activeTask
         </div>
       )}
       <ChangeHistoryPanel entries={changeLog} />
-      <ExplanationQuestion weakSkill={String(r.weak_skill || '')} quality={quality} onAnswer={onExplanation} />
+      {!unguided && <ExplanationQuestion weakSkill={String(r.weak_skill || '')} quality={quality} onAnswer={onExplanation} />}
     </>
   );
 }
