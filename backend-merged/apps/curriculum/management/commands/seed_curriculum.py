@@ -1,10 +1,12 @@
 """Seed the 15-module curriculum (user brief 2026-12-31).
 
 4 phases / 15 modules, exact module + chapter titles from
-curriculum_phase1-4 data modules. Phase 2 ships titles only, so draft
-lessons/activities/questions/assignment are generated here. All content
-is DRAFT — trainer verification required. Idempotent and self-healing:
-re-running updates titles/content and removes old Modules 16-18.
+curriculum_phase1-4 data modules. Real practical lesson + activity text
+for all 124 chapters comes from lessons_m01_m05 / m06_m10 / m11_m15
+(Critical-6 fix 2026-12-31) and overlays any placeholder text in the
+phase data. is_draft stays True as internal trainer-verification
+metadata only; student-visible text carries no draft wording.
+Idempotent: re-running updates titles/content, removes Modules 16-18.
 """
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -13,7 +15,23 @@ from apps.curriculum import curriculum_phase1 as p1
 from apps.curriculum import curriculum_phase2 as p2
 from apps.curriculum import curriculum_phase3 as p3
 from apps.curriculum import curriculum_phase4 as p4
+from apps.curriculum.lessons_m01_m05 import LESSONS as _L1
+from apps.curriculum.lessons_m06_m10 import LESSONS as _L2
+from apps.curriculum.lessons_m11_m15 import LESSONS as _L3
 from apps.curriculum.models import Activity, Assignment, Lesson, Module, Phase, Question, Topic
+
+LESSONS = {**_L1, **_L2, **_L3}
+
+
+def _clean(text):
+    """Strip legacy student-visible draft markers from seeded text."""
+    t = (text or "").strip()
+    for prefix in ("DRAFT: ", "Draft: "):
+        if t.startswith(prefix):
+            t = t[len(prefix):]
+    t = t.replace(" Trainer verification required.", "")
+    t = t.replace("trainer verification required before student use", "simulated data only")
+    return t
 
 PHASES = [(p1.PHASE1["number"], p1.PHASE1["title"]),
           (p2.PHASE_2["number"], p2.PHASE_2["title"]),
@@ -73,9 +91,8 @@ MODULES = p1.PHASE1_MODULES + _phase2_modules() + p3.MODULES + p4.MODULES
 
 
 class Command(BaseCommand):
-    help = ("Idempotent seed: 4 phases, 15 modules with exact chapters, draft "
-            "lesson/activity/questions/assignment per module. Removes old "
-            "Modules 16-18. Trainer must replace/verify draft content.")
+    help = ("Idempotent seed: 4 phases, 15 modules, 124 chapters with real "
+            "practical lessons/activities. Removes old Modules 16-18.")
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -95,16 +112,19 @@ class Command(BaseCommand):
             for t in data["topics"]:
                 topic, _ = Topic.objects.update_or_create(
                     module=module, order=t["order"], defaults={"title": t["title"]})
+                real = LESSONS.get((data["number"], t["order"]))
                 Lesson.objects.update_or_create(
                     topic=topic, title=t["lesson"]["title"],
-                    defaults={"body": t["lesson"]["body"],
+                    defaults={"body": real["body"] if real else _clean(t["lesson"]["body"]),
                               "is_draft": t["lesson"].get("is_draft", True)})
                 topic.lessons.exclude(title=t["lesson"]["title"]).delete()
                 Activity.objects.update_or_create(
                     topic=topic, title=t["activity"]["title"],
-                    defaults={"instructions": t["activity"]["instructions"],
+                    defaults={"instructions": real["activity"] if real else _clean(t["activity"]["instructions"]),
                               "xp": t["activity"].get("xp", 10)})
                 topic.activities.exclude(title=t["activity"]["title"]).delete()
+            for q in data["questions"]:
+                q["text"] = _clean(q["text"])
             texts = [q["text"] for q in data["questions"]]
             module.questions.exclude(text__in=texts).delete()
             for q in data["questions"]:
@@ -113,9 +133,9 @@ class Command(BaseCommand):
                     defaults={"choices": q["choices"], "correct_index": q["correct_index"]})
             Assignment.objects.update_or_create(
                 module=module, title=data["assignment"]["title"],
-                defaults={"instructions": data["assignment"]["instructions"]})
+                defaults={"instructions": _clean(data["assignment"]["instructions"])})
             module.assignments.exclude(title=data["assignment"]["title"]).delete()
         topics = sum(len(m["topics"]) for m in MODULES)
         self.stdout.write(self.style.SUCCESS(
             f"Seeded 4 phases / 15 modules / {topics} chapters "
-            "(draft content, trainer verification required)."))
+            f"({len(LESSONS)} real lessons)."))

@@ -26,13 +26,15 @@ from .tool_sitelab import SITELAB_URLPATTERNS
 from .tool_seolab import SEOLAB_URLPATTERNS
 from .tool_metalab import METALAB_URLPATTERNS
 from .tool_capstonelab import CAPSTONELAB_URLPATTERNS
+from .scenario_attempts import ScenarioAttemptView
 from .views import (ScenarioView, SubmitView, TagLabPreviewView,
                     TagLabScenarioView, TagLabSubmitView, TagLabTaskGradeView,
                     TagLabTaskListView, TaskGradeView, TaskListView)
 
 # AdLab + TagLab Simulator routes; google-ads/* kept as legacy aliases.
 # Mounted under api/v1/simulators/ (config/urls.py).
-urlpatterns = [path("adlab/scenario/", ScenarioView.as_view()),
+urlpatterns = [path("scenario-attempts/", ScenarioAttemptView.as_view()),
+               path("adlab/scenario/", ScenarioView.as_view()),
                path("adlab/submit/", SubmitView.as_view()),
                path("adlab/tasks/", TaskListView.as_view()),
                path("adlab/tasks/grade/", TaskGradeView.as_view()),
