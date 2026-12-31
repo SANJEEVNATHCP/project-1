@@ -28,6 +28,8 @@ class ModuleDetailView(APIView):
             return Response({"detail": "Module locked. Master the previous module first."}, status=403)
         return Response({
             "number": module.number, "title": module.title, "phase": module.phase.number,
+            "boss_pass_score": module.boss_pass_score,
+            "boss_question_count": module.questions.count(),
             "topics": [{"id": t.id, "title": t.title,
                         "lessons": [{"id": l.id, "title": l.title, "body": l.body, "is_draft": l.is_draft}
                                     for l in t.lessons.all()],

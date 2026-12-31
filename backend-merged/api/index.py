@@ -4,10 +4,12 @@ Vercel's Python runtime serves the WSGI callable named ``app``.
 
 Cold-start bootstrap (once per process, never blocks serving):
 - Migrations run only when the expected tables are missing.
-- Curriculum seeds only when tables were newly created, the modules table
-  is empty, or SEED_CURRICULUM=1 is set — not on every cold start, so warm
-  databases are not overwritten. Set SEED_CURRICULUM=1 for one deploy to
-  force a curriculum refresh, then remove it.
+- Curriculum seeds when tables were newly created, modules/topics are
+  short, any module has <8 boss questions, or SEED_CURRICULUM=1 is set —
+  so new boss questions reach an EXISTING Postgres on deploy, while warm
+  up-to-date databases are not re-seeded every cold start. Seeding is
+  idempotent and never touches student progress/attempts/XP. Set
+  SEED_CURRICULUM=1 for one deploy to force a refresh, then remove it.
 - Demo/staff users are created ONLY when DEMO_SEED=1 AND both
   DEMO_STUDENT_PASSWORD and DEMO_STAFF_PASSWORD env vars are set. There are
   no hardcoded passwords: if either password env var is missing, no users
@@ -105,12 +107,13 @@ def _bootstrap_once():
             call_command("migrate", run_syncdb=True, verbosity=0, interactive=False)
             tables_newly_created = True
 
-        from apps.curriculum.models import Module, Topic
+        from apps.curriculum.management.commands.seed_curriculum import (
+            curriculum_needs_seed,
+        )
 
         if (tables_newly_created
                 or os.environ.get("SEED_CURRICULUM") == "1"
-                or Module.objects.count() < 15
-                or Topic.objects.count() < 124):
+                or curriculum_needs_seed()):
             call_command("seed_curriculum", verbosity=0)
 
         if os.environ.get("DEMO_SEED") == "1":

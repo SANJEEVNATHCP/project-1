@@ -15,6 +15,7 @@ from apps.curriculum import curriculum_phase1 as p1
 from apps.curriculum import curriculum_phase2 as p2
 from apps.curriculum import curriculum_phase3 as p3
 from apps.curriculum import curriculum_phase4 as p4
+from apps.curriculum.boss_questions import EXTRA_BOSS_QUESTIONS
 from apps.curriculum.lessons_m01_m05 import LESSONS as _L1
 from apps.curriculum.lessons_m06_m10 import LESSONS as _L2
 from apps.curriculum.lessons_m11_m15 import LESSONS as _L3
@@ -89,6 +90,54 @@ def _phase2_modules():
 
 MODULES = p1.PHASE1_MODULES + _phase2_modules() + p3.MODULES + p4.MODULES
 
+# Every module's boss tops up to 10 questions (audit fix 2026-12-31):
+# phase data has 2 (M01-11) / 6 (M12-14) / 8 (M15), extras add the rest.
+# Existing question texts are kept, so re-seeding an existing Postgres
+# only ADDS rows; attempts/progress/XP are never touched.
+MIN_BOSS_QUESTIONS = 8
+
+
+def _all_questions(data):
+    """Phase questions + extras, deduped, answer position normalised.
+
+    Legacy questions almost all had the correct answer first (M15: 9/10),
+    which students can pattern-guess. Choices are deterministically
+    rotated by question text so the correct position varies; the same
+    text always seeds the same order (idempotent re-seed).
+    """
+    import hashlib
+
+    extra = [{"text": text, "choices": list(choices), "correct_index": idx}
+             for text, choices, idx in EXTRA_BOSS_QUESTIONS.get(data["number"], [])]
+    seen, merged = set(), []
+    for q in list(data["questions"]) + extra:
+        text = _clean(q["text"])
+        if text in seen:
+            continue
+        seen.add(text)
+        choices = list(q["choices"])
+        correct = choices[q["correct_index"]]
+        target = int(hashlib.md5(text.encode()).hexdigest(), 16) % len(choices)
+        rest = [c for i, c in enumerate(choices) if i != q["correct_index"]]
+        rotated = rest[:target] + [correct] + rest[target:]
+        merged.append({"text": text, "choices": rotated,
+                       "correct_index": target})
+    return merged
+
+
+def curriculum_needs_seed():
+    """True when an existing DB is missing curriculum/boss content.
+
+    Bootstrap uses this so new boss questions seed into an EXISTING
+    Postgres on deploy, not only into a fresh database.
+    """
+    from django.db.models import Count
+
+    if Module.objects.count() < 15 or Topic.objects.count() < 124:
+        return True
+    return Module.objects.annotate(qc=Count("questions")).filter(
+        qc__lt=MIN_BOSS_QUESTIONS).exists()
+
 
 class Command(BaseCommand):
     help = ("Idempotent seed: 4 phases, 15 modules, 124 chapters with real "
@@ -123,11 +172,10 @@ class Command(BaseCommand):
                     defaults={"instructions": real["activity"] if real else _clean(t["activity"]["instructions"]),
                               "xp": t["activity"].get("xp", 10)})
                 topic.activities.exclude(title=t["activity"]["title"]).delete()
-            for q in data["questions"]:
-                q["text"] = _clean(q["text"])
-            texts = [q["text"] for q in data["questions"]]
+            questions = _all_questions(data)
+            texts = [q["text"] for q in questions]
             module.questions.exclude(text__in=texts).delete()
-            for q in data["questions"]:
+            for q in questions:
                 Question.objects.update_or_create(
                     module=module, text=q["text"],
                     defaults={"choices": q["choices"], "correct_index": q["correct_index"]})
@@ -136,6 +184,7 @@ class Command(BaseCommand):
                 defaults={"instructions": _clean(data["assignment"]["instructions"])})
             module.assignments.exclude(title=data["assignment"]["title"]).delete()
         topics = sum(len(m["topics"]) for m in MODULES)
+        questions = sum(len(_all_questions(m)) for m in MODULES)
         self.stdout.write(self.style.SUCCESS(
             f"Seeded 4 phases / 15 modules / {topics} chapters "
-            f"({len(LESSONS)} real lessons)."))
+            f"({len(LESSONS)} real lessons, {questions} boss questions)."))

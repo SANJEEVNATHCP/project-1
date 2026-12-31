@@ -32,7 +32,7 @@ class CurriculumSeedTests(TestCase):
         self.assertEqual(Topic.objects.count(), 124)
         for module in Module.objects.all():
             self.assertGreater(module.topics.count(), 0, module.number)
-            self.assertGreaterEqual(module.questions.count(), 2, module.number)
+            self.assertGreaterEqual(module.questions.count(), 8, module.number)
             self.assertEqual(module.assignments.count(), 1, module.number)
             for topic in module.topics.all():
                 self.assertEqual(topic.lessons.count(), 1, topic.title)
