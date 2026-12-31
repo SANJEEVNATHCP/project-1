@@ -1,566 +1,400 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, post } from '../api';
+import { post } from '../api';
 import './brandlab.css';
+import StageBusiness from './brandlab/StageBusiness';
+import StageCompetitor, { competitorDataset, competitorScore } from './brandlab/StageCompetitor';
+import StageSurvey, { type SurveyData } from './brandlab/StageSurvey';
+import StagePersona from './brandlab/StagePersona';
+import StageObjectives from './brandlab/StageObjectives';
+import { businessScore, emptyBusiness, type Module1State, type Persona } from './brandlab/types';
 
-/* BrandLab M1 — Brand Setup & Market Research, actual-app style.
-   Student registers a practice business, researches competitors/customers,
-   builds buyer personas, configures objectives/KPIs in a brand workspace
-   dashboard. Own branding, SIMULATED. API-first, local mirror scoring. */
+/* Module 1 shell: left sidebar 5 practical stages + assessment,
+   connected state across stages, save/continue in localStorage,
+   right panel summary (platform rule), adaptive assessment via
+   backend /simulators/brandlab/simulate/ extended shape, mastery 80%. */
 
-type Competitor = { name: string; price_level: string; rating: number;
-  strengths: string[]; weaknesses: string[]; channels: string[] };
-type Persona = { name: string; age_range: string; occupation: string;
-  city: string; goals: string[]; pains: string[]; budget_inr: number;
-  channels: string[] };
-type Objective = { goal: string; kpi: string; target: number; unit: string;
-  timeframe_days: number };
-type Workspace = {
-  mode: 'guided' | 'independent';
-  business: { name: string; owner: string; category: string; city: string;
-    tagline: string; usp: string; target_market: string; website: string;
-    email: string; phone: string; gst_registered: boolean;
-    udyam_registered: boolean; logo_text: string; brand_colors: string[];
-    monthly_budget_inr: number };
-  competitors: Competitor[];
-  customer_research: { survey_responses: number; interviews: number;
-    pain_points: string[]; buying_factors: string[];
-    discovery_channels: string[] };
-  personas: Persona[]; objectives: Objective[];
-};
-type Task = { id: number; title: string; xp: number; brief: string;
-  criteria: string[]; status?: string };
-type Grade = { passed: boolean; xp: number; quality_score: number;
-  criteria: { label: string; target: string; achieved: any; met: boolean;
-    hint: string }[];
-  critical_failures: { code: string; detail: string }[]; feedback: string[] };
-
-const CATEGORIES = ['Clothing & Fashion', 'Restaurant & Cafe', 'Salon & Beauty',
-  'Education & Training', 'Electronics', 'Grocery & Kirana', 'Fitness & Gym',
-  'Home Services', 'Jewellery', 'Other'];
-const CITIES = ['Coimbatore', 'Chennai', 'Madurai', 'Salem', 'Trichy',
-  'Bengaluru', 'Hyderabad', 'Mumbai', 'Delhi', 'Other'];
-const CHANNELS = ['Instagram', 'WhatsApp', 'Google Search', 'Google Maps',
-  'YouTube', 'Facebook', 'Walk-in / Offline', 'Referral',
-  'Marketplace (Amazon/Meesho)', 'Website'];
-const PAINS = ['Price too high', 'Quality not trusted', 'No home delivery',
-  'Sizes/fit confusion', 'Slow response on WhatsApp', 'No offers/discounts',
-  'Shop far from home', 'No online payment', 'Limited variety',
-  'Poor after-sales'];
-const FACTORS = ['Price', 'Quality', 'Reviews & ratings', 'Offers',
-  'Location / delivery speed', 'Brand trust', 'Variety', 'Staff behaviour',
-  'Return/exchange ease'];
-const KPIS = ['Monthly orders', 'Monthly revenue (₹)', 'New leads',
-  'Instagram followers', 'WhatsApp enquiries', 'Website visits',
-  'Conversion rate (%)', 'Repeat customers (%)', 'Average order value (₹)',
-  'Cost per lead (₹)'];
-const SEED_COMPETITORS: Competitor[] = [
-  { name: 'StyleKart Fashion', price_level: 'Mid', rating: 4.3,
-    strengths: ['Strong Instagram reels', 'Festival offers'],
-    weaknesses: ['Slow WhatsApp replies'], channels: ['Instagram', 'Walk-in / Offline'] },
-  { name: 'Trendy Threads', price_level: 'Budget', rating: 3.9,
-    strengths: ['Low prices', 'Marketplace presence'],
-    weaknesses: ['Quality complaints', 'No returns'],
-    channels: ['Marketplace (Amazon/Meesho)', 'Facebook'] },
-  { name: 'Ethnic Roots Boutique', price_level: 'Premium', rating: 4.7,
-    strengths: ['Premium fabric quality', 'Loyal repeat customers'],
-    weaknesses: ['High prices', 'No online store'],
-    channels: ['Walk-in / Offline', 'Referral'] },
+type StageId = 'dashboard' | 1 | 2 | 3 | 4 | 5 | 'assessment';
+type Saved = { state: Module1State; stage: StageId; attempt: number;
+  completed: number[]; savedAt: string; unlockedModule2?: boolean };
+const KEY = 'brandlab-module1-v2';
+const STAGES = [
+  { id: 1 as const, label: '1 · Business Profile', tool: 'Brand workspace' },
+  { id: 2 as const, label: '2 · Competitor Research', tool: 'Google Search simulation' },
+  { id: 3 as const, label: '3 · Customer Research', tool: 'Google Forms simulation' },
+  { id: 4 as const, label: '4 · Buyer Persona', tool: 'ChatGPT simulation' },
+  { id: 5 as const, label: '5 · Objectives & KPIs', tool: 'Objective workspace' },
 ];
-const STARTER: Workspace = {
-  mode: 'guided',
-  business: { name: 'Kavya Clothing', owner: 'Kavya',
-    category: 'Clothing & Fashion', city: 'Coimbatore',
-    tagline: 'Everyday ethnic wear, honest prices',
-    usp: 'Cotton ethnic wear stitched in Coimbatore, easy exchange within 7 days',
-    target_market: 'Women 22-45, Coimbatore', website: '',
-    email: 'hello@kavyaclothing.example', phone: '', gst_registered: false,
-    udyam_registered: true, logo_text: 'KC',
-    brand_colors: ['#7c3aed', '#f59e0b'], monthly_budget_inr: 15000 },
-  competitors: [SEED_COMPETITORS[0]],
-  customer_research: { survey_responses: 20, interviews: 2,
-    pain_points: ['Sizes/fit confusion'], buying_factors: ['Price', 'Quality'],
-    discovery_channels: ['Instagram', 'WhatsApp'] },
-  personas: [{ name: 'Priya, Working Professional', age_range: '25-34',
-    occupation: 'IT employee', city: 'Coimbatore',
-    goals: ['Comfortable office ethnic wear'],
-    pains: ['Sizes/fit confusion', 'Slow response on WhatsApp'],
-    budget_inr: 3000, channels: ['Instagram', 'WhatsApp'] }],
-  objectives: [{ goal: 'Grow monthly orders', kpi: 'Monthly orders',
-    target: 300, unit: 'orders', timeframe_days: 90 }],
-};
-const BLANK: Workspace = {
-  mode: 'independent',
-  business: { name: '', owner: '', category: '', city: '', tagline: '',
-    usp: '', target_market: '', website: '', email: '', phone: '',
-    gst_registered: false, udyam_registered: false, logo_text: '',
-    brand_colors: [], monthly_budget_inr: 0 },
-  competitors: [], personas: [], objectives: [],
-  customer_research: { survey_responses: 0, interviews: 0, pain_points: [],
-    buying_factors: [], discovery_channels: [] },
-};
-const LOCAL_TASKS: Task[] = [
-  { id: 1, xp: 50, title: 'Register the practice business', brief: 'Name, category, city, tagline, USP, brand colours, GST/Udyam.', criteria: ['Name+category+city', 'USP 15+ chars', '2+ brand colours'] },
-  { id: 2, xp: 60, title: 'Research 3 competitors', brief: 'Rating, strengths, weaknesses, channels. Weaknesses are your ad angles.', criteria: ['3+ competitors', 'Weakness for 3', 'Channels for 3'] },
-  { id: 3, xp: 70, title: 'Run customer research', brief: '50+ survey responses, 5+ interviews, pain points and buying factors from evidence.', criteria: ['50+ survey', '5+ interviews', '3+ pains', '3+ factors'] },
-  { id: 4, xp: 80, title: 'Create 2 buyer personas', brief: 'Age, occupation, goals, pains, budget, channels. Every ad targets one persona.', criteria: ['2+ personas', '2 complete', 'Budgets set'] },
-  { id: 5, xp: 120, title: 'Brand foundation capstone', brief: '3 measurable objectives, budget ₹5,000+, brand score 85+, zero criticals.', criteria: ['3 measurable objectives', 'Budget ₹5,000+', 'Score 85+'] },
-];
-const SECTIONS = [
-  { id: 'dashboard', label: 'Brand Dashboard' },
-  { id: 'register', label: '1 · Business Registration' },
-  { id: 'competitors', label: '2 · Competitor Research' },
-  { id: 'customers', label: '3 · Customer Research' },
-  { id: 'personas', label: '4 · Buyer Personas' },
-  { id: 'objectives', label: '5 · Objectives & KPIs' },
-  { id: 'tasks', label: 'Student Tasks' },
-];
+const starter = (): Module1State => ({
+  business: { ...emptyBusiness(), name: 'Kavya Clothing',
+    products: 'Cotton kurtis, sarees, leggings',
+    description: 'Cotton ethnic wear for women in Coimbatore with easy 7-day exchange and WhatsApp ordering.' },
+  competitors: [],
+  survey: { title: 'Kavya Clothing Customer Survey', questions: [],
+    previewed: false, published: false, responses: [],
+    insights: ['', '', '', '', ''] },
+  persona: null, objective: null,
+});
+function load(): Saved {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) { const d = JSON.parse(raw); if (d?.state?.business) return d; }
+  } catch { /* fresh */ }
+  return { state: starter(), stage: 'dashboard', attempt: 1, completed: [],
+    savedAt: '' };
+}
+const split = (v: string) => v.split(',').map(s => s.trim()).filter(Boolean);
 
-function compute(ws: Workspace) {
-  const b = ws.business, cr = ws.customer_research;
-  const comps = ws.competitors.filter(c => c.name.trim());
-  const personas = ws.personas.filter(p => p.name.trim());
-  const objs = ws.objectives.filter(o => o.goal.trim());
-  const complete = personas.filter(p => p.goals.length && p.pains.length && p.channels.length).length;
-  const measurable = objs.filter(o => o.kpi && o.target > 0 && o.timeframe_days > 0).length;
-  const parts = {
-    registration: Math.min(20, (b.name ? 4 : 0) + (b.category ? 3 : 0) + (b.city ? 3 : 0)
-      + (b.usp.length >= 15 ? 4 : b.usp ? 2 : 0) + (b.tagline ? 2 : 0)
-      + (b.gst_registered || b.udyam_registered ? 2 : 0)
-      + (b.brand_colors.length >= 2 ? 2 : b.brand_colors.length ? 1 : 0)),
-    competitor_research: Math.min(20,
-      (comps.length >= 3 ? 8 : comps.length === 2 ? 5 : comps.length === 1 ? 2 : 0)
-      + Math.min(6, 2 * comps.filter(c => c.weaknesses.length).length)
-      + Math.min(6, 2 * comps.filter(c => c.channels.length).length)),
-    customer_research: Math.min(20,
-      (cr.survey_responses >= 50 ? 6 : cr.survey_responses >= 25 ? 4 : cr.survey_responses > 0 ? 2 : 0)
-      + (cr.interviews >= 5 ? 4 : cr.interviews > 0 ? 2 : 0)
-      + Math.min(5, cr.pain_points.length >= 3 ? 5 : 2 * cr.pain_points.length)
-      + Math.min(5, cr.buying_factors.length >= 3 ? 5 : 2 * cr.buying_factors.length)),
-    personas: Math.min(20, (personas.length >= 2 ? 8 : personas.length === 1 ? 4 : 0)
-      + Math.min(8, 4 * complete)
-      + (personas.length && personas.every(p => p.budget_inr > 0) ? 4 : 0)),
-    objectives_kpi: Math.min(20,
-      (objs.length >= 3 ? 8 : objs.length === 2 ? 5 : objs.length === 1 ? 2 : 0)
-      + Math.min(8, measurable >= 3 ? 8 : 3 * measurable)
-      + (b.monthly_budget_inr >= 5000 ? 4 : b.monthly_budget_inr > 0 ? 2 : 0)),
-  };
-  const score = Math.min(100, Object.values(parts).reduce((a, x) => a + x, 0));
-  const crit: { code: string; detail: string }[] = [];
-  if (!b.name.trim()) crit.push({ code: 'no_business_name', detail: 'Business not registered: add a business name first.' });
-  if (b.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email))
-    crit.push({ code: 'invalid_email', detail: 'Business email format is invalid.' });
-  const names = comps.map(c => c.name.trim().toLowerCase());
-  if (b.name && names.includes(b.name.trim().toLowerCase()))
-    crit.push({ code: 'self_as_competitor', detail: 'Your own business is listed as a competitor.' });
-  if (new Set(names).size !== names.length)
-    crit.push({ code: 'duplicate_competitor', detail: 'Duplicate competitor entries. Merge them.' });
-  const noPain = personas.find(p => !p.pains.length);
-  if (noPain) crit.push({ code: 'persona_no_pains', detail: `Persona '${noPain.name}' has no pain points. Ads speak to pains.` });
-  const noTarget = objs.find(o => o.target <= 0);
-  if (noTarget) crit.push({ code: 'kpi_no_target', detail: `Objective '${noTarget.goal}' has no numeric KPI target.` });
-  if (objs.length && !b.monthly_budget_inr)
-    crit.push({ code: 'objectives_no_budget', detail: 'Objectives set with zero marketing budget.' });
-  const avgRating = comps.length
-    ? Math.round(100 * comps.reduce((a, c) => a + (+c.rating || 0), 0) / comps.length) / 100 : 0;
-  return { parts, score, crit, comps, personas, objs, complete, measurable,
-    demand: Math.min(100, 30 + Math.min(30, Math.floor(cr.survey_responses / 2))
-      + 5 * cr.pain_points.length + 5 * cr.buying_factors.length),
-    competition: Math.min(100, 25 * comps.length + Math.floor(avgRating * 5)),
-    avgRating };
+function stageProgress(s: Module1State): number[] {
+  const all = competitorDataset(s.business);
+  const surveyQ = s.survey.questions.length;
+  const types = new Set(s.survey.questions.map(q => q.type));
+  const survey = Math.round(
+    (Math.min(surveyQ, 5) / 5) * 30 + (types.size / 3) * 20
+    + (s.survey.previewed ? 10 : 0) + (s.survey.published ? 10 : 0)
+    + (Math.min(s.survey.responses.length, 10) / 10) * 15
+    + (s.survey.insights.filter(x => x.trim().length >= 3).length / 5) * 15);
+  const persona = s.persona
+    ? Math.round(Object.values(s.persona).filter(v =>
+        Array.isArray(v) ? v.length : String(v).trim()).length / 9 * 100) : 0;
+  const o = s.objective;
+  const objective = o ? Math.round(
+    ([o.objective, o.audience].filter(x => x.trim()).length / 2) * 30
+    + (o.target > 0 ? 20 : 0) + (o.periodDays > 0 ? 15 : 0)
+    + (Math.min(o.kpis.filter(k => k.name && k.target > 0).length, 2) / 2) * 35) : 0;
+  return [businessScore(s.business), competitorScore(s.competitors, all),
+    survey, persona, objective];
 }
 
-const toggle = (list: string[], v: string) =>
-  list.includes(v) ? list.filter(x => x !== v) : [...list, v];
-const splitList = (v: string) => v.split(',').map(s => s.trim()).filter(Boolean);
+function extendedWorkspace(s: Module1State, attempt: number) {
+  const all = competitorDataset(s.business);
+  const competitors = s.competitors.map(sel => {
+    const c = all.find(x => x.id === sel.competitorId);
+    if (!c) return null;
+    return { ...c, selected: true, pricing: c.priceRange,
+      price_level: c.priceRange, notes: sel.notes,
+      opportunity: sel.opportunity,
+      reviews_text: c.reviewSnippets };
+  }).filter(Boolean);
+  const ins = s.survey.insights;
+  const insights = {
+    preferences: split(ins[0] || ''), problems: split(ins[1] || ''),
+    preferred_products: split(ins[2] || ''),
+    budget_preferences: split(ins[3] || ''),
+    expectations: split(ins[4] || ''),
+    pain_points: split(ins[1] || ''),
+    discovery_channels: ['Instagram', 'WhatsApp', 'Google Search'],
+  };
+  const qtype = (t: string) => t === 'multiple' ? 'multiple_choice'
+    : t === 'short' ? 'short_answer' : 'rating';
+  const persona = s.persona ? {
+    ...s.persona, age_range: s.persona.ageGroup, city: s.persona.location,
+    challenges: s.persona.challenges, pains: s.persona.challenges,
+    buying_behaviour: s.persona.buyingBehaviour,
+    preferred_platforms: s.persona.platforms,
+    channels: s.persona.platforms,
+  } : null;
+  return {
+    mode: 'guided', attempt_number: attempt,
+    business: { ...s.business, location: s.business.location,
+      city: s.business.location,
+      products_services: split(s.business.products),
+      products: split(s.business.products),
+      price_range: s.business.priceRange,
+      description: s.business.description },
+    competitors,
+    competitor_research: { selected: competitors },
+    survey: { title: s.survey.title, previewed: !!s.survey.previewed,
+      published: s.survey.published, responses: s.survey.responses,
+      questions: s.survey.questions.map(q => ({ ...q, type: qtype(q.type) })) },
+    customer_research: { survey_responses: s.survey.responses.length,
+      responses: s.survey.responses, insights,
+      pain_points: insights.problems,
+      discovery_channels: insights.discovery_channels },
+    research_analysis: insights, insights,
+    persona, personas: persona ? [persona] : [],
+    marketing_objective: s.objective ? {
+      objective: s.objective.objective, target_audience: s.objective.audience,
+      audience: s.objective.audience, target: s.objective.target,
+      period_days: s.objective.periodDays,
+      timeframe_days: s.objective.periodDays, kpis: s.objective.kpis } : null,
+    objectives: s.objective ? [{ goal: s.objective.objective,
+      kpi: s.objective.kpis[0]?.name || '', target: s.objective.target,
+      timeframe_days: s.objective.periodDays }] : [],
+    kpis: s.objective?.kpis || [],
+  };
+}
 
 export default function BrandLab() {
-  const [section, setSection] = useState('dashboard');
-  const [ws, setWs] = useState<Workspace>(() => {
-    try {
-      const raw = localStorage.getItem('brandlab-guided');
-      return raw ? JSON.parse(raw) : STARTER;
-    } catch { return STARTER; }
-  });
-  const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
-  const [xp, setXp] = useState(0);
-  const [grade, setGrade] = useState<Grade | null>(null);
-  const [msg, setMsg] = useState('');
-  const [newComp, setNewComp] = useState<Competitor>({ name: '', price_level: 'Mid',
-    rating: 4, strengths: [], weaknesses: [], channels: [] });
-  const [newPersona, setNewPersona] = useState<Persona>({ name: '', age_range: '25-34',
-    occupation: '', city: 'Coimbatore', goals: [], pains: [], budget_inr: 3000,
-    channels: [] });
-  const [newObj, setNewObj] = useState<Objective>({ goal: '', kpi: KPIS[0],
-    target: 0, unit: '', timeframe_days: 90 });
-  const c = useMemo(() => compute(ws), [ws]);
-  const b = ws.business;
+  const [saved, setSaved] = useState<Saved>(load);
+  const [result, setResult] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const { state, stage, attempt, completed } = saved;
+  const progress = useMemo(() => stageProgress(state), [state]);
+  const overall = Math.round(progress.reduce((a, x) => a + x, 0) / 5);
 
   useEffect(() => {
-    localStorage.setItem(`brandlab-${ws.mode}`, JSON.stringify(ws));
-  }, [ws]);
-  useEffect(() => {
-    api('/simulators/brandlab/tasks/').then((d: any) => {
-      if (d?.tasks) { setTasks(d.tasks); setXp(d.xp_earned || 0); }
-    }).catch(() => { /* local tasks */ });
-  }, []);
+    localStorage.setItem(KEY, JSON.stringify(saved));
+  }, [saved]);
 
-  const setMode = (mode: 'guided' | 'independent') => {
-    try {
-      const raw = localStorage.getItem(`brandlab-${mode}`);
-      setWs(raw ? JSON.parse(raw) : mode === 'guided' ? STARTER : BLANK);
-    } catch { setWs(mode === 'guided' ? STARTER : BLANK); }
-    setGrade(null);
+  const patch = (p: Partial<Saved>) => setSaved(s => ({
+    ...s, ...p, savedAt: new Date().toLocaleTimeString() }));
+  const setState = (state: Module1State) => patch({ state });
+  const go = (stage: StageId) => { patch({ stage }); window.scrollTo(0, 0); };
+  const completeAndGo = (n: number, next: StageId) => {
+    patch({ stage: next,
+      completed: [...new Set([...completed, n])].sort() });
+    window.scrollTo(0, 0);
   };
-  const setB = (patch: Partial<Workspace['business']>) =>
-    setWs(w => ({ ...w, business: { ...w.business, ...patch } }));
-  const setCR = (patch: Partial<Workspace['customer_research']>) =>
-    setWs(w => ({ ...w, customer_research: { ...w.customer_research, ...patch } }));
 
-  const submitTask = async (task: Task) => {
-    setMsg('');
+  const runAssessment = async () => {
+    setBusy(true); setErr('');
     try {
-      const g = await post<Grade>('/simulators/brandlab/tasks/grade/',
-        { task_id: task.id, workspace: ws,
-          attempt_id: `${Date.now()}-${task.id}` });
-      setGrade(g);
-      if (g.passed) {
-        setMsg(`Task ${task.id} passed +${g.xp} XP`);
-        const d: any = await api('/simulators/brandlab/tasks/');
-        if (d?.tasks) { setTasks(d.tasks); setXp(d.xp_earned || 0); }
+      const d: any = await post('/simulators/brandlab/simulate/',
+        { workspace: extendedWorkspace(state, attempt) });
+      setResult(d);
+      if (d?.assessment?.mastery || d?.mastery) {
+        patch({ unlockedModule2: true });
+        localStorage.setItem('brandlab-module2-unlocked', '1');
       }
     } catch (e: any) {
-      setMsg(e?.message || 'Backend unavailable — local score shown.');
-      setGrade(null);
-    }
+      setErr(e?.message || 'Backend unavailable — start Django and retry assessment.');
+      setResult(null);
+    } finally { setBusy(false); }
+  };
+  useEffect(() => {
+    if (stage === 'assessment' && !result && !busy) runAssessment();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+
+  const startRetry = () => {
+    const r = result?.assessment?.retry_scenario || result?.retry_scenario;
+    const fresh = starter();
+    if (r) fresh.business = { ...emptyBusiness(), name: r.business,
+      category: r.category, location: r.city, products: '',
+      description: '' };
+      fresh.survey.title = `${r.business} Customer Survey`;
+    setResult(null); setErr('');
+    patch({ state: fresh, stage: 1, attempt: attempt + 1, completed: [] });
+  };
+  const resetAll = () => {
+    setResult(null);
+    patch({ state: starter(), stage: 'dashboard', attempt: 1, completed: [],
+      unlockedModule2: false });
   };
 
-  const chipRow = (options: string[], selected: string[],
-                   onPick: (v: string) => void) => (
-    <div className="bl-chips">{options.map(o => (
-      <button key={o} type="button"
-        className={selected.includes(o) ? 'bl-chip on' : 'bl-chip'}
-        onClick={() => onPick(o)}>{o}</button>))}</div>
-  );
-  const bar = (label: string, value: number, max: number) => (
-    <div className="bl-bar-row" key={label}><span>{label}</span>
-      <div className="bl-bar"><i style={{ width: `${Math.min(100, 100 * value / max)}%` }} /></div>
-      <b>{value}/{max}</b></div>
-  );
+  const a = result?.assessment || result;
+  const weakStage = (id: string) =>
+    ({ business_profile: 1, competitor_research: 2, survey_quality: 3,
+       research_analysis: 3, buyer_persona: 4, objectives_kpi: 5 } as any)[id];
 
   return (
     <div className="bl-root">
       <header className="bl-top">
-        <div className="bl-logo" style={{ background: b.brand_colors[0] || '#7c3aed' }}>
-          {b.logo_text || 'BL'}</div>
+        <div className="bl-logo" style={{ background: '#7c3aed' }}>
+          {(state.business.name || 'BL').slice(0, 2).toUpperCase()}</div>
         <div>
           <h1>BrandLab <span className="bl-sim">SIMULATED</span></h1>
-          <p>Module 1 · Brand Setup &amp; Market Research — {b.name || 'your practice business'}</p>
+          <p>Module 1 · Brand Setup &amp; Market Research — {state.business.name || 'practice business'} · Attempt {attempt}</p>
         </div>
-        <div className="bl-score"><b>{c.score}</b><span>Brand score /100</span></div>
+        <div className="bl-score"><b>{overall}%</b><span>Module progress</span></div>
       </header>
+      <div className="bl-progressbar"><i style={{ width: `${overall}%` }} /></div>
 
-      <div className="bl-layout">
+      <div className="bl-shell">
+        <aside className="bl-left">
+          <p className="bl-side-title">Student dashboard</p>
+          <button type="button" className={stage === 'dashboard' ? 'bl-menu on' : 'bl-menu'}
+            onClick={() => go('dashboard')}>🏠 Module Dashboard</button>
+          <p className="bl-side-title">Practical stages</p>
+          {STAGES.map((s, i) => (
+            <button key={s.id} type="button"
+              className={stage === s.id ? 'bl-menu on' : 'bl-menu'}
+              onClick={() => go(s.id)}>
+              <span>{completed.includes(s.id) || progress[i] >= 80 ? '✅ ' : ''}{s.label}</span>
+              <small>{s.tool} · {progress[i]}%</small>
+            </button>))}
+          <p className="bl-side-title">Assessment</p>
+          <button type="button" className={stage === 'assessment' ? 'bl-menu on' : 'bl-menu'}
+            onClick={() => { setResult(null); go('assessment'); }}>
+            📊 Assessment Results<small>Mastery threshold 80%</small></button>
+          <div className="bl-side-box">
+            <p>Saved <b>{saved.savedAt || 'auto'}</b></p>
+            <p>Overall <b>{overall}%</b></p>
+            <p>Module 2 <b>{saved.unlockedModule2 ? '🔓 Unlocked' : '🔒 Locked'}</b></p>
+          </div>
+          <button type="button" className="bl-menu" onClick={resetAll}>↺ Reset module</button>
+        </aside>
+
         <main className="bl-main">
-          {msg && <div className="bl-msg">{msg}</div>}
-          {c.crit.length > 0 && (
-            <div className="bl-crit">{c.crit.map(x => <p key={x.code}>⚠ {x.detail}</p>)}</div>)}
-
-          {section === 'dashboard' && (<>
-            <div className="bl-kpis">
-              <div className="bl-kpi"><span>Business</span><b>{b.name || 'Not registered'}</b>
-                <small>{b.category || '—'} · {b.city || '—'}</small></div>
-              <div className="bl-kpi"><span>Competitors researched</span><b>{c.comps.length}</b>
-                <small>Avg rating {c.avgRating || '—'} ★</small></div>
-              <div className="bl-kpi"><span>Survey responses</span>
-                <b>{ws.customer_research.survey_responses}</b>
-                <small>{ws.customer_research.interviews} interviews</small></div>
-              <div className="bl-kpi"><span>Buyer personas</span><b>{c.personas.length}</b>
-                <small>{c.complete} complete</small></div>
-              <div className="bl-kpi"><span>Monthly budget</span>
-                <b>₹{b.monthly_budget_inr.toLocaleString('en-IN')}</b>
-                <small>{c.measurable} measurable KPIs</small></div>
-            </div>
-            <section className="bl-card"><h2>Brand foundation</h2>
-              {bar('Registration', c.parts.registration, 20)}
-              {bar('Competitor research', c.parts.competitor_research, 20)}
-              {bar('Customer research', c.parts.customer_research, 20)}
-              {bar('Buyer personas', c.parts.personas, 20)}
-              {bar('Objectives & KPIs', c.parts.objectives_kpi, 20)}
-              <p className="bl-note">{c.score >= 85
-                ? 'Brand foundation ready — next: Website (M2), then Ads (M6/M7) for this business.'
-                : 'Complete each section in order. Score 85+ = ready to market this brand.'}</p>
-            </section>
-            <section className="bl-card"><h2>Market snapshot (simulated)</h2>
-              {bar('Demand score', c.demand, 100)}
-              {bar('Competition intensity', c.competition, 100)}
-              <p className="bl-note">Top pains: {ws.customer_research.pain_points.slice(0, 3).join(', ') || '—'}
-                {' · '}Buying factors: {ws.customer_research.buying_factors.slice(0, 3).join(', ') || '—'}</p>
-            </section>
-            <section className="bl-card"><h2>Brand identity preview</h2>
-              <div className="bl-brand-preview"
-                style={{ borderColor: b.brand_colors[0] || '#ddd' }}>
-                <div className="bl-logo big" style={{ background: b.brand_colors[0] || '#7c3aed' }}>
-                  {b.logo_text || 'BL'}</div>
-                <div><b>{b.name || 'Business name'}</b>
-                  <p>{b.tagline || 'Your tagline here'}</p>
-                  <small>{b.usp || 'Your USP — why customers choose you'}</small></div>
-                <div className="bl-swatches">{b.brand_colors.map(col => (
-                  <span key={col} style={{ background: col }} title={col} />))}</div>
-              </div>
-            </section>
-          </>)}
-
-          {section === 'register' && (
-            <section className="bl-card"><h2>Business registration</h2>
-              <div className="bl-grid">
-                <label>Business name<input value={b.name}
-                  onChange={e => setB({ name: e.target.value })} /></label>
-                <label>Owner name<input value={b.owner}
-                  onChange={e => setB({ owner: e.target.value })} /></label>
-                <label>Category<select value={b.category}
-                  onChange={e => setB({ category: e.target.value })}>
-                  <option value="">Select category</option>
-                  {CATEGORIES.map(x => <option key={x}>{x}</option>)}</select></label>
-                <label>City<select value={b.city}
-                  onChange={e => setB({ city: e.target.value })}>
-                  <option value="">Select city</option>
-                  {CITIES.map(x => <option key={x}>{x}</option>)}</select></label>
-                <label>Tagline<input value={b.tagline}
-                  onChange={e => setB({ tagline: e.target.value })} /></label>
-                <label>Target market<input value={b.target_market}
-                  onChange={e => setB({ target_market: e.target.value })} /></label>
-                <label className="wide">USP — why customers choose you
-                  <input value={b.usp} onChange={e => setB({ usp: e.target.value })} /></label>
-                <label>Business email<input value={b.email}
-                  onChange={e => setB({ email: e.target.value })} /></label>
-                <label>Phone / WhatsApp<input value={b.phone}
-                  onChange={e => setB({ phone: e.target.value })} /></label>
-                <label>Website<input value={b.website} placeholder="Built in Module 2"
-                  onChange={e => setB({ website: e.target.value })} /></label>
-                <label>Logo initials<input value={b.logo_text} maxLength={3}
-                  onChange={e => setB({ logo_text: e.target.value })} /></label>
-                <label>Monthly marketing budget (₹)<input type="number" min={0}
-                  value={b.monthly_budget_inr}
-                  onChange={e => setB({ monthly_budget_inr: +e.target.value })} /></label>
-                <label>Primary brand colour<input type="color"
-                  value={b.brand_colors[0] || '#7c3aed'}
-                  onChange={e => setB({ brand_colors: [e.target.value, b.brand_colors[1] || '#f59e0b'] })} /></label>
-                <label>Accent brand colour<input type="color"
-                  value={b.brand_colors[1] || '#f59e0b'}
-                  onChange={e => setB({ brand_colors: [b.brand_colors[0] || '#7c3aed', e.target.value] })} /></label>
-              </div>
-              <label className="bl-check"><input type="checkbox" checked={b.udyam_registered}
-                onChange={e => setB({ udyam_registered: e.target.checked })} />
-                Udyam (MSME) registration done</label>
-              <label className="bl-check"><input type="checkbox" checked={b.gst_registered}
-                onChange={e => setB({ gst_registered: e.target.checked })} />
-                GST registration done</label>
-              <p className="bl-note">Practice registration only — no real GST/Udyam filing happens here.</p>
-            </section>)}
-
-          {section === 'competitors' && (<>
-            <section className="bl-card"><h2>Competitors ({c.comps.length})</h2>
-              <table className="bl-table"><thead><tr><th>Competitor</th><th>Price</th>
-                <th>Rating</th><th>Strengths</th><th>Weaknesses = your angle</th>
-                <th>Channels</th><th /></tr></thead>
-                <tbody>{ws.competitors.map((x, i) => (
-                  <tr key={i}><td><b>{x.name}</b></td><td>{x.price_level}</td>
-                    <td>{x.rating} ★</td><td>{x.strengths.join(', ')}</td>
-                    <td>{x.weaknesses.join(', ')}</td><td>{x.channels.join(', ')}</td>
-                    <td><button type="button" onClick={() => setWs(w => ({
-                      ...w, competitors: w.competitors.filter((_, j) => j !== i) }))}>
-                      Delete</button></td></tr>))}</tbody></table>
-              {!c.comps.length && <p className="bl-note">No competitors yet — add 3 below.</p>}
-            </section>
-            <section className="bl-card"><h2>Add competitor</h2>
-              <div className="bl-grid">
-                <label>Name<input value={newComp.name}
-                  onChange={e => setNewComp({ ...newComp, name: e.target.value })} /></label>
-                <label>Price level<select value={newComp.price_level}
-                  onChange={e => setNewComp({ ...newComp, price_level: e.target.value })}>
-                  <option>Budget</option><option>Mid</option><option>Premium</option>
-                </select></label>
-                <label>Google rating (1–5)<input type="number" min={1} max={5} step={0.1}
-                  value={newComp.rating}
-                  onChange={e => setNewComp({ ...newComp, rating: +e.target.value })} /></label>
-                <label>Strengths (comma separated)<input
-                  onChange={e => setNewComp({ ...newComp, strengths: splitList(e.target.value) })} /></label>
-                <label>Weaknesses (comma separated)<input
-                  onChange={e => setNewComp({ ...newComp, weaknesses: splitList(e.target.value) })} /></label>
-              </div>
-              <p className="bl-label">Their channels</p>
-              {chipRow(CHANNELS, newComp.channels,
-                v => setNewComp({ ...newComp, channels: toggle(newComp.channels, v) }))}
+          {stage === 'dashboard' && (<>
+            <section className="bl-card">
+              <h2>Module 1: Brand Setup &amp; Market Research</h2>
+              <p>Perform the work in simulated tools: create the business,
+                research competitors in Google Search simulation, collect
+                customer responses in Google Forms simulation, generate a
+                buyer persona in ChatGPT simulation, then set objectives
+                and KPIs. Same business data flows through every stage.</p>
+              <p className="bl-note">Mastery: <b>80%</b>. Below 80% you get
+                feedback and a new retry scenario. 80%+ unlocks Module 2:
+                Website &amp; Landing Page Development.</p>
               <div className="bl-actions">
-                <button type="button" className="bl-primary" disabled={!newComp.name.trim()}
-                  onClick={() => { setWs(w => ({ ...w, competitors: [...w.competitors, newComp] }));
-                    setNewComp({ name: '', price_level: 'Mid', rating: 4,
-                      strengths: [], weaknesses: [], channels: [] }); }}>
-                  Add competitor</button>
-                {SEED_COMPETITORS.filter(s => !ws.competitors.some(x => x.name === s.name))
-                  .map(s => <button key={s.name} type="button"
-                    onClick={() => setWs(w => ({ ...w, competitors: [...w.competitors, s] }))}>
-                    + {s.name}</button>)}
-              </div>
-            </section>
-          </>)}
-
-          {section === 'customers' && (
-            <section className="bl-card"><h2>Customer research</h2>
-              <label className="bl-slider">Survey responses: <b>{ws.customer_research.survey_responses}</b>
-                <input type="range" min={0} max={200} step={5}
-                  value={ws.customer_research.survey_responses}
-                  onChange={e => setCR({ survey_responses: +e.target.value })} /></label>
-              <label className="bl-slider">Customer interviews: <b>{ws.customer_research.interviews}</b>
-                <input type="range" min={0} max={20}
-                  value={ws.customer_research.interviews}
-                  onChange={e => setCR({ interviews: +e.target.value })} /></label>
-              <p className="bl-label">Top pain points (from survey)</p>
-              {chipRow(PAINS, ws.customer_research.pain_points,
-                v => setCR({ pain_points: toggle(ws.customer_research.pain_points, v) }))}
-              <p className="bl-label">Buying factors</p>
-              {chipRow(FACTORS, ws.customer_research.buying_factors,
-                v => setCR({ buying_factors: toggle(ws.customer_research.buying_factors, v) }))}
-              <p className="bl-label">Where customers discover brands</p>
-              {chipRow(CHANNELS, ws.customer_research.discovery_channels,
-                v => setCR({ discovery_channels: toggle(ws.customer_research.discovery_channels, v) }))}
-              <p className="bl-note">Demand score {c.demand}/100 — more responses and
-                sharper pains = ads that speak to real problems.</p>
-            </section>)}
-
-          {section === 'personas' && (<>
-            <div className="bl-personas">{ws.personas.map((p, i) => (
-              <section className="bl-card" key={i}>
-                <div className="bl-avatar">{p.name.slice(0, 1) || '?'}</div>
-                <h2>{p.name}</h2>
-                <p className="bl-note">{p.age_range} · {p.occupation} · {p.city}
-                  {' · '}Budget ₹{p.budget_inr.toLocaleString('en-IN')}/month</p>
-                <p><b>Goals:</b> {p.goals.join(', ') || '—'}</p>
-                <p><b>Pains:</b> {p.pains.join(', ') || '—'}</p>
-                <p><b>Channels:</b> {p.channels.join(', ') || '—'}</p>
-                <button type="button" onClick={() => setWs(w => ({
-                  ...w, personas: w.personas.filter((_, j) => j !== i) }))}>Delete</button>
-              </section>))}</div>
-            <section className="bl-card"><h2>Create buyer persona</h2>
-              <div className="bl-grid">
-                <label>Name + type<input value={newPersona.name}
-                  placeholder="Meena, Homemaker"
-                  onChange={e => setNewPersona({ ...newPersona, name: e.target.value })} /></label>
-                <label>Age range<select value={newPersona.age_range}
-                  onChange={e => setNewPersona({ ...newPersona, age_range: e.target.value })}>
-                  <option>18-24</option><option>25-34</option><option>35-44</option>
-                  <option>45-54</option><option>55+</option></select></label>
-                <label>Occupation<input value={newPersona.occupation}
-                  onChange={e => setNewPersona({ ...newPersona, occupation: e.target.value })} /></label>
-                <label>City<select value={newPersona.city}
-                  onChange={e => setNewPersona({ ...newPersona, city: e.target.value })}>
-                  {CITIES.map(x => <option key={x}>{x}</option>)}</select></label>
-                <label>Goals (comma separated)<input
-                  onChange={e => setNewPersona({ ...newPersona, goals: splitList(e.target.value) })} /></label>
-                <label>Monthly budget (₹)<input type="number" min={0}
-                  value={newPersona.budget_inr}
-                  onChange={e => setNewPersona({ ...newPersona, budget_inr: +e.target.value })} /></label>
-              </div>
-              <p className="bl-label">Pain points</p>
-              {chipRow(PAINS, newPersona.pains,
-                v => setNewPersona({ ...newPersona, pains: toggle(newPersona.pains, v) }))}
-              <p className="bl-label">Channels they use</p>
-              {chipRow(CHANNELS, newPersona.channels,
-                v => setNewPersona({ ...newPersona, channels: toggle(newPersona.channels, v) }))}
-              <div className="bl-actions">
-                <button type="button" className="bl-primary" disabled={!newPersona.name.trim()}
-                  onClick={() => { setWs(w => ({ ...w, personas: [...w.personas, newPersona] }));
-                    setNewPersona({ name: '', age_range: '25-34', occupation: '',
-                      city: 'Coimbatore', goals: [], pains: [], budget_inr: 3000,
-                      channels: [] }); }}>Add persona</button>
-              </div>
-            </section>
-          </>)}
-
-          {section === 'objectives' && (<>
-            <section className="bl-card"><h2>Marketing objectives &amp; KPIs</h2>
-              <table className="bl-table"><thead><tr><th>Objective</th><th>KPI</th>
-                <th>Target</th><th>Timeframe</th><th /></tr></thead>
-                <tbody>{ws.objectives.map((o, i) => (
-                  <tr key={i}><td><b>{o.goal}</b></td><td>{o.kpi}</td>
-                    <td>{o.target.toLocaleString('en-IN')} {o.unit}</td>
-                    <td>{o.timeframe_days} days</td>
-                    <td><button type="button" onClick={() => setWs(w => ({
-                      ...w, objectives: w.objectives.filter((_, j) => j !== i) }))}>
-                      Delete</button></td></tr>))}</tbody></table>
-              <p className="bl-note">Monthly budget ₹{b.monthly_budget_inr.toLocaleString('en-IN')}
-                {' — '}change it in Business Registration. KPI = number + timeframe.</p>
-            </section>
-            <section className="bl-card"><h2>Add objective</h2>
-              <div className="bl-grid">
-                <label>Objective<input value={newObj.goal}
-                  placeholder="Grow monthly orders"
-                  onChange={e => setNewObj({ ...newObj, goal: e.target.value })} /></label>
-                <label>KPI<select value={newObj.kpi}
-                  onChange={e => setNewObj({ ...newObj, kpi: e.target.value })}>
-                  {KPIS.map(x => <option key={x}>{x}</option>)}</select></label>
-                <label>Numeric target<input type="number" min={0} value={newObj.target}
-                  onChange={e => setNewObj({ ...newObj, target: +e.target.value })} /></label>
-                <label>Unit<input value={newObj.unit} placeholder="orders"
-                  onChange={e => setNewObj({ ...newObj, unit: e.target.value })} /></label>
-                <label>Timeframe (days)<input type="number" min={1}
-                  value={newObj.timeframe_days}
-                  onChange={e => setNewObj({ ...newObj, timeframe_days: +e.target.value })} /></label>
-              </div>
-              <div className="bl-actions">
-                <button type="button" className="bl-primary" disabled={!newObj.goal.trim()}
-                  onClick={() => { setWs(w => ({ ...w, objectives: [...w.objectives, newObj] }));
-                    setNewObj({ goal: '', kpi: KPIS[0], target: 0, unit: '',
-                      timeframe_days: 90 }); }}>Add objective</button>
-              </div>
-            </section>
-          </>)}
-
-          {section === 'tasks' && (<>
-            {tasks.map(t => (
-              <section className="bl-card" key={t.id}>
-                <h2>Task {t.id}: {t.title} <span className="bl-xp">{t.xp} XP</span>
-                  {t.status && <span className="bl-status">{t.status}</span>}</h2>
-                <p>{t.brief}</p>
-                <ul>{t.criteria.map(x => <li key={x}>{x}</li>)}</ul>
                 <button type="button" className="bl-primary"
-                  disabled={t.status === 'locked'}
-                  onClick={() => submitTask(t)}>Submit for grading</button>
-              </section>))}
-            {grade && (
-              <section className="bl-card"><h2>{grade.passed ? 'Passed' : 'Not yet'}
-                {' · '}Brand score {grade.quality_score}/100</h2>
-                <table className="bl-table"><thead><tr><th>Check</th><th>Target</th>
-                  <th>You</th><th>Result</th><th>Hint</th></tr></thead>
-                  <tbody>{grade.criteria.map(x => (
-                    <tr key={x.label}><td>{x.label}</td><td>{x.target}</td>
-                      <td>{String(x.achieved)}</td><td>{x.met ? '✓' : '✗'}</td>
-                      <td>{x.hint}</td></tr>))}</tbody></table>
-                {grade.feedback.map(f => <p className="bl-note" key={f}>{f}</p>)}
-              </section>)}
+                  onClick={() => go(completed.length && overall < 100
+                    ? (Math.min(5, completed.length + 1) as StageId) : 1)}>
+                  {overall > 0 ? '▶ Save & Continue' : '▶ Start Stage 1'}</button>
+                <button type="button" onClick={() => { setResult(null); go('assessment'); }}>
+                  View assessment</button>
+              </div>
+            </section>
+            <div className="bl-kpis">
+              {STAGES.map((s, i) => (
+                <button key={s.id} type="button" className="bl-kpi bl-stage-card"
+                  onClick={() => go(s.id)}>
+                  <span>{s.tool}</span><b>{progress[i]}%</b>
+                  <small>{s.label}</small>
+                </button>))}
+            </div>
+            <section className="bl-card"><h2>Connected workspace</h2>
+              <p><b>Business:</b> {state.business.name || '—'} · {state.business.category} · {state.business.location}</p>
+              <p><b>Competitors selected:</b> {state.competitors.length}/3 ·
+                {' '}<b>Survey responses:</b> {state.survey.responses.length} ·
+                {' '}<b>Persona:</b> {state.persona?.name || 'not generated'} ·
+                {' '}<b>Objective:</b> {state.objective?.objective || 'not set'}</p>
+            </section>
           </>)}
+
+          {stage === 1 && (
+            <section className="bl-card">
+              <StageBusiness value={state.business}
+                onChange={business => setState({ ...state, business })}
+                onSave={() => completeAndGo(1, 2)} />
+            </section>)}
+          {stage === 2 && (
+            <section className="bl-card">
+              <StageCompetitor business={state.business}
+                value={state.competitors}
+                onChange={competitors => setState({ ...state, competitors })}
+                onSave={() => completeAndGo(2, 3)} />
+            </section>)}
+          {stage === 3 && (
+            <section className="bl-card">
+              <StageSurvey key={`survey-${attempt}`} business={state.business}
+                value={state.survey as SurveyData}
+                onChange={survey => setState({ ...state, survey })}
+                onComplete={survey => {
+                  setState({ ...state, survey }); completeAndGo(3, 4); }} />
+            </section>)}
+          {stage === 4 && (
+            <section className="bl-card">
+              <StagePersona key={`persona-${attempt}`} business={state.business}
+                research={state.survey} value={state.persona}
+                onChange={(persona: Persona) => setState({ ...state, persona })}
+                onComplete={(persona: Persona) => {
+                  setState({ ...state, persona }); completeAndGo(4, 5); }} />
+            </section>)}
+          {stage === 5 && (
+            <section className="bl-card">
+              <StageObjectives key={`obj-${attempt}-${state.persona?.name || ''}`}
+                business={state.business} persona={state.persona}
+                value={state.objective}
+                onChange={objective => setState({ ...state, objective })}
+                onComplete={objective => {
+                  setState({ ...state, objective });
+                  setResult(null); completeAndGo(5, 'assessment'); }} />
+            </section>)}
+
+          {stage === 'assessment' && (
+            <section className="bl-card">
+              <h2>📊 Adaptive Assessment Results</h2>
+              {busy && <p>Assessing your practical work…</p>}
+              {err && <div className="bl-crit"><p>{err}</p>
+                <button type="button" className="bl-primary" onClick={runAssessment}>
+                  Retry assessment</button></div>}
+              {a && !busy && (<>
+                <div className="bl-kpis">
+                  <div className="bl-kpi"><span>Overall score</span>
+                    <b>{a.overall_score ?? a.quality_score}%</b>
+                    <small>Mastery threshold 80%</small></div>
+                  <div className="bl-kpi"><span>Completion</span>
+                    <b>{a.overall_completion_percentage ?? a.completion_percentage}%</b>
+                    <small>Checklist completion</small></div>
+                  <div className="bl-kpi"><span>Result</span>
+                    <b>{a.mastery ? '✅ Mastery' : '↻ Retry'}</b>
+                    <small>{a.mastery ? 'Module 2 unlocked' : 'Fix weak activities'}</small></div>
+                </div>
+                {a.module_completion_message &&
+                  <p className="bl-msg">{a.module_completion_message}</p>}
+                <h3>Individual activity scores</h3>
+                {(a.activity_scores || []).map((x: any) => (
+                  <div key={x.id} className="bl-assess-row">
+                    <div><b>{x.title}</b>
+                      <small> Stage {x.stage} · {x.status}</small>
+                      <div className="bl-bar"><i style={{ width: `${x.percentage}%` }} /></div>
+                    </div>
+                    <b>{x.score}/{x.max} ({x.percentage}%)</b>
+                    {x.percentage < 80 && weakStage(x.id) &&
+                      <button type="button" onClick={() => go(weakStage(x.id))}>
+                        Fix Stage {weakStage(x.id)}</button>}
+                  </div>))}
+                {!!a.mistakes?.length && (<><h3>Mistakes</h3>
+                  <ul>{a.mistakes.map((m: any, i: number) =>
+                    <li key={i}>{m.detail || m}</li>)}</ul></>)}
+                {!!a.missing_information?.length && (<><h3>Missing information</h3>
+                  <ul>{a.missing_information.map((m: any, i: number) =>
+                    <li key={i}>{m.detail || m}</li>)}</ul></>)}
+                <h3>Feedback &amp; improvement suggestions</h3>
+                <ul>{(a.improvement_suggestions?.length
+                  ? a.improvement_suggestions : a.feedback || [])
+                  .map((f: string, i: number) => <li key={i}>{f}</li>)}</ul>
+                {!a.mastery && a.retry_scenario && (
+                  <div className="bl-retry">
+                    <h3>New practical retry scenario</h3>
+                    <p><b>{a.retry_scenario.business}</b> · {a.retry_scenario.category} · {a.retry_scenario.city}</p>
+                    <p>{a.retry_scenario.brief}</p>
+                    <p>{a.retry_scenario.instruction}</p>
+                    <div className="bl-actions">
+                      <button type="button" className="bl-primary" onClick={startRetry}>
+                        ↻ Start retry scenario</button>
+                      <button type="button" onClick={() => go(1)}>
+                        Improve current attempt</button>
+                    </div>
+                  </div>)}
+                {a.mastery && (
+                  <div className="bl-retry">
+                    <h3>🎉 Module 1 complete</h3>
+                    <p>Module 2: Website &amp; Landing Page Development is unlocked.
+                      Use SiteLab (M02) from the platform menu for the same business.</p>
+                  </div>)}
+                <div className="bl-actions">
+                  <button type="button" onClick={runAssessment}>Re-run assessment</button>
+                  <button type="button" onClick={() => go('dashboard')}>Module dashboard</button>
+                </div>
+              </>)}
+            </section>)}
         </main>
 
         <aside className="bl-side">
-          <p className="bl-side-title">BrandLab menu</p>
-          {SECTIONS.map(s => (
+          <p className="bl-side-title">Module 1 summary</p>
+          {STAGES.map((s, i) => (
             <button key={s.id} type="button"
-              className={section === s.id ? 'bl-menu on' : 'bl-menu'}
-              onClick={() => setSection(s.id)}>{s.label}</button>))}
-          <p className="bl-side-title">Mode</p>
-          <select value={ws.mode} onChange={e => setMode(e.target.value as any)}>
-            <option value="guided">Guided — Kavya Clothing</option>
-            <option value="independent">Independent — blank business</option>
-          </select>
+              className={stage === s.id ? 'bl-menu on' : 'bl-menu'}
+              onClick={() => go(s.id)}>{s.label} — {progress[i]}%</button>))}
+          <button type="button"
+            className={stage === 'assessment' ? 'bl-menu on' : 'bl-menu'}
+            onClick={() => { setResult(null); go('assessment'); }}>
+            Assessment — mastery 80%</button>
           <div className="bl-side-box">
-            <p>Brand score <b>{c.score}/100</b></p>
-            <p>Competitors <b>{c.comps.length}/3</b></p>
-            <p>Personas <b>{c.personas.length}/2</b></p>
-            <p>Measurable KPIs <b>{c.measurable}/3</b></p>
-            <p>Task XP <b>{xp}</b></p>
+            <p>Business <b>{state.business.name || '—'}</b></p>
+            <p>Competitors <b>{state.competitors.length}/3</b></p>
+            <p>Responses <b>{state.survey.responses.length}</b></p>
+            <p>Persona <b>{state.persona?.name || '—'}</b></p>
+            <p>KPIs <b>{state.objective?.kpis.length || 0}</b></p>
+            <p>Progress <b>{overall}%</b></p>
+            <p>Auto-saved <b>{saved.savedAt || 'yes'}</b></p>
           </div>
-          <p className="bl-note">This business is used in every later module —
-            website, SEO, ads, email, analytics, capstone.</p>
+          <p className="bl-note">Only 3 external tools simulated: Google Search,
+            Google Forms, ChatGPT. No external account or real publishing.</p>
         </aside>
       </div>
     </div>
