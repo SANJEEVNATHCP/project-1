@@ -304,7 +304,7 @@ export default function PromptEval() {
     } catch { /* ignore */ }
     return starter('guided');
   });
-  const [tab, setTab] = useState('results');
+  const [tab, setTab] = useState('cases');
   const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
   const [activeTask, setActiveTask] = useState(1);
   const [grade, setGrade] = useState<any>(null);

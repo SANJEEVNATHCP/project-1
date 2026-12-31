@@ -56,7 +56,7 @@ export default function ScenarioFlow({ id, children, onHome }: { id: string; chi
           ? <button className="sf-primary" onClick={() => setStage('actual-brief')}>Complete Practice → Actual Scenario</button>
           : <button className="sf-primary" onClick={() => setStage('done')}>Submit Actual Scenario ✓</button>}
       </div>
-      <div className="sf-tool">{children}</div>
+      <div className="sf-tool" key={stage}>{children}</div>
       {guided && (
         <aside className="sf-guide">
           <h3>🧭 Guide — Step {step + 1} of {steps.length}</h3>

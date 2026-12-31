@@ -46,7 +46,7 @@ function localScore(ws:WS){const land=ws.pages.find(p=>p.type==='landing');const
 export default function SiteLab(){
  const[ws,setWs]=useState<WS>(()=>{try{return JSON.parse(localStorage.getItem('sitelab-ws')||'')||STARTER}catch{return STARTER}});
  const[tab,setTab]=useState('builder');const[device,setDevice]=useState<'desktop'|'mobile'>('desktop');
- const[pageId,setPageId]=useState('landing');const[tasks,setTasks]=useState<Task[]>(TASKS);
+ const[pageId,setPageId]=useState('home');const[tasks,setTasks]=useState<Task[]>(TASKS);
  const[grade,setGrade]=useState<any>(null);const[leads,setLeads]=useState<any[]>([]);const[msg,setMsg]=useState('');
  const page=ws.pages.find(p=>p.id===pageId)||ws.pages[0];
  const sc=useMemo(()=>localScore(ws),[ws]);

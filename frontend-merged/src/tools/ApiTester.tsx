@@ -88,7 +88,7 @@ export default function ApiTester() {
     catch { return STARTER; }
   });
   const [section, setSection] = useState('request');
-  const [tab, setTab] = useState('body');
+  const [tab, setTab] = useState('params');
   const [resp, setResp] = useState<any>(null);
   const [wh, setWh] = useState<any>(null);
   const [history, setHistory] = useState<any[]>(() => {
