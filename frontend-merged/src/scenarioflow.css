@@ -1,0 +1,29 @@
+.sf-wrap{min-height:100%;display:flex;align-items:flex-start;justify-content:center;padding:36px 20px;background:#f4f6fb;box-sizing:border-box}
+.sf-card{background:#fff;max-width:760px;width:100%;border-radius:18px;padding:34px;box-shadow:0 12px 40px rgba(20,30,80,.14);color:#16213d}
+.sf-kicker{font-size:12px;letter-spacing:.12em;font-weight:700;color:#5b5bd6;text-transform:uppercase}
+.sf-card h2{font-size:32px;margin:10px 0}
+.sf-brief{font-size:19px;line-height:1.55;background:#eef1ff;border-left:5px solid #5b5bd6;padding:16px;border-radius:10px}
+.sf-check li{margin:9px 0;font-size:16px}
+.sf-flowline{margin:18px 0;color:#5a6a8a;font-weight:600}
+.sf-actions{display:flex;gap:12px;justify-content:space-between;margin-top:20px;flex-wrap:wrap}
+.sf-actions button{padding:12px 20px;border-radius:10px;border:1px solid #c9d2ea;background:#fff;cursor:pointer;font-size:15px}
+.sf-primary{background:#5b5bd6!important;color:#fff!important;border-color:#5b5bd6!important;font-weight:700}
+.sf-toolwrap{display:flex;flex-direction:column;height:100%;min-height:0}
+.sf-topbar{display:flex;gap:14px;align-items:center;background:#16213d;color:#fff;padding:10px 16px;flex-wrap:wrap;z-index:30}
+.sf-topbar span{flex:1;min-width:220px;color:#cdd8ff;font-size:14px}
+.sf-topbar button{padding:9px 16px;border-radius:9px;border:0;cursor:pointer}
+.sf-tool{flex:1;min-height:0;overflow:auto}
+.sf-guide{position:fixed;right:18px;bottom:18px;width:340px;max-height:72vh;overflow:auto;background:#fff;color:#16213d;border-radius:16px;box-shadow:0 16px 48px rgba(10,20,60,.35);padding:18px;z-index:60;border:2px solid #5b5bd6}
+.sf-guide h3{margin:0 0 8px}
+.sf-step{font-size:17px;font-weight:700;background:#fff7d6;padding:12px;border-radius:10px;line-height:1.4}
+.sf-steplist{padding-left:20px}
+.sf-steplist li{margin:8px 0;color:#5a6a8a}
+.sf-steplist li.active{color:#16213d;font-weight:700}
+.sim-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin:14px 0 28px}
+.sim-card{text-align:left;background:#fff;border:1px solid #dbe2f2;border-radius:14px;padding:16px;cursor:pointer;color:#16213d}
+.sim-card:hover{border-color:#5b5bd6;box-shadow:0 8px 24px rgba(60,70,180,.16)}
+.sim-card strong{display:block;font-size:16px;margin:6px 0}
+.sim-card span{color:#5a6a8a;font-size:13px;line-height:1.4;display:block}
+.sim-card em{color:#5b5bd6;font-style:normal;font-weight:700;font-size:13px}
+.sf-steplist label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.sf-steplist input{margin-top:3px;flex:none}
