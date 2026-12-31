@@ -1197,6 +1197,11 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
   // Auto-detect guide: tick from REAL draft/result + builder steps worked in.
   const [guideTouched, setGuideTouched] = useState<number[]>([]);
   const [guideVisited, setGuideVisited] = useState<string[]>(['campaigns']);
+  const [guideStepsVisited, setGuideStepsVisited] = useState<number[]>([]);
+  const [guideRecApplied, setGuideRecApplied] = useState(false);
+  useEffect(() => { if (view === 'builder')
+    setGuideStepsVisited(v => v.includes(step) ? v : [...v, step]);
+  }, [view, step]);
   const guideInit = useRef(JSON.stringify(draft));
   useEffect(() => { setGuideVisited(v =>
     v.includes(view) ? v : [...v, view]); }, [view]);
@@ -1225,9 +1230,111 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
         && draft.assets.callouts.length >= 2 && landingRated
         && draft.tracking_enabled,
       !!result && guideVisited.includes('results')];
+    // Field-by-field micro-guide [5,5,5,5,4]: real draft/result state only.
+    // Guided starter is empty except the given campaign name; bidding starts
+    // on Maximise clicks (not conversion-based) and consent/tracking are off,
+    // so no micro is pre-ticked except the given name. Performance Max has no
+    // ad groups/keywords/negatives, so M2/M4 use its real equivalents
+    // (asset-group name, images, audience signals) instead of getting stuck.
+    const pmax = draft.campaign_type === 'pmax';
+    const daily = draft.campaign.daily_budget_inr;
+    const budgetOk = daily > 0 && daily * 30 <= cap;
+    const convBidding = ['maximize_conversions', 'maximize_value',
+      'target_cpa', 'target_roas'].includes(draft.campaign.bidding);
+    const matchTypes = new Set(kws.map(k => k.match_type));
+    const microHeadlines = pmax
+      ? draft.pmax.asset_group.headlines.filter(h => h.trim()).length
+      : Math.max(0, ...draft.ad_groups.map(g => g.ad.headlines.filter(h => h.trim()).length));
+    const microDescriptions = pmax
+      ? draft.pmax.asset_group.descriptions.filter(x => x.trim()).length
+      : Math.max(0, ...draft.ad_groups.map(g => g.ad.descriptions.filter(x => x.trim()).length));
+    const headline1 = pmax ? !!draft.pmax.asset_group.headlines[0]?.trim()
+      : draft.ad_groups.some(g => !!g.ad.headlines[0]?.trim());
+    const finalUrls = pmax ? [draft.pmax.asset_group.final_url]
+      : draft.ad_groups.map(g => g.ad.final_url);
+    const finalUrlOk = finalUrls.some(u => /^https?:\/\/[^\s]+\.[^\s]+/.test(u.trim()));
+    const landingCount = Object.values(draft.landing).filter(Boolean).length;
+    const landingMissing = Object.entries(draft.landing)
+      .filter(([, v]) => !v).map(([k]) => k.replace('_', ' '));
+    const purchase = draft.conversion_actions.find(a => a.id === 'purchase');
+    const microStepsDone: boolean[][] = [
+      [draft.objective === 'sales', budgetOk, convBidding,
+        guideVisited.includes('builder'), draft.campaign.name.trim().length >= 3],
+      pmax
+        ? [!!draft.pmax.asset_group.business_name.trim(),
+           draft.pmax.asset_group.images.length >= 3,
+           draft.pmax.audience_signals.length >= 1,
+           guideTouched.includes(2),
+           guideStepsVisited.some(v => v >= 3)]
+        : [draft.ad_groups.some(g => !!g.name.trim()), kws.length >= 3,
+           matchTypes.size >= 2,
+           draft.negatives.length >= 1 || (kws.length >= 1 && guideTouched.includes(2)),
+           draft.ad_groups.filter(g => g.name.trim() && g.keywords.length >= 1).length >= 2],
+      [headline1, microHeadlines >= 8, microDescriptions >= 2, finalUrlOk,
+        microHeadlines >= 1 && guideStepsVisited.includes(pmax ? 2 : 3)],
+      [pmax ? draft.pmax.audience_signals.length >= 2 : draft.negatives.length >= 3,
+        draft.assets.sitelinks.length >= 2 && draft.assets.callouts.length >= 2,
+        landingRated, draft.tracking_enabled,
+        draft.consent_mode && !!purchase?.primary && !!purchase?.enabled],
+      [guideStepsVisited.includes(6), !!result,
+        !!result && guideVisited.includes('results'),
+        guideRecApplied || (!!result && guideVisited.includes('results'))],
+    ];
+    const suggestedDaily = Math.min(650, Math.floor(cap / 30));
+    const fixes: [boolean, string][] = [
+      [microStepsDone[0][0], draft.objective
+        ? `Objective is ${draft.objective} — switch to Sales (the scenario conversion is a Purchase).`
+        : 'Pick the Sales objective (the scenario conversion is a Purchase).'],
+      [microStepsDone[0][1], daily > 0
+        ? `Budget ${inr(daily)}/day × 30 = ${inr(daily * 30)} — over the ${inr(cap)} cap. Set ${inr(suggestedDaily)}/day (${inr(suggestedDaily * 30)}/30 days).`
+        : `Daily budget is ₹0 — set ${inr(suggestedDaily)}/day (${inr(suggestedDaily * 30)}/30 days, inside the ${inr(cap)} cap).`],
+      [microStepsDone[0][2], `Bidding is "${biddingLabel(draft)}" — switch to conversion-based bidding: Maximise conversions or Maximise conversion value.`],
+      [microStepsDone[0][3], 'Tap "+ New campaign" to open the campaign builder.'],
+      [microStepsDone[0][4], 'Type a campaign name (3+ characters) in Settings, e.g. "Kurtis — Search — Sales".'],
+      [microStepsDone[1][0], pmax
+        ? 'Type the asset-group business name.'
+        : 'Name the ad group after its theme, e.g. "Cotton Kurtis".'],
+      [microStepsDone[1][1], pmax
+        ? `Images: ${draft.pmax.asset_group.images.length}/3 — pick ${Math.max(0, 3 - draft.pmax.asset_group.images.length)} more image asset(s).`
+        : `Keywords: ${kws.length}/3 — tick ${Math.max(0, 3 - kws.length)} more keyword(s) in the keyword planner.`],
+      [microStepsDone[1][2], pmax
+        ? 'Add at least one audience signal so the system knows your buyers.'
+        : `All ${kws.length} keywords are ${[...matchTypes][0] || 'one match type'} — set at least one to [Exact] and keep one "Phrase" (2 match types).`],
+      [microStepsDone[1][3], pmax
+        ? 'Work in the asset group and check the asset-strength meter.'
+        : 'Use the keyword planner / check Quality Score on a selected keyword (or add a negative like "free").'],
+      [microStepsDone[1][4], pmax
+        ? 'Tap Next to Audience signals when the asset group is ready.'
+        : 'Tap "+ Ad group", name the second ad group (e.g. "Cotton Sarees") and add its keywords.'],
+      [microStepsDone[2][0], 'Write Headline 1, e.g. "Shop Kurtis Online Today".'],
+      [microStepsDone[2][1], `Headlines: ${microHeadlines}/8 — write ${Math.max(0, 8 - microHeadlines)} more different headline(s) so the system can mix combinations.`],
+      [microStepsDone[2][2], `Descriptions: ${microDescriptions}/2 — write ${Math.max(0, 2 - microDescriptions)} more description(s) with a benefit + call to action.`],
+      [microStepsDone[2][3], finalUrls.some(u => u.trim())
+        ? 'Final URL is not valid — use a full https:// address, e.g. https://your-store.in/kurtis.'
+        : 'Type the final URL, e.g. https://your-store.in/kurtis.'],
+      [microStepsDone[2][4], pmax
+        ? 'Open the asset group and check asset strength + preview.'
+        : 'Open the Ads step and check ad strength + the live preview.'],
+      [microStepsDone[3][0], pmax
+        ? `Audience signals: ${draft.pmax.audience_signals.length}/2 — add ${Math.max(0, 2 - draft.pmax.audience_signals.length)} more (Performance Max has no negative keywords).`
+        : `Negative keywords: ${draft.negatives.length}/3 — add ${Math.max(0, 3 - draft.negatives.length)} more, e.g. free, jobs, wholesale.`],
+      [microStepsDone[3][1], `Assets: sitelinks ${draft.assets.sitelinks.length}/2, callouts ${draft.assets.callouts.length}/2 — tick more assets to make the ad bigger.`],
+      [microStepsDone[3][2], `Landing page rated ${landingCount}/5 — still to rate: ${landingMissing.join(', ')}.`],
+      [microStepsDone[3][3], 'Conversion tracking is OFF — turn Purchase tracking ON in Landing & tracking, or purchases are not measured.'],
+      [microStepsDone[3][4], !draft.consent_mode
+        ? 'Turn Consent mode ON (Landing & tracking) and keep Purchase as the Primary conversion.'
+        : 'Set Purchase as the Primary, enabled conversion action so bidding optimises for sales.'],
+      [microStepsDone[4][0], 'Open the Review step and check every section before publishing.'],
+      [microStepsDone[4][1], 'Tap "Publish & run simulation" on the Review step.'],
+      [microStepsDone[4][2], 'Open Reports and read conversions, CPA and ROAS.'],
+      [microStepsDone[4][3], 'Apply one optimisation recommendation in Reports (or re-open Reports after the run).'],
+    ];
+    const microFeedback = fixes.find(([d]) => !d)?.[1] ?? '';
+    const microDone = microStepsDone.flat().filter(Boolean).length;
     emitScenarioProgress({ toolId: 'simulator', stepsDone: done,
-      detail: `${done.filter(Boolean).length}/5 done · budget ₹${draft.campaign.daily_budget_inr}/day · keywords ${kws.length} · headlines ${headlines} · negatives ${draft.negatives.length} · ${result ? 'results ready' : 'not run yet'}` });
-  }, [draft, result, guideTouched, guideVisited, actual]); // eslint-disable-line
+      microStepsDone, microFeedback,
+      detail: `${done.filter(Boolean).length}/5 done · micro ${microDone}/24 · budget ₹${draft.campaign.daily_budget_inr}/day · keywords ${kws.length} · headlines ${headlines} · negatives ${draft.negatives.length} · ${result ? 'results ready' : 'not run yet'}` });
+  }, [draft, result, guideTouched, guideVisited, guideStepsVisited, guideRecApplied, cap, actual]); // eslint-disable-line
   const applyRec = (rec: Recommendation, fromResults = false) => {
     const next = structuredClone(draft);
     const outcome = applyRecommendation(next, rec);
@@ -1240,6 +1347,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
         return next;
       });
     }
+    if (outcome.changed && fromResults) setGuideRecApplied(true);
     logChange('Apply recommendation', `${rec.title} — ${outcome.message}`);
     setToast(outcome.message + (fromResults && outcome.changed ? ' Re-run the simulation (Edit campaign → Publish) to see the effect.' : ''));
     if (!fromResults) { setView('builder'); setStep(outcome.step); }
@@ -1256,6 +1364,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
   const addSearchTermNegative = (term: string) => {
     const t = term.trim().toLowerCase();
     updateKeepResult(d => { if (!d.negatives.includes(t)) d.negatives.push(t); return d; });
+    setGuideRecApplied(true);
     logChange('Search terms', `Added “${t}” as a negative keyword`);
     setToast(`Added “${t}” as a negative keyword. Re-run the simulation (Edit campaign → Publish) to see the waste cut.`);
   };
@@ -1266,6 +1375,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
         d.ad_groups[0].keywords.push({ text: t, match_type: 'exact' });
       return d;
     });
+    setGuideRecApplied(true);
     logChange('Search terms', `Added “${t}” as an exact-match keyword`);
     setToast(`Added “${t}” as an [Exact] keyword. Re-run the simulation (Edit campaign → Publish) to see the effect.`);
   };
@@ -1340,7 +1450,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
             <button className={mode === 'guided' ? 'on' : ''} onClick={() => switchMode('guided')}>Guided</button>
             <button className={mode === 'independent' ? 'on' : ''} onClick={() => switchMode('independent')}>Independent</button>
           </div>}
-          <button className="al-btn primary" onClick={() => { setView('builder'); setStep(0); }}>+ New campaign</button>
+          <button className="al-btn primary" data-guide="ad-create-campaign" data-guide-label="Start a new campaign here" onClick={() => { setView('builder'); setStep(0); }}>+ New campaign</button>
         </div>
       </header>
 
@@ -1351,7 +1461,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
             <button type="button" className={view === 'campaigns' ? 'on' : ''} aria-current={view === 'campaigns' ? 'page' : undefined} onClick={() => setView('campaigns')}>▦ Campaigns</button>
             {!scenario && <button type="button" className={view === 'tasks' ? 'on' : ''} aria-current={view === 'tasks' ? 'page' : undefined} onClick={() => setView('tasks')}>✓ Tasks{tasks.length ? ` (${tasks.filter(t => progress[t.id]?.passed).length}/10 · ${xpEarned} XP)` : ''}</button>}
             <button type="button" className={view === 'builder' ? 'on' : ''} aria-current={view === 'builder' ? 'page' : undefined} onClick={() => setView('builder')}>✎ Campaign builder</button>
-            <button type="button" className={view === 'results' ? 'on' : ''} aria-current={view === 'results' ? 'page' : undefined} disabled={!result} onClick={() => setView('results')}>▥ Reports{!result ? ' (publish first)' : ''}</button>
+            <button type="button" data-guide="ad-results" data-guide-label="Open Reports and read CPA and ROAS" className={view === 'results' ? 'on' : ''} aria-current={view === 'results' ? 'page' : undefined} disabled={!result} onClick={() => setView('results')}>▥ Reports{!result ? ' (publish first)' : ''}</button>
           </nav>
           {!actual && <div className="al-brief">
             <h4>Scenario brief</h4>
@@ -1573,7 +1683,7 @@ function Builder(p: BuilderProps) {
         <ol className="al-navmenu al-stepmenu" aria-label="Builder step">
           {steps.map((label, i) => (
             <li key={label}>
-              <button type="button" className={`${i === step ? 'on' : ''} ${i < step ? 'done' : ''}`}
+              <button type="button" data-guide={i === 6 ? 'ad-review' : undefined} data-guide-label={i === 6 ? 'Open Review and check every section' : undefined} className={`${i === step ? 'on' : ''} ${i < step ? 'done' : ''}`}
                 aria-current={i === step ? 'step' : undefined} onClick={() => setStep(i)}>
                 <span className="al-stepnum">{i < step ? '✓' : i + 1}</span>
                 <span>{label}{p.showErrors && stepErrors(i) > 0 ? ` (${stepErrors(i)} errors)` : ''}</span>
@@ -1619,7 +1729,7 @@ function Builder(p: BuilderProps) {
                 { key: 'leads', icon: '✉', title: 'Leads', desc: 'Get enquiries, calls and form fills.' },
                 { key: 'traffic', icon: '↗', title: 'Website traffic', desc: 'Bring more visitors to your site.' },
               ].map(o => (
-                <button key={o.key} className={`al-objective ${d.objective === o.key ? 'on' : ''}`}
+                <button key={o.key} data-guide={o.key === 'sales' ? 'ad-objective' : undefined} data-guide-label={o.key === 'sales' ? 'Pick the Sales objective' : undefined} className={`al-objective ${d.objective === o.key ? 'on' : ''}`}
                   onClick={() => update(x => { x.objective = o.key; return x; })}>
                   <span className="al-obj-icon">{o.icon}</span><strong>{o.title}</strong><small>{o.desc}</small>
                 </button>
@@ -1655,7 +1765,7 @@ function Builder(p: BuilderProps) {
         {step === 1 && (
           <div className="al-form">
             <label>Campaign name
-              <input value={d.campaign.name} placeholder="e.g. Kurtis — Search — Sales"
+              <input data-guide="ad-campaign-name" data-guide-label="Name your campaign" value={d.campaign.name} placeholder="e.g. Kurtis — Search — Sales"
                 onChange={e => update(x => { x.campaign.name = e.target.value; return x; })} />
             </label>
             <fieldset>
@@ -1694,7 +1804,7 @@ function Builder(p: BuilderProps) {
               </select>
             </label>
             <label>Daily budget (₹)
-              <input type="number" min={0} value={d.campaign.daily_budget_inr}
+              <input data-guide="ad-budget" data-guide-label="Set daily budget: ₹650/day stays inside the ₹20,000 cap" type="number" min={0} value={d.campaign.daily_budget_inr}
                 onChange={e => update(x => { x.campaign.daily_budget_inr = Number(e.target.value); return x; })} />
             </label>
             <div className={`al-budgetbar ${d.campaign.daily_budget_inr * 30 > p.cap ? 'over' : ''}`}>
@@ -1704,7 +1814,7 @@ function Builder(p: BuilderProps) {
               30-day projection: <strong>{inr(d.campaign.daily_budget_inr * 30)}</strong> of {inr(p.cap)} cap
               {d.campaign.daily_budget_inr * 30 > p.cap ? ' — over the scenario cap! Lower the daily budget.' : ''}
             </p>
-            <fieldset>
+            <fieldset data-guide="ad-bidding" data-guide-label="Pick conversion-based bidding">
               <legend>Bidding — what should the system maximise?</legend>
               {BIDDING_OPTIONS.map(b => (
                 <label key={b.key} className="al-radio">
@@ -1801,7 +1911,7 @@ function Builder(p: BuilderProps) {
           <button className="al-btn" disabled={step === 0} onClick={() => setStep(step - 1)}>← Back</button>
           {step < 6
             ? <button className="al-btn primary" onClick={() => setStep(step + 1)}>Next: {steps[step + 1]} →</button>
-            : <button className="al-btn primary big" disabled={p.busy} onClick={p.publish}>
+            : <button className="al-btn primary big" data-guide="ad-run" data-guide-label="Publish and run the simulation" disabled={p.busy} onClick={p.publish}>
                 {p.busy ? 'Running simulation…' : '▶ Publish & run simulation'}
               </button>}
         </div>
@@ -1861,12 +1971,12 @@ function KeywordStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdG
     <>
       <GroupTabs p={p} gi={gi} />
       <label className="al-field">Ad group name
-        <input value={group.name} placeholder="e.g. Cotton Kurtis"
+        <input data-guide="ad-adgroup" data-guide-label="Name the ad group after its theme" value={group.name} placeholder="e.g. Cotton Kurtis"
           onChange={e => p.update(x => { x.ad_groups[gi].name = e.target.value; return x; })} />
       </label>
 
       <h3>Keyword planner <small className="al-muted">(simulated search data)</small></h3>
-      <input className="al-search" placeholder="Search keywords…" value={query} onChange={e => setQuery(e.target.value)} />
+      <input className="al-search" data-guide="ad-keyword-planner" data-guide-label="Use the keyword planner: tick 3+ keywords" placeholder="Search keywords…" value={query} onChange={e => setQuery(e.target.value)} />
       <div className="al-tablewrap al-planner">
         <table className="al-table">
           <thead><tr><th /><th>Keyword</th><th>Theme</th><th>Searches/mo</th><th>Competition</th><th>CPC range</th></tr></thead>
@@ -1886,7 +1996,7 @@ function KeywordStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdG
         </table>
       </div>
 
-      <h3>Selected keywords — {group.name.trim() || `Ad group ${gi + 1}`} ({group.keywords.length})</h3>
+      <h3 data-guide="ad-keywords" data-guide-label="Your selected keywords: aim for 3+">Selected keywords — {group.name.trim() || `Ad group ${gi + 1}`} ({group.keywords.length})</h3>
       {group.keywords.length === 0
         ? <p className="al-muted">None yet. Tick keywords in the planner above, or add your own below.</p>
         : (<>
@@ -1900,7 +2010,7 @@ function KeywordStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdG
                 <tr key={k.text + ki}>
                   <td><strong>{k.text}</strong></td>
                   <td>
-                    <select value={k.match_type}
+                    <select data-guide={ki === 0 ? 'ad-match-type' : undefined} data-guide-label={ki === 0 ? 'Set match types: mix [Exact] and "Phrase"' : undefined} value={k.match_type}
                       onChange={e => p.update(x => { x.ad_groups[gi].keywords[ki].match_type = e.target.value as MatchType; return x; })}>
                       <option value="exact">[Exact]</option>
                       <option value="phrase">“Phrase”</option>
@@ -1926,7 +2036,7 @@ function KeywordStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdG
       <div className="al-addrow">
         <input placeholder="Add your own keyword…" value={custom} onChange={e => setCustom(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} />
-        <select value={customMatch} onChange={e => setCustomMatch(e.target.value as MatchType)}>
+        <select data-guide={group.keywords.length === 0 ? 'ad-match-type' : undefined} data-guide-label={group.keywords.length === 0 ? 'Set match types: mix [Exact] and "Phrase"' : undefined} value={customMatch} onChange={e => setCustomMatch(e.target.value as MatchType)}>
           <option value="exact">[Exact]</option><option value="phrase">“Phrase”</option><option value="broad">Broad</option>
         </select>
         <button className="al-btn" disabled={!custom.trim()} onClick={() => {
@@ -1951,7 +2061,7 @@ function KeywordStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdG
         {d.negatives.length === 0 && <span className="al-muted">No negatives yet.</span>}
       </div>
       <div className="al-addrow">
-        <input placeholder="e.g. free, jobs, wholesale" value={neg} onChange={e => setNeg(e.target.value)}
+        <input data-guide="ad-negatives" data-guide-label="Add negative keywords: free, jobs, wholesale" placeholder="e.g. free, jobs, wholesale" value={neg} onChange={e => setNeg(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addNegatives(neg); } }} />
         <button className="al-btn" disabled={!neg.trim()} onClick={() => addNegatives(neg)}>Add negatives</button>
       </div>
@@ -2029,7 +2139,7 @@ function PmaxAssetGroupStep({ p }: { p: BuilderProps }) {
   const descriptions = ag.descriptions.filter(x => x.trim());
   return (
     <>
-      <div className="al-strength al-pmaxstrength">
+      <div className="al-strength al-pmaxstrength" data-guide="ad-keyword-planner" data-guide-label="Check asset strength here">
         <div><span>Asset strength</span>
           <strong className={`strength-${strength.label.toLowerCase()}`}>{strength.label} · {strength.pct}%</strong></div>
         <div className="al-meter"><div className={`strength-${strength.label.toLowerCase()}`} style={{ width: `${strength.pct}%` }} /></div>
@@ -2037,13 +2147,13 @@ function PmaxAssetGroupStep({ p }: { p: BuilderProps }) {
       </div>
       <div className="al-form">
         <label>Business name
-          <input value={ag.business_name} placeholder="e.g. KurtiKart (simulated store)" maxLength={25}
+          <input data-guide="ad-adgroup" data-guide-label="Name the asset group (business name)" value={ag.business_name} placeholder="e.g. KurtiKart (simulated store)" maxLength={25}
             onChange={e => setAg(a => { a.business_name = e.target.value; })} /></label>
         <label>Logo text
           <input value={ag.logo_text} placeholder="e.g. KurtiKart" maxLength={20}
             onChange={e => setAg(a => { a.logo_text = e.target.value; })} /></label>
         <label>Final URL
-          <input value={ag.final_url} placeholder="https://your-store.in/kurtis"
+          <input data-guide="ad-final-url" data-guide-label="Type the final URL" value={ag.final_url} placeholder="https://your-store.in/kurtis"
             onChange={e => setAg(a => { a.final_url = e.target.value; })} /></label>
       </div>
       <h3>Headlines <small className="al-muted">({headlines.length}/15 · aim for 8–10 different ones)</small></h3>
@@ -2051,7 +2161,7 @@ function PmaxAssetGroupStep({ p }: { p: BuilderProps }) {
         <div>
           {ag.headlines.map((h, i) => (
             <div key={i} className="al-countrow">
-              <input value={h} maxLength={30} placeholder={`Headline ${i + 1}`}
+              <input data-guide={i === 0 ? 'ad-headlines' : undefined} data-guide-label={i === 0 ? 'Write 8+ different headlines' : undefined} value={h} maxLength={30} placeholder={`Headline ${i + 1}`}
                 onChange={e => setAg(a => { a.headlines[i] = e.target.value; })} />
               <span className={h.length >= 30 ? 'al-count full' : 'al-count'}>{h.length}/30</span>
             </div>
@@ -2061,13 +2171,13 @@ function PmaxAssetGroupStep({ p }: { p: BuilderProps }) {
           <h3>Descriptions <small className="al-muted">({descriptions.length}/5)</small></h3>
           {ag.descriptions.map((desc, i) => (
             <div key={i} className="al-countrow">
-              <textarea rows={2} value={desc} maxLength={90} placeholder={`Description ${i + 1}`}
+              <textarea data-guide={i === 0 ? 'ad-descriptions' : undefined} data-guide-label={i === 0 ? 'Write 2+ descriptions' : undefined} rows={2} value={desc} maxLength={90} placeholder={`Description ${i + 1}`}
                 onChange={e => setAg(a => { a.descriptions[i] = e.target.value; })} />
               <span className={desc.length >= 90 ? 'al-count full' : 'al-count'}>{desc.length}/90</span>
             </div>
           ))}
           <h3>Images <small className="al-muted">(labelled placeholders — no real photos)</small></h3>
-          <div className="al-imagegrid">
+          <div className="al-imagegrid" data-guide="ad-keywords" data-guide-label="Pick 3+ images for the asset group">
             {IMAGE_ASSET_OPTIONS.map(img => {
               const on = ag.images.includes(img);
               return (
@@ -2080,7 +2190,7 @@ function PmaxAssetGroupStep({ p }: { p: BuilderProps }) {
               );
             })}
           </div>
-          <div className="al-adpreview mobile al-pmaxpreview">
+          <div className="al-adpreview mobile al-pmaxpreview" data-guide="ad-preview" data-guide-label="Check the ad preview here">
             <div className="al-adpreview-top"><strong>Sponsored</strong><span>AdLab preview</span></div>
             <div className="al-ad-url">{ag.business_name || 'Your business'} · {ag.final_url.replace(/^https?:\/\//, '') || 'your-store.in'}</div>
             <div className="al-ad-headline">{headlines.slice(0, 2).join(' | ') || 'Your headlines will appear here'}</div>
@@ -2103,7 +2213,7 @@ function PmaxSignalsStep({ p }: { p: BuilderProps }) {
       <h3>Audience signals</h3>
       <p className="al-muted">Signals are a starting hint for the system, not a hard restriction.
         Tell it who your best buyers look like; it expands to similar people.</p>
-      <div className="al-chips">
+      <div className="al-chips" data-guide="ad-match-type" data-guide-label="Add audience signals for your buyers">
         {SIGNAL_OPTIONS.map(s => {
           const on = d.pmax.audience_signals.includes(s);
           return <button key={s} className={`al-chip ${on ? 'on' : ''}`}
@@ -2122,7 +2232,7 @@ function PmaxSignalsStep({ p }: { p: BuilderProps }) {
         ))}
       </div>
       <div className="al-addrow">
-        <input placeholder="Add your own audience signal…" value={custom}
+        <input data-guide="ad-negatives" data-guide-label="Add audience signals (Performance Max has no negative keywords)" placeholder="Add your own audience signal…" value={custom}
           onChange={e => setCustom(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} />
         <button className="al-btn" disabled={!custom.trim()} onClick={() => {
@@ -2175,7 +2285,7 @@ function AdsStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdGroup
       <div className="al-adsgrid">
         <div className="al-form">
           <label>Final URL
-            <input value={ad.final_url} placeholder="https://your-store.in/kurtis"
+            <input data-guide="ad-final-url" data-guide-label="Type the final URL" value={ad.final_url} placeholder="https://your-store.in/kurtis"
               onChange={e => setAd(a => { a.final_url = e.target.value; })} />
           </label>
           <div className="al-pathrow">
@@ -2190,7 +2300,7 @@ function AdsStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdGroup
           <h3>Headlines <small className="al-muted">({headlines.length}/15{p.unguided ? '' : ` · ${p.mode === 'independent' ? 'need 5+' : 'aim for 8+'}`})</small></h3>
           {ad.headlines.map((h, i) => (
             <div key={i} className="al-countrow">
-              <input value={h} maxLength={30} placeholder={`Headline ${i + 1}`}
+              <input data-guide={i === 0 ? 'ad-headlines' : undefined} data-guide-label={i === 0 ? 'Write 8+ different headlines' : undefined} value={h} maxLength={30} placeholder={`Headline ${i + 1}`}
                 onChange={e => setAd(a => { a.headlines[i] = e.target.value; })} />
               <span className={h.length >= 30 ? 'al-count full' : 'al-count'}>{h.length}/30</span>
             </div>
@@ -2198,14 +2308,14 @@ function AdsStep({ p, gi, group }: { p: BuilderProps; gi: number; group: AdGroup
           <h3>Descriptions <small className="al-muted">({descriptions.length}/4{p.unguided ? '' : ` · ${p.mode === 'independent' ? 'need 2+' : 'aim for 2+'}`})</small></h3>
           {ad.descriptions.map((desc, i) => (
             <div key={i} className="al-countrow">
-              <textarea rows={2} value={desc} maxLength={90} placeholder={`Description ${i + 1}`}
+              <textarea data-guide={i === 0 ? 'ad-descriptions' : undefined} data-guide-label={i === 0 ? 'Write 2+ descriptions' : undefined} rows={2} value={desc} maxLength={90} placeholder={`Description ${i + 1}`}
                 onChange={e => setAd(a => { a.descriptions[i] = e.target.value; })} />
               <span className={desc.length >= 90 ? 'al-count full' : 'al-count'}>{desc.length}/90</span>
             </div>
           ))}
         </div>
 
-        <div className="al-previewcol">
+        <div className="al-previewcol" data-guide="ad-preview" data-guide-label="Check ad strength and the live preview">
           <div className="al-strength">
             <div><span>Ad strength</span><strong className={`strength-${strength.label.toLowerCase()}`}>{strength.label}</strong></div>
             <div className="al-meter"><div className={`strength-${strength.label.toLowerCase()}`} style={{ width: `${strength.pct}%` }} /></div>
@@ -2268,7 +2378,7 @@ function AssetsStep({ p }: { p: BuilderProps }) {
   return (
     <>
       <p className="al-muted">Assets make your ad bigger and more useful on the results page. Toggle the ones you want, or add your own.</p>
-      {groups.map(g => <AssetGroup key={g.key} p={p} assetKey={g.key} title={g.title} desc={g.desc} />)}
+      {groups.map(g => <AssetGroup key={g.key} p={p} assetKey={g.key} title={g.title} desc={g.desc} guide={g.key === 'sitelinks' ? 'ad-assets' : undefined} />)}
 
       <div className="al-assetgroup">
         <h3>Image assets <small className="al-muted">({d.assets.image_assets.length} selected · labelled placeholders)</small></h3>
@@ -2335,8 +2445,9 @@ function AssetsStep({ p }: { p: BuilderProps }) {
   );
 }
 
-function AssetGroup({ p, assetKey, title, desc }: {
+function AssetGroup({ p, assetKey, title, desc, guide }: {
   p: BuilderProps; assetKey: 'sitelinks' | 'callouts' | 'snippets'; title: string; desc: string;
+  guide?: string;
 }) {
   const [custom, setCustom] = useState('');
   const options = [...new Set([...p.assetOptions[assetKey], ...p.draft.assets[assetKey]])];
@@ -2346,7 +2457,7 @@ function AssetGroup({ p, assetKey, title, desc }: {
     return x;
   });
   return (
-    <div className="al-assetgroup">
+    <div className="al-assetgroup" data-guide={guide} data-guide-label={guide ? 'Add assets: 2+ sitelinks and 2+ callouts' : undefined}>
       <h3>{title} <small className="al-muted">({selected.length} selected)</small></h3>
       <p className="al-muted">{desc}</p>
       <div className="al-chips">
@@ -2384,8 +2495,8 @@ function LandingStep({ p }: { p: BuilderProps }) {
     <>
       <h3>Landing page quality</h3>
       <p className="al-muted">Rate each item honestly — you must choose for every row. A poor landing page wastes good ad clicks.</p>
-      {LANDING_ROWS.map(row => (
-        <div key={row.key} className="al-landingrow">
+      {LANDING_ROWS.map((row, ri) => (
+        <div key={row.key} data-guide={ri === 0 ? 'ad-landing' : undefined} data-guide-label={ri === 0 ? 'Rate every landing-page row' : undefined} className="al-landingrow">
           <div><strong>{row.title}</strong><small>{row.desc}</small></div>
           <div className="al-segment" role="radiogroup" aria-label={row.title}>
             {['good', 'average', 'poor'].map(v => (
@@ -2405,7 +2516,7 @@ function LandingStep({ p }: { p: BuilderProps }) {
             ? 'Every purchase is measured, so bidding and reports can optimise for sales.'
             : 'Purchases will NOT be measured. You cannot optimise what you cannot measure.'}</small>
         </div>
-        <button className={`al-toggle ${d.tracking_enabled ? 'on' : ''}`} role="switch" aria-checked={d.tracking_enabled}
+        <button data-guide="ad-tracking" data-guide-label="Turn purchase tracking ON" className={`al-toggle ${d.tracking_enabled ? 'on' : ''}`} role="switch" aria-checked={d.tracking_enabled}
           onClick={() => p.update(x => { x.tracking_enabled = !x.tracking_enabled; return x; })}>
           <span />
         </button>
@@ -2472,7 +2583,7 @@ function LandingStep({ p }: { p: BuilderProps }) {
       ] as const).map(([key, title, desc]) => (
         <div key={key} className="al-tracking">
           <div><strong>{title} {d[key] ? 'ON' : 'OFF'}</strong><small>{desc}</small></div>
-          <button className={`al-toggle ${d[key] ? 'on' : ''}`} role="switch" aria-checked={d[key]}
+          <button data-guide={key === 'consent_mode' ? 'ad-consent' : undefined} data-guide-label={key === 'consent_mode' ? 'Turn consent mode ON' : undefined} className={`al-toggle ${d[key] ? 'on' : ''}`} role="switch" aria-checked={d[key]}
             aria-label={title}
             onClick={() => p.update(x => { x[key] = !x[key]; return x; })}>
             <span /></button>

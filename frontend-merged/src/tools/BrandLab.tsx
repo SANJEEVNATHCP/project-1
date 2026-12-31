@@ -8,6 +8,7 @@ import StageSurvey, { type SurveyData } from './brandlab/StageSurvey';
 import StagePersona from './brandlab/StagePersona';
 import StageObjectives from './brandlab/StageObjectives';
 import { businessScore, emptyBusiness, missingBusinessFields, type Module1State, type Persona } from './brandlab/types';
+import { brandLabMicro } from './brandlab/micro';
 
 /* Module 1 shell: left sidebar 5 practical stages + assessment,
    connected state across stages, save/continue in localStorage,
@@ -16,7 +17,8 @@ import { businessScore, emptyBusiness, missingBusinessFields, type Module1State,
 
 type StageId = 'dashboard' | 1 | 2 | 3 | 4 | 5 | 'assessment';
 type Saved = { state: Module1State; stage: StageId; attempt: number;
-  completed: number[]; savedAt: string; unlockedModule2?: boolean };
+  completed: number[]; savedAt: string; unlockedModule2?: boolean;
+  competitorSearched?: boolean };
 const KEY = 'brandlab-module1-v2';
 const STAGES = [
   { id: 1 as const, label: '1 · Business Profile', tool: 'Brand workspace' },
@@ -147,6 +149,10 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
   const [saved, setSaved] = useState<Saved>(() => load(scenario));
   const [result, setResult] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  // Lifted micro-guide signals that live inside a stage component:
+  // competitor search is persisted in Saved; persona prompt readiness
+  // is transient (the prompt itself is prefilled on every stage open).
+  const [personaPromptReady, setPersonaPromptReady] = useState(false);
   const [err, setErr] = useState('');
   const { state, stage, attempt, completed } = saved;
   const progress = useMemo(() => stageProgress(state), [state]);
@@ -157,10 +163,16 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
       JSON.stringify(saved));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved]);
+  // Field-by-field micro-guide state from REAL workspace state
+  // (missions [7,5,6,4,6]); name/title/prompt are prefilled, so those
+  // micros emit done=true and the guide starts at the first real field.
+  const micro = useMemo(() => brandLabMicro(state, completed, {
+    searched: !!saved.competitorSearched, personaPromptReady }),
+    [state, completed, saved.competitorSearched, personaPromptReady]);
   // Auto-detect guide: report REAL stage completion from state.
   // Guide ticks itself and shows next step; no manual checkbox.
   useEffect(() => {
-    if (actual) return;
+    if (actual) return; // guided only: actual mode stays unguided
     // Stage 1 ticks only at 100% (all fields) so the guide auto-advances
     // exactly when the form is complete; other stages keep the 80% rule.
     const done = progress.map((pct, i) => i === 0
@@ -168,9 +180,11 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
       : completed.includes(i + 1) || pct >= 80);
     const missing = missingBusinessFields(state.business);
     emitScenarioProgress({ toolId: 'brandlab', stepsDone: done,
+      microStepsDone: micro.microStepsDone,
+      microFeedback: micro.microFeedback,
       detail: `${done.filter(Boolean).length}/5 stages done · business ${progress[0]}%${missing.length ? ` · missing: ${missing.join(', ')}` : ''} · competitors ${state.competitors.length}/3 · responses ${state.survey.responses.length}` });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress, completed, actual]);
+  }, [progress, completed, actual, micro, state]);
   const reportRef = useRef(scenario?.report);
   reportRef.current = scenario?.report;
   useEffect(() => {
@@ -219,13 +233,15 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
       category: r.category, location: r.city, products: '',
       description: '' };
       if (!actual) fresh.survey.title = `${r.business} Customer Survey`;
-    setResult(null); setErr('');
-    patch({ state: fresh, stage: 1, attempt: attempt + 1, completed: [] });
+    setResult(null); setErr(''); setPersonaPromptReady(false);
+    patch({ state: fresh, stage: 1, attempt: attempt + 1, completed: [],
+      competitorSearched: false });
   };
   const resetAll = () => {
-    setResult(null);
+    setResult(null); setPersonaPromptReady(false);
     patch({ state: actual && scenario ? actualStarter(scenario.business) : starter(),
-      stage: actual ? 'dashboard' : 1, attempt: 1, completed: [], unlockedModule2: false });
+      stage: actual ? 'dashboard' : 1, attempt: 1, completed: [], unlockedModule2: false,
+      competitorSearched: false });
   };
 
   const a = result?.assessment || result;
@@ -323,6 +339,9 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
             <section className="bl-card">
               <StageCompetitor business={state.business}
                 value={state.competitors}
+                initialSearched={!!saved.competitorSearched}
+                onSearched={() => { if (!saved.competitorSearched)
+                  patch({ competitorSearched: true }); }}
                 onChange={competitors => setState({ ...state, competitors })}
                 onSave={() => completeAndGo(2, 3)} />
             </section>)}
@@ -338,6 +357,7 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
             <section className="bl-card">
               <StagePersona key={`persona-${attempt}`} business={state.business}
                 research={state.survey} value={state.persona}
+                onPromptReady={setPersonaPromptReady}
                 onChange={(persona: Persona) => setState({ ...state, persona })}
                 onComplete={(persona: Persona) => {
                   setState({ ...state, persona }); completeAndGo(4, 5); }} />

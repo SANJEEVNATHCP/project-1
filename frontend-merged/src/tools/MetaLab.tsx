@@ -194,6 +194,12 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
   // Auto-detect guide: tick from REAL state + student actually working there.
   const [guideTouched, setGuideTouched] = useState<string[]>([]);
   const [guideVisited, setGuideVisited] = useState<string[]>(['campaigns']);
+  const [resultsAfterPublish, setResultsAfterPublish] = useState(false);
+  const [resultsWithAb, setResultsWithAb] = useState(false);
+  useEffect(() => { if (section === 'results' && ws.published) {
+    setResultsAfterPublish(true);
+    if (ws.ab_test.enabled) setResultsWithAb(true);
+  } }, [section, ws.published, ws.ab_test.enabled]);
   const guideInit = useRef(JSON.stringify(ws));
   useEffect(() => { setGuideVisited(v =>
     v.includes(section) ? v : [...v, section]); }, [section]);
@@ -214,9 +220,72 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
       ws.published && guideVisited.includes('results'),
       ws.published && ws.ab_test.enabled && ws.ads.length >= 2
         && ws.ads.every(a => a.primary_text.trim() && a.headline.trim())];
+    // Field-by-field micro-guide [4,5,5,3,4]: real state + visited/touched.
+    // Campaign name + location are given in the brief, so "set" ticks as-is;
+    // everything else starts empty/off in the guided starter.
+    const c = ws.campaign;
+    const days = Math.max(1, c.days || 1);
+    const perDay = c.budget_type === 'lifetime' ? c.budget / days : c.budget;
+    const budgetOk = perDay >= 100 && total > 0 && total <= 20000;
+    const maxInterests = Math.max(0, ...ws.adsets.map(a => a.interests.length));
+    const maxPlacements = Math.max(0, ...ws.adsets.map(a => a.placements.length));
+    const maxPrimary = Math.max(0, ...ws.ads.map(a => a.primary_text.trim().length));
+    const bothAdsComplete = ws.ads.length >= 2
+      && ws.ads.every(a => a.primary_text.trim().length >= 15 && a.headline.trim());
+    const incompleteAd = ws.ads.findIndex(a =>
+      a.primary_text.trim().length < 15 || !a.headline.trim());
+    const microStepsDone: boolean[][] = [
+      [c.objective === 'sales', budgetOk, c.name.trim().length >= 3,
+        guideVisited.some(v => ['audiences', 'creative', 'abtest', 'results'].includes(v))],
+      [ws.adsets.some(a => !!a.location.trim()), maxInterests >= 2,
+        maxPlacements >= 1, ws.adsets.some(a => a.pixel),
+        guideVisited.some(v => ['creative', 'abtest', 'results'].includes(v))],
+      [maxPrimary >= 15, ws.ads.some(a => !!a.headline.trim()),
+        ws.ads.some(a => a.cta === 'Shop Now'), ws.ads.some(a => !!a.url.trim()),
+        ws.published],
+      [ws.published, guideVisited.includes('results'), resultsAfterPublish],
+      [ws.ab_test.enabled, ws.ads.length >= 2, bothAdsComplete, resultsWithAb],
+    ];
+    const budgetFix = total > 20000
+      ? (c.budget_type === 'lifetime'
+        ? `Total budget ${inr(total)} is over the ₹20,000 cap — set lifetime budget to ₹20,000 or less (try ₹3,500 for ${days} days).`
+        : `Budget ${inr(c.budget)}/day × ${days} days = ${inr(total)}, over the ₹20,000 cap — lower it to ₹${Math.floor(20000 / days).toLocaleString('en-IN')}/day or less (try ₹500/day × 7 days = ₹3,500).`)
+      : `Budget is ${inr(Math.round(perDay))}/day — too low to exit learning. Set at least ₹100/day (try ₹500/day × 7 days = ₹3,500, inside the ₹20,000 cap).`;
+    const fixes: [boolean, string][] = [
+      [microStepsDone[0][0], c.objective
+        ? `Objective is ${c.objective} — switch to Sales for this purchase campaign.`
+        : 'Pick the Sales objective first.'],
+      [microStepsDone[0][1], budgetFix],
+      [microStepsDone[0][2], 'Type a campaign name (3+ characters), e.g. "Festival Sale — Sales".'],
+      [microStepsDone[0][3], 'Tap "Next: Ad set & audience" to build the audience.'],
+      [microStepsDone[1][0], 'Type the ad set location, e.g. Coimbatore.'],
+      [microStepsDone[1][1], `Interests: ${maxInterests}/2 — pick ${Math.max(0, 2 - maxInterests)} more interest${2 - maxInterests === 1 ? '' : 's'} (e.g. Ethnic wear + Instagram shopping)${ws.adsets.some(a => a.audience_type === 'interest') ? '' : '; switch Audience type to Interest targeting first'}.`],
+      [microStepsDone[1][2], 'Placements: 0/1 — tick at least one placement, e.g. Instagram Reels or Facebook Feed.'],
+      [microStepsDone[1][3], 'Pixel is OFF — tick "Pixel installed (website events)" so Sales can optimise for purchases.'],
+      [microStepsDone[1][4], 'Tap "Next: Ad creative" to write the ad.'],
+      [microStepsDone[2][0], `Primary text is ${maxPrimary}/15 characters — add ${Math.max(0, 15 - maxPrimary)} more, e.g. "Festival kurtis from ₹999 — COD available".`],
+      [microStepsDone[2][1], 'Type a headline, e.g. "Festival Kurtis ₹999 Onwards".'],
+      [microStepsDone[2][2], ws.ads.some(a => a.cta)
+        ? 'Call to action is not Shop Now — switch it to Shop Now for this Sales campaign.'
+        : 'Pick the Shop Now call to action.'],
+      [microStepsDone[2][3], 'Type the destination URL the ad should open.'],
+      [microStepsDone[2][4], 'Tap Publish (top right) to launch the simulated campaign.'],
+      [microStepsDone[3][0], 'Tap Publish (top right) to launch the simulated campaign.'],
+      [microStepsDone[3][1], 'Open Results in the Ads Manager menu to see delivery.'],
+      [microStepsDone[3][2], 'Publish, then open Results and read ROAS and cost per result.'],
+      [microStepsDone[4][0], 'Open A/B Test and tick "Run A/B test".'],
+      [microStepsDone[4][1], `Ads: ${ws.ads.length}/2 — in Ads & Creative tap "+ Add ad variant" for variant B.`],
+      [microStepsDone[4][2], `Ad ${incompleteAd + 1} primary text is ${ws.ads[incompleteAd]?.primary_text.trim().length ?? 0}/15 characters${ws.ads[incompleteAd]?.headline.trim() ? '' : ' and its headline is empty'} — both ads need a 15+ character hook + headline (change only the hook for Ad B).`],
+      [microStepsDone[4][3], ws.published
+        ? 'Open Results with the A/B test on and check the winner (lowest cost per result) in A/B Test.'
+        : 'Publish with the A/B test on, then open Results to check the winner.'],
+    ];
+    const microFeedback = fixes.find(([d]) => !d)?.[1] ?? '';
+    const microDone = microStepsDone.flat().filter(Boolean).length;
     emitScenarioProgress({ toolId: 'metalab', stepsDone: done,
-      detail: `${done.filter(Boolean).length}/5 done · objective ${ws.campaign.objective || 'not set'} · budget ₹${total.toLocaleString('en-IN')} · ads ${ws.ads.length} · ${ws.published ? `published, ROAS ${sim.agg.roas}x` : 'not published'} · A/B ${ws.ab_test.enabled ? 'on' : 'off'}` });
-  }, [ws, guideTouched, guideVisited, actual]); // eslint-disable-line
+      microStepsDone, microFeedback,
+      detail: `${done.filter(Boolean).length}/5 done · micro ${microDone}/21 · objective ${ws.campaign.objective || 'not set'} · budget ₹${total.toLocaleString('en-IN')} · ads ${ws.ads.length} · ${ws.published ? `published, ROAS ${sim.agg.roas}x` : 'not published'} · A/B ${ws.ab_test.enabled ? 'on' : 'off'}` });
+  }, [ws, guideTouched, guideVisited, resultsAfterPublish, resultsWithAb, actual]); // eslint-disable-line
   useEffect(() => {
     if (actual) return;
     api('/simulators/metalab/tasks/').then((d: any) => {
@@ -259,7 +328,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
         {!scenario && <select value={ws.mode} onChange={e => upd(w => { w.mode = e.target.value as any; return w; })}>
           <option value="guided">Guided</option><option value="independent">Independent</option></select>}
         <button className="mt-create" onClick={() => setSection('create')}>+ Create</button>
-        <button className="mt-publish" onClick={publish}>Publish</button>
+        <button className="mt-publish" data-guide="meta-publish" data-guide-label="Publish your campaign here" onClick={publish}>Publish</button>
       </div>
     </header>
     {notice && <div className="mt-notice">{notice}</div>}
@@ -296,17 +365,17 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
         </>}
 
         {section === 'create' && <div className="mt-card"><h3>1 · Campaign — choose objective</h3>
-          <div className="mt-objectives">{OBJECTIVES.map(o =>
+          <div className="mt-objectives" data-guide="meta-objective" data-guide-label="Choose your campaign objective">{OBJECTIVES.map(o =>
             <button key={o.id} className={ws.campaign.objective === o.id ? 'mt-obj sel' : 'mt-obj'}
               onClick={() => upd(w => { w.campaign.objective = o.id; return w; })}>
               <strong>{o.title}</strong><span>{o.detail}</span></button>)}</div>
-          <label>Campaign name<input placeholder="e.g. Kavya Festival Sale — Sales" value={ws.campaign.name}
+          <label>Campaign name<input data-guide="meta-campaign-name" data-guide-label="Name your campaign" placeholder="e.g. Kavya Festival Sale — Sales" value={ws.campaign.name}
             onChange={e => upd(w => { w.campaign.name = e.target.value; return w; })} /></label>
           <div className="mt-grid2">
             <label>Budget type<select value={ws.campaign.budget_type}
               onChange={e => upd(w => { w.campaign.budget_type = e.target.value; return w; })}>
               <option value="daily">Daily budget</option><option value="lifetime">Lifetime budget</option></select></label>
-            <label>Budget ₹<input type="number" value={ws.campaign.budget}
+            <label>Budget ₹<input data-guide="meta-budget" data-guide-label="Set budget: at least ₹100/day, total within ₹20,000" type="number" value={ws.campaign.budget}
               onChange={e => upd(w => { w.campaign.budget = +e.target.value; return w; })} /></label>
             <label>Days<input type="number" min={1} max={30} value={ws.campaign.days}
               onChange={e => upd(w => { w.campaign.days = +e.target.value; return w; })} /></label>
@@ -315,7 +384,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
               Advantage campaign budget (CBO)</label>
           </div>
           <p className="mt-hint">Total simulated spend: <strong>{inr(sim.totalBudget)}</strong>{actual ? '' : ' (cap ₹20,000). Sales objective needs pixel + purchase event in the ad set.'}</p>
-          <button className="mt-next" onClick={() => setSection('audiences')}>Next: Ad set & audience →</button>
+          <button className="mt-next" data-guide="meta-next-audience" data-guide-label="Next: build your audience" onClick={() => setSection('audiences')}>Next: Ad set & audience →</button>
         </div>}
 
         {section === 'audiences' && adset && <div className="mt-card">
@@ -333,13 +402,13 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
           <div className="mt-grid2">
             <label>Ad set name<input placeholder="e.g. Women 22-40 Interest" value={adset.name} onChange={e => upd(w => {
               w.adsets[selAdset].name = e.target.value; return w; })} /></label>
-            <label>Audience type<select value={adset.audience_type} onChange={e => upd(w => {
+            <label data-guide={adset.audience_type !== 'interest' ? 'meta-interests' : undefined} data-guide-label={adset.audience_type !== 'interest' ? 'Switch to Interest targeting, then pick 2+ interests' : undefined}>Audience type<select value={adset.audience_type} onChange={e => upd(w => {
               w.adsets[selAdset].audience_type = e.target.value; return w; })}>
               <option value="interest">Interest targeting</option>
               <option value="lookalike">Lookalike audience</option>
               <option value="retargeting">Retargeting (custom audience)</option>
               <option value="broad">Broad / Advantage+</option></select></label>
-            <label>Location<input value={adset.location} onChange={e => upd(w => {
+            <label>Location<input data-guide="meta-location" data-guide-label="Set the ad set location" value={adset.location} onChange={e => upd(w => {
               w.adsets[selAdset].location = e.target.value; return w; })} /></label>
             <label>Gender<select value={adset.gender} onChange={e => upd(w => {
               w.adsets[selAdset].gender = e.target.value; return w; })}>
@@ -353,7 +422,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
           {adset.audience_type === 'interest' && <>
             <label>Detailed targeting — search interests<input value={interestSearch}
               placeholder="Search interests…" onChange={e => setInterestSearch(e.target.value)} /></label>
-            <div className="mt-chips">{INTERESTS.filter(i =>
+            <div className="mt-chips" data-guide="meta-interests" data-guide-label="Pick at least 2 interests">{INTERESTS.filter(i =>
               i.toLowerCase().includes(interestSearch.toLowerCase())).map(i =>
               <button key={i} className={adset.interests.includes(i) ? 'mt-chip sel' : 'mt-chip'}
                 onClick={() => upd(w => { const a = w.adsets[selAdset];
@@ -375,7 +444,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
               <option value={7}>7 days (hottest)</option><option value={30}>30 days</option>
               <option value={60}>60 days</option><option value={180}>180 days</option></select></label>}
           <label>Placements</label>
-          <div className="mt-chips">{PLACEMENTS.map(p =>
+          <div className="mt-chips" data-guide="meta-placements" data-guide-label="Tick at least one placement">{PLACEMENTS.map(p =>
             <button key={p} className={adset.placements.includes(p) ? 'mt-chip sel' : 'mt-chip'}
               onClick={() => upd(w => { const a = w.adsets[selAdset];
                 a.placements = a.placements.includes(p)
@@ -386,7 +455,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
               onChange={e => upd(w => { w.adsets[selAdset].optimization_event = e.target.value; return w; })}>
               <option value="purchase">Purchase</option><option value="lead">Lead</option>
               <option value="link_click">Link click</option></select></label>
-            <label className="mt-check"><input type="checkbox" checked={adset.pixel}
+            <label className="mt-check" data-guide="meta-pixel" data-guide-label="Turn the pixel on for purchase tracking"><input type="checkbox" checked={adset.pixel}
               onChange={e => upd(w => { w.adsets[selAdset].pixel = e.target.checked; return w; })} />
               Pixel installed (website events)</label>
           </div>
@@ -396,7 +465,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
             <strong>{audienceSize(adset).toLocaleString('en-IN')} people</strong>
             {!actual && <span className="mt-hint">{audienceSize(adset) < 50000 && adset.audience_type !== 'retargeting'
               ? 'Too narrow — widen age/location' : 'Broad enough to deliver'}</span>}</div>
-          <button className="mt-next" onClick={() => setSection('creative')}>Next: Ad creative →</button>
+          <button className="mt-next" data-guide="meta-next-creative" data-guide-label="Next: write your ad creative" onClick={() => setSection('creative')}>Next: Ad creative →</button>
         </div>}
 
         {section === 'creative' && ad && <div className="mt-creative-wrap">
@@ -404,7 +473,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
             <div className="mt-chips">{ws.ads.map((a, i) =>
               <button key={i} className={i === selAd ? 'mt-chip sel' : 'mt-chip'}
                 onClick={() => setSelAd(i)}>{a.name || `Ad ${i + 1}`}</button>)}
-              <button className="mt-chip" onClick={() => { upd(w => { w.ads.push(blankAd()); return w; });
+              <button className="mt-chip" data-guide="meta-add-ad" data-guide-label="Add a second ad variant for the A/B test" onClick={() => { upd(w => { w.ads.push(blankAd()); return w; });
                 setSelAd(ws.ads.length); }}>+ Add ad variant</button></div>
             <label>Ad name<input value={ad.name} onChange={e => upd(w => {
               w.ads[selAd].name = e.target.value; return w; })} /></label>
@@ -412,17 +481,17 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
               w.ads[selAd].format = e.target.value; return w; })}>
               <option value="image">Single image</option><option value="video">Video / Reel</option>
               <option value="carousel">Carousel</option></select></label>
-            <label>Primary text (hook first line)<textarea rows={3} placeholder="e.g. Festival kurtis from ₹999 — soft cotton, COD available" value={ad.primary_text}
+            <label>Primary text (hook first line)<textarea data-guide="meta-primary-text" data-guide-label="Write primary text: 15+ characters, hook first" rows={3} placeholder="e.g. Festival kurtis from ₹999 — soft cotton, COD available" value={ad.primary_text}
               onChange={e => upd(w => { w.ads[selAd].primary_text = e.target.value; return w; })} /></label>
-            <label>Headline<input placeholder="e.g. Festival Kurtis ₹999 Onwards" value={ad.headline} onChange={e => upd(w => {
+            <label>Headline<input data-guide="meta-headline" data-guide-label="Write the ad headline" placeholder="e.g. Festival Kurtis ₹999 Onwards" value={ad.headline} onChange={e => upd(w => {
               w.ads[selAd].headline = e.target.value; return w; })} /></label>
             <label>Description<input value={ad.description} onChange={e => upd(w => {
               w.ads[selAd].description = e.target.value; return w; })} /></label>
             <div className="mt-grid2">
-              <label>Call to action<select value={ad.cta} onChange={e => upd(w => {
+              <label>Call to action<select data-guide="meta-cta" data-guide-label="Pick a call to action, e.g. Shop Now" value={ad.cta} onChange={e => upd(w => {
                 w.ads[selAd].cta = e.target.value; return w; })}>
                 <option value="">Select…</option>{CTAS.map(c => <option key={c}>{c}</option>)}</select></label>
-              <label>Destination URL<input value={ad.url} onChange={e => upd(w => {
+              <label>Destination URL<input data-guide="meta-url" data-guide-label="Type the destination URL" value={ad.url} onChange={e => upd(w => {
                 w.ads[selAd].url = e.target.value; return w; })} /></label>
             </div>
             <label className="mt-check"><input type="checkbox" checked={ad.utm}
@@ -444,7 +513,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
         </div>}
 
         {section === 'abtest' && <div className="mt-card"><h3>A/B test</h3>
-          <label className="mt-check"><input type="checkbox" checked={ws.ab_test.enabled}
+          <label className="mt-check" data-guide="meta-ab-toggle" data-guide-label="Turn the A/B test on"><input type="checkbox" checked={ws.ab_test.enabled}
             onChange={e => upd(w => { w.ab_test.enabled = e.target.checked; return w; })} />
             Run A/B test</label>
           <div className="mt-grid2">
@@ -518,7 +587,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
       <aside className="mt-side">
         <div className="mt-side-title">Ads Manager</div>
         {menu.filter(([id]) => !actual || id !== 'tasks').map(([id, label]) =>
-          <button key={id} className={section === id ? 'mt-menu sel' : 'mt-menu'}
+          <button key={id} data-guide={id === 'results' ? 'meta-results' : undefined} data-guide-label={id === 'results' ? 'Open Results and read ROAS' : undefined} className={section === id ? 'mt-menu sel' : 'mt-menu'}
             onClick={() => setSection(id)}>{label}</button>)}
         {!actual && hasWork && <div className="mt-score"><span>Quality score</span><strong>{sim.score}/100</strong>
           {Object.entries(sim.parts).map(([k, v]) =>

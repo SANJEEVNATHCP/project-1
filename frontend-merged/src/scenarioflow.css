@@ -25,8 +25,7 @@
    panel (workspace/right menu shrink, never covered). */
 .sf-guided-body{flex:1;min-height:0;display:flex;align-items:stretch}
 .sf-guided-body .sf-tool{flex:1 1 auto}
-.sf-milo-dock{flex:0 0 296px;width:296px;min-height:0;min-width:0;display:flex}
-@media (max-width:1400px){.sf-milo-dock{flex-basis:280px;width:280px}}
+.sf-milo-dock{flex:0 0 300px;width:300px;min-height:0;min-width:0;display:flex}
 .sf-milo-dock .gg-root{flex:1 1 auto;min-height:0}
 .sim-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin:14px 0 28px}
 .sim-card{text-align:left;background:#fff;border:1px solid #dbe2f2;border-radius:14px;padding:16px;cursor:pointer;color:#16213d}
@@ -102,6 +101,20 @@
 /* No manual-completion button/fallback exists: guided progress is
    emitScenarioProgress auto-detection only. */
 
+/* Exit/Home in the topbar during guided + actual (left nav hidden
+   in guided focus, so this is the way out). */
+.sf-topbar .sf-home-btn{flex:none}
+/* Complete Practice / Finish teaching: locked state is OBVIOUS —
+   grey + lock + reason chip; enabled = green celebration pulse.
+   Zero auto-detected work can never enable it. */
+.sf-unlock-reason{flex:none!important;min-width:0!important;background:#334155;color:#e2e8f0!important;font-size:12.5px;font-weight:800;padding:7px 11px;border-radius:999px;white-space:nowrap}
+.sf-unlock-ready{background:#14532d;color:#bbf7d0!important}
+.sf-topbar button.sf-complete-locked:disabled{background:#94a3b8!important;color:#1e293b!important;border-color:#64748b!important;opacity:1;cursor:not-allowed;box-shadow:none}
+.sf-topbar button.sf-complete-ready{background:#16a34a!important;border-color:#15803d!important;color:#fff!important;box-shadow:0 0 0 3px rgba(22,163,74,.35),0 6px 18px rgba(22,163,74,.45);animation:sf-complete-celebrate 1.2s ease-in-out infinite}
+.sf-topbar button.sf-complete-ready:hover{background:#15803d!important}
+@keyframes sf-complete-celebrate{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+@media (prefers-reduced-motion:reduce){.sf-topbar button.sf-complete-ready{animation:none}}
+
 /* ---------- Tablet/mobile: Milo = compact bottom strip ---------- */
 @media (max-width:1100px){
   /* One viewport tall once scrolled into view: topbar (Complete/Submit)
@@ -112,6 +125,7 @@
   .sf-milo-dock{flex:none;width:100%}
   .sf-topbar{gap:8px;padding:8px 12px}
   .sf-topbar span{min-width:0;flex-basis:100%;order:3;font-size:13px}
+  .sf-topbar .sf-unlock-reason{flex-basis:auto;order:4;white-space:normal}
   .sf-topbar button{margin-left:auto}
 }
 @media (max-width:640px){

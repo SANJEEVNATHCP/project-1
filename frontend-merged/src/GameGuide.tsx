@@ -2,30 +2,24 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import './gameguide.css';
 
 /**
- * GameGuide — immersive, game-like student guidance.
+ * GameGuide — Milo, the micro-guide.
  *
- * Layout: Milo is DOCKED IN FLOW (never a fixed overlay), so he can never
- * cover Next / Complete / Submit, the right menu, or the workspace.
- *  - variant="dock"  : side panel on desktop, collapsible bottom strip on
- *                      mobile (collapsed by default there, tap to expand).
- *                      The parent reserves the space; content shrinks.
- *  - variant="brief" : compact mascot + speech block under the scenario
- *                      brief card, in its own reserved area.
+ * No repetition: the mission title appears ONCE (small kicker), ONE
+ * speech bubble carries ONLY the current micro instruction, an example
+ * chip sits under it, then "Step n of m" dots/bar, small XP text and a
+ * small level map. No duplicate mission card, no hint/detail/waiting
+ * paragraphs. Pause/Replay are small icon buttons.
  *
- * Drop-in replacement for a static instruction/checklist panel:
- * an animated mascot ("Milo") speaks in short bubbles, shows ONLY the
- * current mission, a level-map of checkpoints, XP + badges, and celebrates
- * when real work is detected complete (the parent feeds `stepsDone` from
- * actual tool state — e.g. the scenario-progress auto-detect events).
+ * Layout: Milo is DOCKED IN FLOW (never a fixed overlay), so he can
+ * never cover Next / Complete / Submit, the right menu, or the field
+ * being worked on.
+ *  - variant="dock"  : ~300px side panel on desktop; on mobile a
+ *                      collapsible bottom strip whose collapsed state
+ *                      still shows the current micro instruction text.
+ *  - variant="brief" : compact welcome only (mascot + one bubble).
  *
- * Typical use from ScenarioFlow's guided stage:
- *   <GameGuide
- *     moduleLabel={`${sim.module} · ${sim.label}`}
- *     missions={sim.steps}
- *     stepsDone={effectiveDone}
- *     detail={autoDetail}
- *     highlightSelector="[data-guide-target]"
- *   />
+ * The parent (ScenarioFlow) feeds real progress: `stepsDone` from
+ * actual tool state, plus the current micro-step props below.
  */
 
 export type GameGuideMood =
@@ -39,11 +33,11 @@ export type GameGuideMood =
 
 export interface GameMission {
   id?: string;
-  /** Short mission name, e.g. "Create Your Business". */
+  /** Short mission name, e.g. "Create Your Business". Shown once, in the kicker. */
   title: string;
-  /** What Milo says, e.g. "Let's create your business profile first!" */
+  /** Fallback speech when no micro instruction is supplied. */
   speech?: string;
-  /** One short hint shown under the mission title. */
+  /** @deprecated No longer rendered (no hint paragraph in the dock). */
   hint?: string;
   /** XP awarded for this mission (default 50). */
   xp?: number;
@@ -57,11 +51,11 @@ export interface GameBadge {
 }
 
 export interface GameGuideProps {
-  /** Missions in order. Plain strings are treated as mission titles/hints. */
+  /** Missions in order. Plain strings are treated as mission titles. */
   missions?: Array<GameMission | string>;
   /** Alias for `missions` when the parent already has a steps array. */
   steps?: string[];
-  /** Which steps are really done, from actual student work. */
+  /** Which missions are really done, from actual student work. */
   stepsDone?: boolean[];
   /** Index of the current mission. Defaults to the first unfinished step. */
   currentMissionIndex?: number;
@@ -70,17 +64,29 @@ export interface GameGuideProps {
   /** Overrides for parents that only track counts. */
   doneCount?: number;
   total?: number;
-  /** Live detail from the tool, e.g. "2/3 competitors selected". */
-  detail?: string;
-  /** Mistake feedback: Milo switches to "oops" and explains briefly. */
+  /** Current micro instruction — the ONE thing in the speech bubble. */
+  microSay?: string;
+  /** Example for the current micro-step, shown as a chip under the bubble. */
+  microExample?: string;
+  /** Index of the current micro-step within the mission (0-based). */
+  microStepIndex?: number;
+  /** Total micro-steps in the current mission. */
+  microStepTotal?: number;
+  /** Which micro-steps of the current mission are really done. */
+  microDone?: boolean[];
+  /** Exact fix for a mistake: Milo switches to "oops" and shows it verbatim. */
   feedback?: string;
+  /** Shown after the student has been idle on this micro-step. */
+  idleHint?: string;
+  /** @deprecated Detail/waiting text is no longer rendered in the dock. */
+  detail?: string;
   /** Force a mood; otherwise derived from progress/paused/feedback. */
   mood?: GameGuideMood;
   /** XP already earned. Defaults to sum of completed mission XP. */
   xp?: number;
   /** XP needed for the level bar to fill. Defaults to total mission XP. */
   totalXp?: number;
-  /** Badges to display. Defaults to one per completed mission. */
+  /** Badges (count shown as small text). Defaults to one per completed mission. */
   badges?: Array<GameBadge | string>;
   moduleLabel?: string;
   guideName?: string;
@@ -96,14 +102,15 @@ export interface GameGuideProps {
   /** Called when every mission is done. */
   onAllComplete?: () => void;
   /**
-   * CSS selector of the workspace element the student must use now.
-   * It gets a glowing highlight + animated pointer. Cleaned up on change.
+   * CSS selector of the workspace element the student must use now
+   * (the current micro-step target). It gets a glowing highlight + a
+   * small "👉 Here" pointer that never covers its label/value.
    */
   highlightSelector?: string;
   /**
    * Docked layout (in-flow, reserved space — never an overlay).
    * 'dock' = guided-stage side panel / mobile bottom strip.
-   * 'brief' = compact block under the practice-brief card.
+   * 'brief' = compact welcome under the practice-brief card.
    */
   variant?: 'dock' | 'brief';
   /** @deprecated Milo no longer floats in a corner; kept for API compat. */
@@ -120,12 +127,25 @@ function normaliseMissions(
   const raw = missions && missions.length > 0 ? missions : steps ?? [];
   return raw.map((m, i) => {
     if (typeof m === 'string') {
-      // Long step sentences become the hint; title stays game-short.
       const short = m.length <= 42 ? m : `Mission ${i + 1}`;
-      return { title: short, hint: m.length <= 42 ? undefined : m, xp: DEFAULT_XP };
+      return { title: short, xp: DEFAULT_XP };
     }
     return { xp: DEFAULT_XP, ...m };
   });
+}
+
+/** Example chip text: values get a "Type:" prefix, instructions stay as-is. */
+function exampleChip(example: string, say?: string): string {
+  const ex = example.trim();
+  if (/^(type|try|e\.g\.|example|select|click|tap|choose|pick|write|enter|add|set|open|drag|tick|check)\b/i.test(ex)) {
+    return ex;
+  }
+  const verb = (say ?? '').trim().toLowerCase();
+  if (/^(select|choose|pick)\b/.test(verb)) return `Pick: ${ex}`;
+  if (/^(tap|click|open|press)\b/.test(verb)) return `Tap: ${ex}`;
+  if (/^set\b/.test(verb)) return `Set: ${ex}`;
+  if (/^(check|review|read)\b/.test(verb)) return ex;
+  return `Type: ${ex}`;
 }
 
 function Mascot({ mood }: { mood: GameGuideMood }) {
@@ -226,8 +246,11 @@ const CONFETTI = Array.from({ length: 22 }, (_, i) => ({
 export default function GameGuide(props: GameGuideProps) {
   const {
     stepsDone,
-    detail,
     feedback,
+    idleHint,
+    microSay,
+    microExample,
+    microDone,
     moduleLabel,
     guideName = 'Milo',
     onPause,
@@ -260,6 +283,21 @@ export default function GameGuide(props: GameGuideProps) {
   );
   const mission = missions[currentIndex];
 
+  // --- Micro-step progress (current mission only) ---
+  const microTotal = Math.max(0, props.microStepTotal ?? microDone?.length ?? 0);
+  const microDoneFlags = useMemo(
+    () => Array.from({ length: microTotal }, (_, i) => !!microDone?.[i]),
+    [microTotal, microDone],
+  );
+  const microDoneCount = microDoneFlags.filter(Boolean).length;
+  const firstOpenMicro = microDoneFlags.findIndex(d => !d);
+  const microIndex = microTotal === 0
+    ? 0
+    : Math.min(
+        Math.max(0, props.microStepIndex ?? (firstOpenMicro === -1 ? microTotal - 1 : firstOpenMicro)),
+        microTotal - 1,
+      );
+
   const [internalPaused, setInternalPaused] = useState(false);
   const paused = props.paused ?? internalPaused;
   // Collapsible dock: expanded on desktop, compact strip on mobile.
@@ -272,13 +310,17 @@ export default function GameGuide(props: GameGuideProps) {
   );
   const [replayKey, setReplayKey] = useState(0);
   const [celebrating, setCelebrating] = useState(false);
+  const [microCheer, setMicroCheer] = useState(false);
   const [lastXpGain, setLastXpGain] = useState(0);
   const prevDoneRef = useRef(doneCount);
   const prevFlagsRef = useRef<boolean[]>(doneFlags);
+  const prevMicroRef = useRef({ mission: currentIndex, done: microDoneCount });
+  const mountedAtRef = useRef(Date.now());
   const celebratedAllRef = useRef(false);
   const celebrateTimerRef = useRef<number | undefined>(undefined);
+  const cheerTimerRef = useRef<number | undefined>(undefined);
 
-  // Detect real completion -> celebrate, award XP, then introduce next mission.
+  // Mission complete -> confetti + XP, then introduce the next mission.
   useEffect(() => {
     const prev = prevDoneRef.current;
     if (doneCount > prev) {
@@ -289,14 +331,35 @@ export default function GameGuide(props: GameGuideProps) {
       setLastXpGain(gain || DEFAULT_XP);
       newlyDone.forEach(i => onMissionComplete?.(i));
       setCelebrating(true);
+      setMicroCheer(false);
       if (celebrateTimerRef.current) window.clearTimeout(celebrateTimerRef.current);
       celebrateTimerRef.current = window.setTimeout(() => setCelebrating(false), 2600);
-      prevDoneRef.current = doneCount;
-      prevFlagsRef.current = doneFlags;
     }
     prevDoneRef.current = doneCount;
     prevFlagsRef.current = doneFlags;
   }, [doneCount, doneFlags, missions, onMissionComplete]);
+
+  // Micro-step tick -> brief "✓ Yes! Next:" cheer, then the next
+  // instruction on its own. Already-done (auto-skipped) steps present
+  // on first render never cheer: the ref starts from current values,
+  // and a mission change resets the baseline without cheering.
+  useEffect(() => {
+    const prev = prevMicroRef.current;
+    // Suppress the cheer during the initial settle (tool emit + first
+    // DOM probe auto-skip already-done steps on arrival).
+    if (prev.mission === currentIndex && microDoneCount > prev.done && !allDone
+      && Date.now() - mountedAtRef.current > 1500) {
+      setMicroCheer(true);
+      if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current);
+      cheerTimerRef.current = window.setTimeout(() => setMicroCheer(false), 1700);
+    }
+    prevMicroRef.current = { mission: currentIndex, done: microDoneCount };
+  }, [currentIndex, microDoneCount, allDone]);
+
+  useEffect(() => () => {
+    if (celebrateTimerRef.current) window.clearTimeout(celebrateTimerRef.current);
+    if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (allDone && !celebratedAllRef.current) {
@@ -306,19 +369,21 @@ export default function GameGuide(props: GameGuideProps) {
     if (!allDone) celebratedAllRef.current = false;
   }, [allDone, onAllComplete]);
 
-  // Celebrations / mistakes / finishing always pop Milo open so the
-  // student sees the reward even from the mobile compact strip.
+  // Mission celebrations pop Milo open so the reward is seen even from
+  // the mobile strip. Feedback/micro ticks do NOT auto-expand: that
+  // would yank the layout while the student is typing (the collapsed
+  // strip already shows the instruction + fix).
   useEffect(() => {
-    if (celebrating || allDone || feedback) setExpanded(true);
-  }, [celebrating, allDone, feedback]);
+    if (celebrating || allDone) setExpanded(true);
+  }, [celebrating, allDone]);
 
-  // Glow-highlight the workspace element the student must use now.
-  // The "Do it here" label sits ABOVE the target (below it only when
-  // there is no room above) with a clear gap, so it never overlaps or
-  // clips the highlighted element's own text.
+  // Glow-highlight the current micro target. The small "👉 Here" label
+  // sits ABOVE the target (below/left only when there is no room) with
+  // clearance for the field's own label, so it never covers the label
+  // or the value being typed.
   const [pointer, setPointer] = useState<{ x: number; y: number; mode: 'above' | 'below' | 'left' } | null>(null);
   useEffect(() => {
-    if (!highlightSelector || paused || allDone) {
+    if (!highlightSelector || paused || allDone || variant !== 'dock') {
       setPointer(null);
       return;
     }
@@ -328,8 +393,8 @@ export default function GameGuide(props: GameGuideProps) {
       return;
     }
     el.classList.add('gg-highlight-target');
-    const LABEL_W = 150;
-    const LABEL_H = 52; // label pill + arrow + gap
+    const LABEL_W = 84;
+    const LABEL_H = 34; // small pill + arrow + gap
     const place = () => {
       const r = el.getBoundingClientRect();
       // Whole-workspace fallback target: outline only, no label on top of work.
@@ -338,15 +403,15 @@ export default function GameGuide(props: GameGuideProps) {
       // Form fields have their label text directly ABOVE the field, so
       // the badge needs extra clearance or it covers that label.
       const isField = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
-      const clear = isField ? 28 : 6;
+      const clear = isField ? 30 : 6;
       const aboveY = r.top - LABEL_H - clear;
       const x = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - LABEL_W - 8));
-      if (aboveY >= 70) {
+      if (aboveY >= 64) {
         setPointer({ x, y: aboveY, mode: 'above' });
-      } else if (!isField && r.left >= 280) {
+      } else if (!isField && r.left >= 150) {
         // No room above (e.g. +Create under the topbar): sit to the
         // left of the target instead of covering the bar above it.
-        setPointer({ x: r.left - 108, y: r.top + r.height / 2 - 14, mode: 'left' });
+        setPointer({ x: r.left - 92, y: r.top + r.height / 2 - 13, mode: 'left' });
       } else {
         setPointer({ x, y: r.bottom + 8, mode: 'below' });
       }
@@ -361,7 +426,7 @@ export default function GameGuide(props: GameGuideProps) {
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [highlightSelector, paused, allDone, currentIndex, expanded]);
+  }, [highlightSelector, paused, allDone, variant, currentIndex, microIndex, expanded]);
 
   const earnedXp =
     props.xp ??
@@ -369,44 +434,44 @@ export default function GameGuide(props: GameGuideProps) {
   const totalXp =
     props.totalXp ??
     missions.reduce((sum, m) => sum + (m.xp ?? DEFAULT_XP), 0);
-  const xpPct = totalXp > 0 ? Math.min(100, Math.round((earnedXp / totalXp) * 100)) : 0;
   const level = 1 + Math.floor(doneCount / 2);
-
-  const badges: GameBadge[] = useMemo(() => {
+  const badgeCount = useMemo(() => {
     if (props.badges && props.badges.length > 0) {
-      return props.badges.map(b =>
-        typeof b === 'string' ? { label: b, earned: true } : b,
-      );
+      return props.badges.filter(b => typeof b === 'string' || b.earned).length;
     }
-    return missions
-      .map((m, i) => ({ label: m.badge ?? m.title, earned: !!doneFlags[i] }))
-      .filter(b => b.earned);
-  }, [props.badges, missions, doneFlags]);
+    return doneFlags.filter(Boolean).length;
+  }, [props.badges, doneFlags]);
 
   const mood: GameGuideMood =
     props.mood ??
     (paused
       ? 'paused'
-      : celebrating || allDone
+      : celebrating || allDone || microCheer
         ? 'celebrating'
         : feedback
           ? 'oops'
-          : doneCount === 0 && currentIndex === 0
+          : doneCount === 0 && currentIndex === 0 && microIndex === 0
             ? 'welcome'
             : 'pointing');
 
+  // ONE speech bubble = current micro instruction only (celebration /
+  // paused / all-done states replace it briefly). Feedback and idle
+  // hints are separate small lines, never extra bubble text.
+  const instruction =
+    microSay ??
+    mission?.speech ??
+    (currentIndex === 0 && doneCount === 0
+      ? `Hi! I'm ${guideName}. Let's start your first mission!`
+      : `Now let's do: ${mission?.title ?? 'the next mission'}!`);
   const speech = paused
-    ? 'Paused. Tap resume when you are ready!'
+    ? 'Paused. Tap ▶ when you are ready!'
     : celebrating && !allDone
       ? `Yes! Mission complete! +${lastXpGain} XP. Next mission unlocked!`
       : allDone
-        ? 'You did it! Every mission complete. Amazing work!'
-        : feedback
-          ? feedback
-          : mission?.speech ??
-            (currentIndex === 0 && doneCount === 0
-              ? `Hi! I'm ${guideName}. Let's start your first mission!`
-              : `Now let's do: ${mission?.title ?? 'the next mission'}!`);
+        ? 'You did it! Every mission complete. Amazing work! 🏆'
+        : microCheer
+          ? `✓ Yes! Next: ${instruction}`
+          : instruction;
 
   function togglePause() {
     const next = !paused;
@@ -424,9 +489,63 @@ export default function GameGuide(props: GameGuideProps) {
 
   if (total === 0) return null;
 
+  const iconButtons = (
+    <span className="gg-icon-btns">
+      <button
+        type="button"
+        className="gg-icon-btn"
+        onClick={togglePause}
+        aria-pressed={paused}
+        aria-label={paused ? 'Resume guide' : 'Pause guide'}
+        title={paused ? 'Resume guide' : 'Pause guide'}
+      >
+        {paused ? '▶' : '⏸'}
+      </button>
+      <button
+        type="button"
+        className="gg-icon-btn"
+        onClick={replay}
+        aria-label="Replay guidance"
+        title="Replay guidance"
+      >
+        ↻
+      </button>
+    </span>
+  );
+
+  const alertLine = !paused && !allDone && (feedback || idleHint) ? (
+    feedback
+      ? <p className="gg-feedback" role="alert">⚠️ {feedback}</p>
+      : <p className="gg-idle" aria-live="polite">💡 {idleHint}</p>
+  ) : null;
+
+  // Brief variant: compact welcome only — no mission card, no map,
+  // no repetition of the brief's step list.
+  if (variant === 'brief') {
+    return (
+      <div
+        className={`gg-root gg-variant-brief ${paused ? 'gg-is-paused' : ''} ${className}`}
+        aria-label={`${guideName}, your game guide`}
+      >
+        <div className="gg-card gg-brief-card">
+          <div className="gg-mascot-wrap" aria-hidden="true">
+            <Mascot mood={mood === 'pointing' ? 'welcome' : mood} />
+            <span className="gg-guide-name">{guideName}</span>
+          </div>
+          <div className="gg-body">
+            {moduleLabel && <div className="gg-kicker">{moduleLabel}</div>}
+            <div className="gg-bubble" aria-live="polite">
+              {microSay ?? `Hi! I'm ${guideName} 👋 Tap Next and I'll guide you step by step — one small step at a time, and I'll cheer when each one is done!`}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`gg-root gg-variant-${variant} ${expanded ? 'gg-expanded' : 'gg-collapsed'} ${paused ? 'gg-is-paused' : ''} ${className}`}
+      className={`gg-root gg-variant-dock ${expanded ? 'gg-expanded' : 'gg-collapsed'} ${paused ? 'gg-is-paused' : ''} ${className}`}
       aria-label={`${guideName}, your game guide`}
     >
       {pointer && !paused && (
@@ -436,7 +555,7 @@ export default function GameGuide(props: GameGuideProps) {
           aria-hidden="true"
         >
           {pointer.mode === 'below' && <span className="gg-pointer-arrow">▲</span>}
-          <span className="gg-pointer-label">Do it here</span>
+          <span className="gg-pointer-label">👉 Here</span>
           {pointer.mode === 'above' && <span className="gg-pointer-arrow">▼</span>}
           {pointer.mode === 'left' && <span className="gg-pointer-arrow">▶</span>}
         </div>
@@ -460,146 +579,122 @@ export default function GameGuide(props: GameGuideProps) {
       )}
 
       <div className="gg-card">
-        {/* Dock strip: always visible. Collapsed = compact mascot + speech +
-            mission (mobile default); expanded = slim header over the card. */}
+        {/* Header/strip: mascot + mission kicker (title ONCE) + small XP
+            + icon buttons. Collapsed (mobile) it also carries the
+            current micro instruction text, never just the title. */}
         <div className="gg-strip">
-          {!expanded && (
-            <div className="gg-strip-mascot" aria-hidden="true">
-              <Mascot mood={mood} />
-            </div>
-          )}
+          <div className="gg-strip-mascot" aria-hidden="true">
+            <Mascot mood={mood} />
+          </div>
           <div className="gg-strip-text" aria-live="polite">
-            <strong>
-              {variant === 'dock' ? '' : `${guideName} · `}
+            <span className="gg-kicker">
               {allDone
                 ? 'Quest complete 🏆'
                 : mission
-                  ? `Mission ${currentIndex + 1} of ${total}: ${mission.title}`
+                  ? `Mission ${currentIndex + 1} of ${total} · ${mission.title}`
                   : guideName}
-            </strong>
-            {!expanded && <span>{speech}</span>}
-            {expanded && <span>{earnedXp}/{totalXp} XP · Lv {level}</span>}
+            </span>
+            {!expanded && <strong className="gg-strip-say">{speech}</strong>}
+            {expanded && (
+              <span className="gg-xp-small">
+                ⭐ {earnedXp}/{totalXp} XP · Lv {level}
+                {badgeCount > 0 ? ` · 🏅 ${badgeCount}` : ''}
+                {mission && !allDone ? ` · +${mission.xp ?? DEFAULT_XP} XP` : ''}
+              </span>
+            )}
           </div>
+          {expanded && iconButtons}
           <button
             type="button"
             className="gg-strip-toggle"
             onClick={() => setExpanded(e => !e)}
             aria-expanded={expanded}
             aria-label={expanded ? `Hide ${guideName} guide panel` : `Show ${guideName} guide panel`}
+            title={expanded ? 'Collapse guide' : 'Expand guide'}
           >
-            {expanded ? 'Hide ▾' : 'Guide ▴'}
+            {expanded ? '▾' : 'Guide ▴'}
           </button>
         </div>
 
+        {!expanded && alertLine}
+
         {expanded && (
-        <>
-        {/* Level map: checkpoints, current glowing, future locked */}
-        <div className="gg-map" role="list" aria-label="Mission level map">
-          {missions.map((m, i) => {
-            const state = doneFlags[i] || (i < doneCount && !stepsDone)
-              ? 'done'
-              : i === currentIndex && !allDone
-                ? 'current'
-                : 'locked';
-            return (
-              <div key={m.id ?? i} className="gg-map-slot" role="listitem">
-                {i > 0 && (
-                  <span className={`gg-map-path ${state === 'locked' ? '' : 'gg-map-path-done'}`} aria-hidden="true" />
-                )}
-                <span
-                  className={`gg-node gg-node-${state}`}
-                  title={
-                    state === 'done'
-                      ? `${m.title} — completed`
-                      : state === 'current'
-                        ? `${m.title} — current mission`
-                        : `${m.title} — locked`
-                  }
-                  aria-label={
-                    state === 'done'
-                      ? `Level ${i + 1} completed`
-                      : state === 'current'
-                        ? `Level ${i + 1}, current mission`
-                        : `Level ${i + 1} locked`
-                  }
-                >
-                  {state === 'done' ? '✓' : state === 'current' ? '★' : '🔒'}
-                </span>
-                <span className="gg-node-label">{i + 1}</span>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="gg-main">
-          <div className="gg-mascot-wrap" key={`mascot-${replayKey}`}>
-            <Mascot mood={mood} />
-            <span className="gg-guide-name">{guideName}</span>
-          </div>
-
           <div className="gg-body">
-            <div className="gg-bubble" key={`bubble-${currentIndex}-${replayKey}-${paused}`} aria-live="polite">
+            {/* Level map, small: checkpoints, current glowing, future locked */}
+            <div className="gg-map" role="list" aria-label="Mission level map">
+              {missions.map((m, i) => {
+                const state = doneFlags[i] || (i < doneCount && !stepsDone)
+                  ? 'done'
+                  : i === currentIndex && !allDone
+                    ? 'current'
+                    : 'locked';
+                return (
+                  <div key={m.id ?? i} className="gg-map-slot" role="listitem">
+                    {i > 0 && (
+                      <span className={`gg-map-path ${state === 'locked' ? '' : 'gg-map-path-done'}`} aria-hidden="true" />
+                    )}
+                    <span
+                      className={`gg-node gg-node-${state}`}
+                      aria-label={
+                        state === 'done'
+                          ? `Level ${i + 1} completed`
+                          : state === 'current'
+                            ? `Level ${i + 1}, current mission`
+                            : `Level ${i + 1} locked`
+                      }
+                    >
+                      {state === 'done' ? '✓' : state === 'current' ? '★' : '🔒'}
+                    </span>
+                    <span className="gg-node-label">{i + 1}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* ONE bubble: current micro instruction only */}
+            <div
+              className="gg-bubble"
+              key={`bubble-${currentIndex}-${microIndex}-${replayKey}-${paused}-${microCheer}`}
+              aria-live="polite"
+            >
               {speech}
             </div>
 
-            {!allDone && mission && (
-              <div className="gg-mission" key={`mission-${currentIndex}-${replayKey}`}>
-                <div className="gg-mission-kicker">
-                  {moduleLabel ? `${moduleLabel} · ` : ''}Mission {currentIndex + 1} of {total}
-                  <span className="gg-mission-xp">+{mission.xp ?? DEFAULT_XP} XP</span>
-                </div>
-                <div className="gg-mission-title">{mission.title}</div>
-                {mission.hint && <p className="gg-mission-hint">{mission.hint}</p>}
-                {detail && !paused && <p className="gg-detail">⏳ {detail}</p>}
-                {!paused && !feedback && (
-                  <p className="gg-waiting">Do it in the workspace — I'll spot it and cheer you on!</p>
-                )}
-              </div>
+            {!paused && !allDone && !celebrating && microExample && (
+              <div className="gg-example-chip">💡 {exampleChip(microExample, microSay)}</div>
             )}
 
-            {allDone && (
-              <div className="gg-mission gg-mission-complete">
-                <div className="gg-mission-kicker">Quest complete</div>
-                <div className="gg-mission-title">🏆 All {total} missions done!</div>
+            {alertLine}
+
+            {/* Micro progress: Step n of m + dots + thin bar */}
+            {microTotal > 0 && (
+              <div className="gg-micro-progress">
+                <span className="gg-step-text">
+                  {allDone ? `Step ${microTotal} of ${microTotal}` : `Step ${microIndex + 1} of ${microTotal}`}
+                </span>
+                <span className="gg-dots" aria-hidden="true">
+                  {microDoneFlags.map((d, i) => (
+                    <span
+                      key={i}
+                      className={`gg-dot ${d ? 'gg-dot-done' : i === microIndex && !allDone ? 'gg-dot-current' : ''}`}
+                    >
+                      {d ? '✓' : ''}
+                    </span>
+                  ))}
+                </span>
+                <span
+                  className="gg-micro-bar"
+                  role="progressbar"
+                  aria-valuenow={microDoneCount}
+                  aria-valuemin={0}
+                  aria-valuemax={microTotal}
+                  aria-label={`Micro-steps ${microDoneCount} of ${microTotal} done in this mission`}
+                >
+                  <span style={{ width: `${Math.round((microDoneCount / microTotal) * 100)}%` }} />
+                </span>
               </div>
             )}
-
-            <div className="gg-progress-row">
-              <span className="gg-level">Lv {level}</span>
-              <div
-                className="gg-xp-bar"
-                role="progressbar"
-                aria-valuenow={earnedXp}
-                aria-valuemin={0}
-                aria-valuemax={totalXp}
-                aria-label={`XP ${earnedXp} of ${totalXp}`}
-              >
-                <span style={{ width: `${xpPct}%` }} />
-              </div>
-              <span className="gg-xp-text">{earnedXp}/{totalXp} XP</span>
-            </div>
-
-            {badges.length > 0 && (
-              <div className="gg-badges" aria-label="Earned badges">
-                {badges.map((b, i) => (
-                  <span key={i} className={`gg-badge ${b.earned ? 'gg-badge-earned' : 'gg-badge-locked'}`} title={b.label}>
-                    ★ {b.label}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="gg-controls">
-              <button type="button" className="gg-btn" onClick={togglePause} aria-pressed={paused}>
-                {paused ? '▶ Resume guide' : '⏸ Pause guide'}
-              </button>
-              <button type="button" className="gg-btn" onClick={replay}>
-                ↻ Replay guidance
-              </button>
-            </div>
           </div>
-        </div>
-        </>
         )}
       </div>
     </div>

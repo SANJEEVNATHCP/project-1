@@ -27,6 +27,13 @@ export interface ScenarioProgress {
   toolId: string;
   stepsDone: boolean[];      // one entry per guide step, in order
   detail?: string;           // e.g. "3/3 competitors selected"
+  // Optional micro-guide progress: [mission][microStep] really done,
+  // from the tool's own state. When a tool emits an array for the
+  // current mission, ScenarioFlow trusts it over DOM probing.
+  microStepsDone?: boolean[][];
+  // Optional exact fix for the current micro-step (Milo "oops" line);
+  // overrides ScenarioFlow's length-based feedback.
+  microFeedback?: string;
 }
 export function emitScenarioProgress(progress: ScenarioProgress): void {
   try {

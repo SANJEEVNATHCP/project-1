@@ -3,6 +3,7 @@ import './scenarioflow.css';
 import GameGuide, { type GameMission } from './GameGuide';
 import { post } from './api';
 import { SCENARIO_PROGRESS_EVENT, type ScenarioBusiness, type ScenarioContext, type ScenarioMode, type ScenarioProgress, type ScenarioReport } from './scenario-contract';
+import { MICRO_GUIDE, type MicroStepDef } from './microguide-data';
 
 export interface SimInfo {
   id: string;
@@ -747,14 +748,6 @@ const BRANDLAB_MISSIONS: GameMission[] = [
   { title: 'Create Your Buyer Persona', speech: 'Time to meet your ideal customer!', hint: 'Generate the persona from your research, edit it, then save.', xp: 80, badge: 'Persona Creator' },
   { title: 'Set Your Marketing Goals', speech: "Last mission — let's set goals you can measure!", hint: 'One objective, a measurable target, and 2 or more KPIs.', xp: 120, badge: 'Goal Setter' },
 ];
-const BRANDLAB_HIGHLIGHTS: string[][] = [
-  ['[data-guide="business-name"]', '[data-guide="brandlab-business-form"]', '[data-guide="brandlab-stage-1"]', '[data-guide="brandlab-start"]'],
-  ['[data-guide="competitor-search-box"]', '[data-guide="brandlab-competitor-search"]', '[data-guide="brandlab-stage-2"]'],
-  ['[data-guide="survey-add-multiple"]', '[data-guide="brandlab-survey"]', '[data-guide="brandlab-stage-3"]'],
-  ['[data-guide="persona-generate"]', '[data-guide="brandlab-persona"]', '[data-guide="brandlab-stage-4"]'],
-  ['[data-guide="objective-text"]', '[data-guide="brandlab-objectives"]', '[data-guide="brandlab-stage-5"]'],
-];
-const GENERIC_HIGHLIGHTS = ['.sf-tool [data-guide]', '.sf-tool input:not([type="hidden"])', '.sf-tool select', '.sf-tool textarea', '.sf-tool button', '.sf-tool'];
 const SPEECH_OPENERS = ["Hi! I'm Milo. Let's start your first mission!", 'Great work! Next mission — you can do this!', 'You are on a roll! Here is the next one.', 'Almost there. Keep going!', 'Final mission — finish strong!'];
 
 function missionsFor(sim: SimInfo): GameMission[] {
@@ -768,22 +761,141 @@ function missionsFor(sim: SimInfo): GameMission[] {
   }));
 }
 
-/** Pick the first highlight candidate that exists in the workspace right now. */
-function useHighlightSelector(candidates: string[], active: boolean): string | undefined {
-  const [selector, setSelector] = useState<string | undefined>(undefined);
-  const key = candidates.join('|');
-  useEffect(() => {
-    if (!active) { setSelector(undefined); return; }
-    const pick = () => {
-      const found = candidates.find(c => document.querySelector(c));
-      setSelector(prev => (prev === found ? prev : found));
-    };
-    pick();
-    const t = window.setInterval(pick, 700);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, active]);
-  return selector;
+/* ---------------- Milo micro-guide engine ----------------
+ * Current mission = first mission not auto-done (tool stepsDone).
+ * Micro-step done, in priority order:
+ *  (a) tool-emitted microStepsDone[mission] — trusted over probing
+ *      when the tool emits an array for that mission;
+ *  (b) DOM probe of the micro target [data-guide="<target>"]: field
+ *      value trimmed length >= (minLength || 1), checkbox/radio
+ *      checked; a clicked button/link target also counts;
+ *  (c) interaction tracker for micro-steps without a target (or with
+ *      a plain container target): distinct newly-filled fields +
+ *      button clicks inside .sf-tool since the mission started
+ *      advance sub-steps, capped at the last one until the mission
+ *      itself is auto-done.
+ * Mission done => every micro-step done. Already-done micro-steps
+ * (e.g. a prefilled business name) are auto-skipped: the current
+ * micro-step is simply the first one not done.
+ * Polls the DOM every 500ms and on input/change/click in the tool. */
+
+type MicroTargetKind = 'field' | 'check' | 'clickable' | 'container' | 'missing';
+
+interface MicroProbe {
+  probeDone: boolean[];
+  kinds: MicroTargetKind[];
+  /** Trimmed value length per micro-step (null when not a text field). */
+  lens: Array<number | null>;
+  interactionCount: number;
+  clicked: string[];
+  highlightSelector?: string;
+}
+
+const EMPTY_PROBE: MicroProbe = {
+  probeDone: [], kinds: [], lens: [], interactionCount: 0, clicked: [],
+};
+
+function microDefsFor(sim: SimInfo, missionIndex: number): MicroStepDef[] {
+  const defs = MICRO_GUIDE[sim.id]?.[missionIndex];
+  if (defs && defs.length > 0) return defs;
+  // No micro data for this mission: one micro-step from the mission
+  // text, completed only when the mission itself is auto-done.
+  const step = sim.steps[missionIndex] ?? '';
+  const mission = missionsFor(sim)[missionIndex];
+  return [{ say: mission?.hint || step || mission?.title || 'Do this mission in the tool.' }];
+}
+
+function guideSelector(target: string): string {
+  const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(target)
+    : target.replace(/["\\]/g, '\\$&');
+  return `.sf-tool [data-guide="${esc}"]`;
+}
+
+function isVisibleEl(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return false;
+  const cs = window.getComputedStyle(el);
+  return cs.display !== 'none' && cs.visibility !== 'hidden';
+}
+
+function fieldKey(el: HTMLElement, index: number): string {
+  return el.getAttribute('data-guide')
+    || el.getAttribute('name')
+    || el.id
+    || el.getAttribute('placeholder')
+    || el.getAttribute('aria-label')
+    || `${el.tagName}:${index}`;
+}
+
+function isFilledField(el: HTMLElement): boolean {
+  if (el instanceof HTMLInputElement) {
+    if (el.type === 'hidden' || el.type === 'button' || el.type === 'submit') return false;
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked;
+    return el.value.trim().length > 0;
+  }
+  if (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
+    return el.value.trim().length > 0;
+  }
+  return false;
+}
+
+function filledFieldKeys(tool: Element): Set<string> {
+  const keys = new Set<string>();
+  tool.querySelectorAll<HTMLElement>('input, select, textarea').forEach((el, i) => {
+    if (isFilledField(el)) keys.add(fieldKey(el, i));
+  });
+  return keys;
+}
+
+/** Probe one micro-step target in the live tool DOM. */
+function probeMicro(def: MicroStepDef): { done: boolean; kind: MicroTargetKind; len: number | null } {
+  if (!def.target) return { done: false, kind: 'missing', len: null };
+  const els = Array.from(document.querySelectorAll<HTMLElement>(guideSelector(def.target)));
+  if (els.length === 0) return { done: false, kind: 'missing', len: null };
+  const min = def.minLength || 1;
+  // Checkbox/radio target: done when any matching box is checked.
+  const checks = els.filter(
+    (el): el is HTMLInputElement =>
+      el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio'),
+  );
+  if (checks.length > 0) {
+    return { done: checks.some(el => el.checked), kind: 'check', len: null };
+  }
+  // Field target: first matching input/select/textarea decides.
+  const field = els.find(
+    el => el instanceof HTMLInputElement
+      || el instanceof HTMLSelectElement
+      || el instanceof HTMLTextAreaElement,
+  ) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | undefined;
+  if (field) {
+    const len = field.value.trim().length;
+    return { done: len >= min, kind: 'field', len };
+  }
+  const clickable = els.some(el =>
+    el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute('role') === 'button');
+  return { done: false, kind: clickable ? 'clickable' : 'container', len: null };
+}
+
+/** First visible, usable field/button in the tool (highlight fallback). */
+function fallbackHighlightEl(tool: Element): HTMLElement | null {
+  // Fields first, then buttons; enabled+visible preferred.
+  const groups = [
+    tool.querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, textarea'),
+    tool.querySelectorAll<HTMLElement>('button, a[href], [role="button"]'),
+  ];
+  for (const group of groups) {
+    for (const el of group) {
+      if ((el as HTMLButtonElement).disabled) continue;
+      if (isVisibleEl(el)) return el;
+    }
+  }
+  for (const group of groups) {
+    for (const el of group) {
+      if (isVisibleEl(el)) return el;
+    }
+  }
+  return null;
 }
 
 type Stage = 'practice-brief' | 'guided' | 'actual-brief' | 'actual' | 'done';
@@ -811,11 +923,13 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   const sim = SIMULATORS.find(s => s.id === id);
   const [stage, setStage] = useState<Stage>('practice-brief');
   // Guided progress comes ONLY from the tool's emitScenarioProgress
-  // auto-detection. There is no manual/checkbox fallback: if a tool
-  // emits nothing, the student cannot complete practice (detection is
-  // fixed in the tool, never bypassed here).
+  // auto-detection. There is no manual/checkbox fallback and no
+  // manual-confirm anywhere: zero detected work cannot complete.
   const [autoDone, setAutoDone] = useState<boolean[] | null>(null);
-  const [autoDetail, setAutoDetail] = useState('');
+  const [toolMicroDone, setToolMicroDone] = useState<boolean[][] | null>(null);
+  const [toolMicroFeedback, setToolMicroFeedback] = useState('');
+  const [probe, setProbe] = useState<MicroProbe>(EMPTY_PROBE);
+  const [idle, setIdle] = useState(false);
   const [attemptId, setAttemptId] = useState('');
   const [latestReport, setLatestReport] = useState<ScenarioReport | null>(null);
   const latestReportRef = useRef<ScenarioReport | null>(null);
@@ -836,11 +950,21 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
       const d = (e as CustomEvent<ScenarioProgress>).detail;
       if (!d || d.toolId !== sim.id || !Array.isArray(d.stepsDone)) return;
       setAutoDone(sim.steps.map((_, i) => !!d.stepsDone[i]));
-      setAutoDetail(d.detail || '');
+      setToolMicroDone(Array.isArray(d.microStepsDone) ? d.microStepsDone : null);
+      setToolMicroFeedback(typeof d.microFeedback === 'string' ? d.microFeedback : '');
     };
     window.addEventListener(SCENARIO_PROGRESS_EVENT, onProgress);
     return () => window.removeEventListener(SCENARIO_PROGRESS_EVENT, onProgress);
   }, [sim, stage]);
+
+  // Guided focus: hide the left simulator nav, workspace full width.
+  // Cleaned up on stage change / unmount. (Milo's dock is inside the
+  // workspace, not the left nav — see styles.css .layout > aside.)
+  useEffect(() => {
+    if (stage !== 'guided') return;
+    document.body.classList.add('guided-focus');
+    return () => document.body.classList.remove('guided-focus');
+  }, [stage]);
 
   const scenario = useMemo<ScenarioContext | null>(() => {
     if (!sim || (stage !== 'guided' && stage !== 'actual')) return null;
@@ -859,22 +983,219 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
 
   const steps = sim?.steps ?? [];
   const teachingOnly = !!sim?.teachingOnly;
-  const autoGuide = autoDone !== null;
   // Auto-detection only: nothing emitted yet = nothing done.
   const effectiveDone = steps.map((_, i) => !!(autoDone && autoDone[i]));
   const allChecked = steps.length > 0 && steps.every((_, i) => !!effectiveDone[i]);
   const detectedCount = steps.filter((_, i) => !!effectiveDone[i]).length;
   const firstOpen = effectiveDone.findIndex(d => !d);
+  // Current mission = first not auto-done (last one when all done).
   const autoStep = Math.min(
     Math.max(0, steps.length - 1),
     Math.max(0, firstOpen === -1 ? steps.length - 1 : firstOpen),
   );
-
   const missions = useMemo(() => (sim ? missionsFor(sim) : []), [sim]);
-  const highlightCandidates = sim?.id === 'brandlab'
-    ? (BRANDLAB_HIGHLIGHTS[autoStep] ?? GENERIC_HIGHLIGHTS)
-    : GENERIC_HIGHLIGHTS;
-  const highlightSelector = useHighlightSelector(highlightCandidates, !!sim && stage === 'guided' && !allChecked);
+  const microDefs = useMemo(
+    () => (sim ? microDefsFor(sim, autoStep) : []),
+    [sim, autoStep],
+  );
+
+  // --- Micro done: tool-emitted > DOM probe > interaction tracker ---
+  const toolArr = toolMicroDone?.[autoStep];
+  const microDone = microDefs.map((def, i) => {
+    if (effectiveDone[autoStep]) return true; // mission done => all micro done
+    if (Array.isArray(toolArr) && toolArr.length > 0) return !!toolArr[i];
+    if (def.target) {
+      if (probe.probeDone[i]) return true;
+      const kind = probe.kinds[i];
+      // Clicked button/link (or since-unmounted) target counts; a
+      // plain container target advances with general interaction.
+      if (kind !== 'field' && kind !== 'check' && probe.clicked.includes(def.target)) return true;
+      if (kind !== 'container') return false;
+    }
+    // No target (or container target): interaction tracker, capped at
+    // the last micro-step until the mission itself is auto-done.
+    return i < probe.interactionCount && i < microDefs.length - 1;
+  });
+  const firstOpenMicro = microDone.findIndex(d => !d);
+  const microIndex = microDefs.length === 0
+    ? 0
+    : firstOpenMicro === -1 ? microDefs.length - 1 : firstOpenMicro;
+  const micro = microDefs[microIndex];
+  const microKey = `${attemptId}:${autoStep}:${microIndex}`;
+
+  // Live feedback: tool microFeedback wins; else partial-value fix.
+  const partialLen = probe.lens[microIndex];
+  const microMin = micro?.minLength || 1;
+  // Tool feedback overrides length feedback, but only once the
+  // student has started this mission — before that the instruction +
+  // example chip are the guidance (no oops line on arrival).
+  const hasInteracted = probe.interactionCount > 0
+    || probe.clicked.length > 0
+    || (partialLen != null && partialLen > 0);
+  const feedback = allChecked
+    ? undefined
+    : (toolMicroFeedback && hasInteracted ? toolMicroFeedback : undefined)
+      || (micro && partialLen != null && partialLen > 0 && partialLen < microMin
+        ? micro.fix
+          || `Needs ${microMin}+ characters — you have ${partialLen}.${micro.example ? ` Try: ${micro.example}` : ''}`
+        : undefined);
+  const idleHint = idle && !allChecked && micro
+    ? micro.example
+      ? `Stuck? Try: ${micro.example}`
+      : `Stuck? ${micro.fix || micro.say}`
+    : undefined;
+
+  // --- Interaction tracker + DOM probe (poll 500ms + tool events) ---
+  const baselineFilledRef = useRef<Set<string>>(new Set());
+  const clickCountRef = useRef(0);
+  const clickedGuidesRef = useRef<Set<string>>(new Set());
+  const lastInteractionRef = useRef(Date.now());
+  const scrolledMicroRef = useRef('');
+  const highlightRef = useRef<string | undefined>(undefined);
+  const probeInputRef = useRef({ defs: microDefs, microIndex, allChecked });
+  probeInputRef.current = { defs: microDefs, microIndex, allChecked };
+
+  const recomputeProbe = useCallback(() => {
+    const tool = document.querySelector('.sf-tool');
+    if (!tool) return;
+    const { defs, microIndex: cur, allChecked: doneAll } = probeInputRef.current;
+    const probed = defs.map(probeMicro);
+    const filled = filledFieldKeys(tool);
+    let newlyFilled = 0;
+    filled.forEach(k => { if (!baselineFilledRef.current.has(k)) newlyFilled += 1; });
+    const interactionCount = newlyFilled + clickCountRef.current;
+
+    // Highlight = current micro target; fallback = first visible
+    // field/button in the tool when the target is missing/hidden.
+    let highlightSelector: string | undefined;
+    if (!doneAll) {
+      const target = defs[cur]?.target;
+      const targetEl = target
+        ? document.querySelector<HTMLElement>(guideSelector(target))
+        : null;
+      if (target && targetEl && isVisibleEl(targetEl)) {
+        highlightSelector = guideSelector(target);
+      } else {
+        const fb = fallbackHighlightEl(tool);
+        if (fb) {
+          tool.querySelectorAll('[data-sf-guide-fallback]').forEach(el => {
+            if (el !== fb) el.removeAttribute('data-sf-guide-fallback');
+          });
+          fb.setAttribute('data-sf-guide-fallback', '1');
+          highlightSelector = '.sf-tool [data-sf-guide-fallback="1"]';
+        }
+      }
+    }
+    highlightRef.current = highlightSelector;
+    const next: MicroProbe = {
+      probeDone: probed.map(p => p.done),
+      kinds: probed.map(p => p.kind),
+      lens: probed.map(p => p.len),
+      interactionCount,
+      clicked: Array.from(clickedGuidesRef.current),
+      highlightSelector,
+    };
+    setProbe(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  }, []);
+
+  // Mission (or attempt) change: reset tracker. Baseline = fields
+  // already filled now, so prefilled values don't count as new work
+  // (target probing still auto-skips those micro-steps).
+  useEffect(() => {
+    if (stage !== 'guided') return;
+    const tool = document.querySelector('.sf-tool');
+    baselineFilledRef.current = tool ? filledFieldKeys(tool) : new Set();
+    clickCountRef.current = 0;
+    clickedGuidesRef.current = new Set();
+    lastInteractionRef.current = Date.now();
+    setIdle(false);
+    const t = window.setTimeout(recomputeProbe, 60);
+    return () => window.clearTimeout(t);
+  }, [stage, attemptId, autoStep, recomputeProbe]);
+
+  useEffect(() => {
+    if (!sim || stage !== 'guided' || allChecked) return;
+    recomputeProbe();
+    const poll = window.setInterval(recomputeProbe, 500);
+    let pending: number | undefined;
+    const schedule = () => {
+      if (pending) window.clearTimeout(pending);
+      pending = window.setTimeout(recomputeProbe, 60);
+    };
+    const inTool = (e: Event) =>
+      e.target instanceof Element && !!e.target.closest('.sf-tool');
+    const onInteract = (e: Event) => {
+      if (!inTool(e)) return;
+      lastInteractionRef.current = Date.now();
+      setIdle(prev => (prev ? false : prev));
+      schedule();
+    };
+    const onClick = (e: Event) => {
+      if (!inTool(e) || !(e.target instanceof Element)) return;
+      lastInteractionRef.current = Date.now();
+      setIdle(prev => (prev ? false : prev));
+      const clickable = e.target.closest('button, a[href], [role="button"]');
+      if (clickable) {
+        clickCountRef.current += 1;
+        const guide = clickable.getAttribute('data-guide');
+        if (guide) clickedGuidesRef.current.add(guide);
+      } else {
+        // Exact-target click (e.g. a data-guide card/tab div).
+        const guided = e.target.closest('[data-guide]');
+        if (guided && guided === e.target) {
+          const guide = guided.getAttribute('data-guide');
+          if (guide) clickedGuidesRef.current.add(guide);
+        }
+      }
+      schedule();
+    };
+    document.addEventListener('input', onInteract, true);
+    document.addEventListener('change', onInteract, true);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.clearInterval(poll);
+      if (pending) window.clearTimeout(pending);
+      document.removeEventListener('input', onInteract, true);
+      document.removeEventListener('change', onInteract, true);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [sim, stage, allChecked, recomputeProbe]);
+
+  // Idle 25s on the same micro-step -> hint. Any tool interaction
+  // resets the clock (checked again when the timer fires).
+  useEffect(() => {
+    if (stage !== 'guided' || allChecked) return;
+    lastInteractionRef.current = Date.now();
+    setIdle(false);
+    let timer: number | undefined;
+    const arm = () => {
+      const wait = Math.max(250, 25000 - (Date.now() - lastInteractionRef.current));
+      timer = window.setTimeout(() => {
+        if (Date.now() - lastInteractionRef.current >= 25000) setIdle(true);
+        else arm();
+      }, wait);
+    };
+    arm();
+    return () => { if (timer) window.clearTimeout(timer); };
+  }, [stage, allChecked, microKey]);
+
+  // Scroll the current micro target into view ONCE per micro change
+  // (retries only while the target has not rendered yet).
+  useEffect(() => {
+    if (stage !== 'guided' || allChecked || !probe.highlightSelector) return;
+    if (scrolledMicroRef.current === microKey) return;
+    const el = document.querySelector<HTMLElement>(probe.highlightSelector);
+    if (!el) return;
+    scrolledMicroRef.current = microKey;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [stage, allChecked, microKey, probe.highlightSelector]);
+
+  const replayMicro = useCallback(() => {
+    recomputeProbe();
+    const sel = highlightRef.current;
+    const el = sel ? document.querySelector<HTMLElement>(sel) : null;
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [recomputeProbe]);
 
   if (!sim) return <>{children}</>;
 
@@ -886,7 +1207,7 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   function enterGuided() {
     resetReport();
     setResult(null); setFailVisible(false); setSubmitError('');
-    setAutoDone(null); setAutoDetail('');
+    setAutoDone(null); setToolMicroDone(null); setToolMicroFeedback(''); setProbe(EMPTY_PROBE); setIdle(false);
     setAttemptId(newAttemptId());
     setStage('guided');
   }
@@ -901,7 +1222,7 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   function restart() {
     resetReport();
     setResult(null); setFailVisible(false); setSubmitError('');
-    setAutoDone(null); setAutoDetail('');
+    setAutoDone(null); setToolMicroDone(null); setToolMicroFeedback(''); setProbe(EMPTY_PROBE); setIdle(false);
     setStage('practice-brief');
   }
 
@@ -968,7 +1289,6 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
               moduleLabel={`${sim.module} · ${sim.label}`}
               missions={missions}
               stepsDone={steps.map(() => false)}
-              detail="Tap Next and Milo will guide you mission by mission."
             />
           </div>
         )}
@@ -1022,15 +1342,21 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   return (
     <div className="sf-toolwrap">
       <div className="sf-topbar">
-        <strong>{guided ? (teachingOnly ? '📘 Teaching (Guided)' : '📘 Practice (Guided)') : '🎯 Actual Scenario (No Guide)'} · {sim.label}</strong>
+        {/* Exit/Home stays available in guided + actual (the left nav
+            is hidden during guided focus). */}
+        <button className="sf-home-btn" onClick={onHome} aria-label="Exit to home">← Home</button>
+        <strong>{guided ? (teachingOnly ? '📘 Teaching (Guided)' : '📘 Practice (Guided)') : '🎯 Actual Scenario (No Guide)'} · {sim.label} · SIMULATED</strong>
         <span>{guided ? sim.practice : sim.actual}
           {guided ? <> · <strong>{detectedCount}/{steps.length} missions auto-detected</strong></> : null}
           {guided && latestReport?.score != null ? <> · Practice score: <strong>{latestReport.score}</strong></> : null}
         </span>
+        {guided && (allChecked
+          ? <span className="sf-unlock-reason sf-unlock-ready">✓ All missions done — unlocked!</span>
+          : <span className="sf-unlock-reason">🔒 Finish missions {detectedCount}/{steps.length} to unlock</span>)}
         {guided
           ? (teachingOnly
-            ? <button className="sf-primary" disabled={!allChecked} title={allChecked ? '' : 'Finish every mission in the tool — Milo auto-detects your work'} onClick={() => setStage('done')}>Finish teaching</button>
-            : <button className="sf-primary" disabled={!allChecked} title={allChecked ? '' : 'Finish every mission in the tool — Milo auto-detects your work'} onClick={() => setStage('actual-brief')}>Complete Practice → Actual Scenario</button>)
+            ? <button className={`sf-primary sf-complete ${allChecked ? 'sf-complete-ready' : 'sf-complete-locked'}`} disabled={!allChecked} title={allChecked ? '' : `Locked — finish missions ${detectedCount}/${steps.length} in the tool; Milo auto-detects your work`} onClick={() => setStage('done')}>{allChecked ? '✓ Finish teaching' : '🔒 Finish teaching'}</button>
+            : <button className={`sf-primary sf-complete ${allChecked ? 'sf-complete-ready' : 'sf-complete-locked'}`} disabled={!allChecked} title={allChecked ? '' : `Locked — finish missions ${detectedCount}/${steps.length} in the tool; Milo auto-detects your work`} onClick={() => setStage('actual-brief')}>{allChecked ? '✓ Complete Practice → Actual Scenario' : '🔒 Complete Practice → Actual Scenario'}</button>)
           : <button className="sf-primary" disabled={submitting} onClick={submitActual}>{submitting ? 'Submitting…' : 'Submit Actual Scenario ✓'}</button>}
       </div>
 
@@ -1082,10 +1408,15 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
               missions={missions}
               stepsDone={effectiveDone}
               currentMissionIndex={autoStep}
-              detail={autoGuide
-                ? (autoDetail || `${detectedCount}/${steps.length} missions auto-detected`)
-                : 'Milo is watching the tool and will auto-detect each mission as you do it.'}
-              highlightSelector={highlightSelector}
+              microSay={allChecked ? undefined : micro?.say}
+              microExample={allChecked ? undefined : micro?.example}
+              microStepIndex={microIndex}
+              microStepTotal={microDefs.length}
+              microDone={microDone}
+              feedback={feedback}
+              idleHint={idleHint}
+              highlightSelector={allChecked ? undefined : probe.highlightSelector}
+              onReplay={replayMicro}
             />
           </aside>
         </div>

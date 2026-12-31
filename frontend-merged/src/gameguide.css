@@ -1,9 +1,12 @@
-/* GameGuide — adventure-game student guidance.
-   Milo is DOCKED IN FLOW with reserved space (never a fixed overlay),
-   so he can never cover Next/Complete/Submit, the right menu, or the
-   workspace: desktop = side panel, mobile = collapsible bottom strip,
-   brief screen = compact block under the brief card.
-   mascot + speech bubble + current mission + level map + XP/badges. */
+/* GameGuide — Milo micro-guide.
+   No repetition: mission title ONCE (small kicker), ONE speech bubble
+   with only the current micro instruction, example chip under it,
+   "Step n of m" dots/bar, small XP text, small level map, icon
+   Pause/Replay. No duplicate mission card, no hint/detail paragraphs.
+   Milo is DOCKED IN FLOW with reserved space (never a fixed overlay):
+   desktop = ~300px side panel, mobile = collapsible bottom strip
+   whose collapsed state still shows the micro instruction text,
+   brief screen = compact welcome block. */
 
 .gg-root {
   position: relative;
@@ -26,44 +29,88 @@
   border-right: none;
   box-shadow: none;
 }
-/* Brief welcome: compact card in its own block under the brief. */
 .gg-variant-brief .gg-card { border-radius: 18px; }
-.gg-variant-brief .gg-mascot { width: 72px; }
-.gg-variant-dock .gg-mascot { width: 66px; }
-.gg-variant-dock .gg-bubble { font-size: 14px; }
-.gg-variant-dock .gg-mission-title { font-size: 16.5px; }
+.gg-variant-brief .gg-mascot { width: 64px; }
 
 .gg-card {
   background: linear-gradient(160deg, #fffdf5 0%, #f0fdfa 55%, #ecfeff 100%);
   border: 3px solid #14b8a6;
   border-radius: 22px;
   box-shadow: 0 10px 28px rgba(4, 47, 46, 0.16);
-  padding: 12px 14px 14px;
+  padding: 10px 12px 12px;
   color: #134e4a;
   animation: gg-card-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
+@keyframes gg-card-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.gg-is-paused .gg-card { filter: saturate(0.45); border-color: #94a3b8; }
 
-/* ---------- Dock strip (always visible, collapse/expand) ---------- */
+/* Brief welcome: mascot + one bubble, compact. */
+.gg-brief-card { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+.gg-brief-card .gg-body { flex: 1 1 auto; min-width: 0; }
+.gg-brief-card .gg-kicker { margin-bottom: 5px; }
+
+/* ---------- Header / collapsed strip ---------- */
 .gg-strip {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
+  gap: 9px;
+}
+.gg-expanded .gg-strip {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
   border-bottom: 2px dashed #99f6e4;
 }
-.gg-collapsed .gg-strip { padding-bottom: 0; margin-bottom: 0; border-bottom: none; }
 .gg-strip-mascot { flex: 0 0 auto; line-height: 0; }
-.gg-strip-mascot .gg-mascot { width: 46px; }
+.gg-strip-mascot .gg-mascot { width: 50px; }
+.gg-collapsed .gg-strip-mascot .gg-mascot { width: 46px; }
 .gg-strip-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.gg-strip-text strong {
-  font-size: 13.5px; font-weight: 900; color: #042f2e; line-height: 1.3;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+/* Mission title lives here, once, small. */
+.gg-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0f766e;
+  line-height: 1.3;
 }
-.gg-strip-text span {
-  font-size: 12.5px; font-weight: 600; color: #0f766e; line-height: 1.35;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+/* Collapsed strip: the current micro instruction itself. */
+.gg-strip-say {
+  font-size: 14px;
+  font-weight: 800;
+  color: #042f2e;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
+.gg-xp-small { font-size: 11.5px; font-weight: 700; color: #92400e; line-height: 1.3; }
+
+/* Small icon buttons: Pause ⏸ / Resume ▶ / Replay ↻ */
+.gg-icon-btns { flex: 0 0 auto; display: inline-flex; gap: 5px; }
+.gg-icon-btn {
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #99f6e4;
+  background: #ffffff;
+  color: #0f766e;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  border-radius: 50%;
+  cursor: pointer;
+  padding: 0;
+}
+.gg-icon-btn:hover { background: #f0fdfa; border-color: #14b8a6; }
+.gg-icon-btn:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+
 .gg-strip-toggle {
   flex: 0 0 auto;
   appearance: none;
@@ -71,27 +118,29 @@
   background: #0f766e;
   color: #ffffff;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
-  padding: 8px 14px;
-  min-height: 40px;
+  padding: 7px 12px;
+  min-height: 36px;
   border-radius: 999px;
   cursor: pointer;
 }
-.gg-strip-toggle:hover { background: #115e59; }
-.gg-strip-toggle:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
-@keyframes gg-card-in {
-  from { opacity: 0; transform: translateY(26px) scale(0.94); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+.gg-expanded .gg-strip-toggle {
+  background: #ffffff;
+  color: #0f766e;
+  border-color: #99f6e4;
+  padding: 4px 10px;
+  min-height: 32px;
 }
-.gg-is-paused .gg-card { filter: saturate(0.45); border-color: #94a3b8; }
+.gg-strip-toggle:hover { background: #115e59; color: #ffffff; }
+.gg-strip-toggle:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
 
-/* ---------- Level map ---------- */
+/* ---------- Level map (small) ---------- */
 .gg-map {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 2px 6px 10px;
+  padding: 0 4px 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -102,48 +151,44 @@
   flex-direction: column;
   align-items: center;
   flex: 1 0 auto;
-  min-width: 40px;
+  min-width: 32px;
 }
 .gg-map-path {
   position: absolute;
-  top: 15px;
+  top: 11px;
   right: 50%;
   width: 100%;
-  border-top: 3px dotted #cbd5e1;
+  border-top: 2px dotted #cbd5e1;
   z-index: 0;
 }
 .gg-map-path-done { border-top-color: #14b8a6; }
 .gg-node {
   position: relative;
   z-index: 1;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 800;
   background: #e2e8f0;
   color: #64748b;
-  border: 3px solid #cbd5e1;
+  border: 2px solid #cbd5e1;
 }
-.gg-node-done {
-  background: #14b8a6;
-  border-color: #0f766e;
-  color: #ffffff;
-}
+.gg-node-done { background: #14b8a6; border-color: #0f766e; color: #ffffff; }
 .gg-node-current {
   background: #fbbf24;
   border-color: #d97706;
   color: #78350f;
   animation: gg-node-pulse 1.5s ease-in-out infinite;
 }
-.gg-node-locked { opacity: 0.65; font-size: 12px; }
+.gg-node-locked { opacity: 0.65; font-size: 9px; }
 @keyframes gg-node-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55); transform: scale(1); }
-  50% { box-shadow: 0 0 0 9px rgba(251, 191, 36, 0); transform: scale(1.12); }
+  50% { box-shadow: 0 0 0 7px rgba(251, 191, 36, 0); transform: scale(1.12); }
 }
-.gg-node-label { font-size: 10px; font-weight: 700; color: #0f766e; margin-top: 2px; }
+.gg-node-label { font-size: 9px; font-weight: 700; color: #0f766e; margin-top: 1px; }
 
 /* ---------- Mascot + body ---------- */
 .gg-main { display: flex; gap: 12px; align-items: flex-start; }
@@ -229,151 +274,6 @@
   50% { transform: scaleX(0.82); opacity: 0.1; }
 }
 
-/* ---------- Speech bubble + mission ---------- */
-.gg-body { flex: 1 1 auto; min-width: 0; }
-.gg-bubble {
-  position: relative;
-  background: #ffffff;
-  border: 2px solid #99f6e4;
-  border-radius: 16px;
-  padding: 10px 12px;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: #042f2e;
-  box-shadow: 0 4px 14px rgba(4, 47, 46, 0.1);
-  animation: gg-bubble-in 0.4s cubic-bezier(0.2, 1.5, 0.4, 1) both;
-}
-.gg-bubble::before {
-  content: '';
-  position: absolute;
-  left: -9px;
-  top: 26px;
-  width: 14px;
-  height: 14px;
-  background: #ffffff;
-  border-left: 2px solid #99f6e4;
-  border-bottom: 2px solid #99f6e4;
-  transform: rotate(45deg);
-}
-@keyframes gg-bubble-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.92); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.gg-mission {
-  margin-top: 10px;
-  background: linear-gradient(135deg, #134e4a, #0f766e);
-  color: #f0fdfa;
-  border-radius: 16px;
-  padding: 10px 12px;
-  animation: gg-mission-in 0.45s ease both;
-}
-@keyframes gg-mission-in {
-  from { opacity: 0; transform: translateX(14px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-.gg-mission-kicker {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: #5eead4;
-}
-.gg-mission-xp {
-  flex: none;
-  height: fit-content;
-  white-space: nowrap;
-  background: #fbbf24;
-  color: #78350f;
-  border-radius: 999px;
-  padding: 1px 8px;
-  letter-spacing: 0;
-}
-.gg-mission-title { font-size: 18px; font-weight: 900; line-height: 1.2; margin-top: 3px; }
-.gg-mission-hint { margin: 5px 0 0; font-size: 13px; line-height: 1.4; color: #ccfbf1; }
-.gg-detail { margin: 6px 0 0; font-size: 12.5px; font-weight: 700; color: #fde68a; }
-.gg-waiting { margin: 6px 0 0; font-size: 12px; color: #99f6e4; }
-.gg-mission-complete { background: linear-gradient(135deg, #92400e, #d97706); }
-
-/* ---------- XP, badges, controls ---------- */
-.gg-progress-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 11px;
-}
-.gg-level {
-  flex: 0 0 auto;
-  background: #7c3aed;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 900;
-  padding: 3px 9px;
-  border-radius: 999px;
-}
-.gg-xp-bar {
-  flex: 1 1 auto;
-  height: 12px;
-  background: #e2e8f0;
-  border-radius: 999px;
-  overflow: hidden;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
-}
-.gg-xp-bar > span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #f59e0b, #fbbf24, #fde68a);
-  transition: width 0.7s cubic-bezier(0.2, 1.2, 0.4, 1);
-}
-.gg-xp-text { flex: 0 0 auto; font-size: 12px; font-weight: 800; color: #92400e; }
-
-.gg-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-.gg-badge {
-  font-size: 11px;
-  font-weight: 800;
-  padding: 3px 9px;
-  border-radius: 999px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gg-badge-earned {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1.5px solid #f59e0b;
-  animation: gg-badge-pop 0.5s cubic-bezier(0.2, 1.8, 0.4, 1) both;
-}
-.gg-badge-locked { background: #f1f5f9; color: #94a3b8; border: 1.5px solid #e2e8f0; }
-@keyframes gg-badge-pop {
-  from { transform: scale(0.5); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
-}
-
-.gg-controls { display: flex; gap: 8px; margin-top: 11px; }
-.gg-btn {
-  flex: 1 1 0;
-  appearance: none;
-  border: 2px solid #14b8a6;
-  background: #ffffff;
-  color: #0f766e;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 800;
-  padding: 8px 10px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: transform 0.12s ease, background 0.15s ease;
-}
-.gg-btn:hover { background: #f0fdfa; transform: translateY(-1px); }
-.gg-btn:active { transform: translateY(1px) scale(0.98); }
-.gg-btn:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
-
 /* ---------- Celebration ---------- */
 .gg-confetti {
   position: absolute;
@@ -420,7 +320,114 @@
   100% { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(0.95); }
 }
 
-/* ---------- Workspace highlight + pointer ---------- */
+/* ---------- ONE speech bubble: current micro instruction only ---------- */
+.gg-body { min-width: 0; }
+.gg-bubble {
+  position: relative;
+  background: #ffffff;
+  border: 2px solid #99f6e4;
+  border-radius: 16px;
+  padding: 10px 12px;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: #042f2e;
+  box-shadow: 0 4px 14px rgba(4, 47, 46, 0.1);
+  animation: gg-bubble-in 0.35s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.gg-variant-dock .gg-bubble { font-size: 14.5px; }
+.gg-brief-card .gg-bubble::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 24px;
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border-left: 2px solid #99f6e4;
+  border-bottom: 2px solid #99f6e4;
+  transform: rotate(45deg);
+}
+@keyframes gg-bubble-in {
+  from { opacity: 0; transform: translateY(7px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Example chip under the speech bubble */
+.gg-example-chip {
+  margin-top: 8px;
+  display: inline-block;
+  max-width: 100%;
+  background: #fef3c7;
+  border: 1.5px dashed #f59e0b;
+  color: #78350f;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  padding: 5px 10px;
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+}
+
+/* Exact-fix feedback (oops) / idle hint — small lines, not paragraphs */
+.gg-feedback, .gg-idle {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  padding: 7px 10px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.gg-feedback { background: #fff1f2; border: 1.5px solid #fda4af; color: #9f1239; }
+.gg-idle { background: #fffbeb; border: 1.5px solid #fcd34d; color: #92400e; }
+.gg-collapsed .gg-feedback, .gg-collapsed .gg-idle { margin-top: 7px; }
+
+/* ---------- Micro progress: Step n of m + dots + bar ---------- */
+.gg-micro-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+  flex-wrap: wrap;
+}
+.gg-step-text { flex: 0 0 auto; font-size: 12px; font-weight: 900; color: #0f766e; }
+.gg-dots { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.gg-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 900;
+  background: #e2e8f0;
+  border: 2px solid #cbd5e1;
+  color: #ffffff;
+}
+.gg-dot-done { background: #14b8a6; border-color: #0f766e; animation: gg-dot-pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1) both; }
+.gg-dot-current { background: #fbbf24; border-color: #d97706; animation: gg-node-pulse 1.5s ease-in-out infinite; }
+@keyframes gg-dot-pop {
+  from { transform: scale(0.4); }
+  to { transform: scale(1); }
+}
+.gg-micro-bar {
+  flex: 1 1 60px;
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+.gg-micro-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0f766e, #14b8a6, #5eead4);
+  transition: width 0.55s cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+
+/* ---------- Workspace highlight + small "👉 Here" pointer ---------- */
 .gg-highlight-target {
   outline: 3px solid #f59e0b !important;
   outline-offset: 3px;
@@ -434,8 +441,8 @@
   0%, 100% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.3), 0 0 16px rgba(245, 158, 11, 0.35) !important; }
   50% { box-shadow: 0 0 0 9px rgba(245, 158, 11, 0.12), 0 0 30px rgba(245, 158, 11, 0.55) !important; }
 }
-/* Label sits above the target (below only if no room above) with a
-   clear gap — it never overlaps/clips the highlighted element's text. */
+/* Label sits above the target (below/left only if no room above) with
+   clearance for the field's own label — never covers label or value. */
 .gg-pointer {
   position: fixed;
   z-index: 1201;
@@ -447,65 +454,59 @@
   animation: gg-pointer-nudge 0.9s ease-in-out infinite;
 }
 .gg-pointer-arrow {
-  font-size: 16px;
+  font-size: 12px;
   line-height: 1.1;
-  margin-left: 14px;
+  margin-left: 12px;
   color: #b45309;
   text-shadow: 0 2px 8px rgba(217, 119, 6, 0.5);
 }
 .gg-pointer-label {
   background: #b45309;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 900;
-  padding: 4px 11px;
+  padding: 3px 9px;
   border-radius: 999px;
   white-space: nowrap;
-  box-shadow: 0 6px 18px rgba(180, 83, 9, 0.4);
+  box-shadow: 0 5px 14px rgba(180, 83, 9, 0.4);
 }
 @keyframes gg-pointer-nudge {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(4px); }
+  50% { transform: translateY(3px); }
 }
 .gg-pointer-left { flex-direction: row; align-items: center; animation-name: gg-pointer-nudge-left; }
 .gg-pointer-left .gg-pointer-arrow { margin-left: 2px; }
 @keyframes gg-pointer-nudge-left {
   0%, 100% { transform: translateX(0); }
-  50% { transform: translateX(4px); }
+  50% { transform: translateX(3px); }
 }
 .gg-pointer-below { animation-name: gg-pointer-nudge-up; }
 @keyframes gg-pointer-nudge-up {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
+  50% { transform: translateY(-3px); }
 }
 
 /* ---------- Mobile/tablet: compact bottom strip, expandable ----------
-   The dock is in flow under the workspace (parent reserves the space),
-   collapsed to a mascot+speech strip by default; expanding grows the
-   strip and shrinks the workspace — Milo never covers it. */
+   In flow under the workspace (parent reserves the space), collapsed
+   to mascot + kicker + micro instruction by default; expanding grows
+   the strip and shrinks the workspace — Milo never covers the field. */
 @media (max-width: 1100px) {
   .gg-variant-dock { height: auto; }
   .gg-variant-dock .gg-card {
     border-left: none;
     border-top: 3px solid #14b8a6;
-    max-height: 46dvh;
+    max-height: 48dvh;
   }
   .gg-variant-dock.gg-collapsed .gg-card { max-height: none; overflow: visible; }
 }
 @media (max-width: 640px) {
-  .gg-card { padding: 9px 11px 11px; }
+  .gg-card { padding: 8px 10px 10px; }
   .gg-variant-brief .gg-card { border-radius: 18px; }
-  .gg-mascot { width: 64px; }
-  .gg-strip-mascot .gg-mascot { width: 42px; }
-  .gg-strip-text strong { font-size: 13px; }
-  .gg-strip-text span { font-size: 12px; }
+  .gg-strip-mascot .gg-mascot { width: 44px; }
+  .gg-strip-say { font-size: 13.5px; }
   .gg-bubble { font-size: 13.5px; padding: 8px 10px; }
-  .gg-mission-title { font-size: 15.5px; }
-  .gg-mission-hint { font-size: 12px; }
-  .gg-node { width: 27px; height: 27px; font-size: 12px; }
-  .gg-map-path { top: 13px; }
-  .gg-map-slot { min-width: 34px; }
-  .gg-btn { font-size: 12px; padding: 7px 6px; min-height: 40px; }
+  .gg-example-chip { font-size: 12px; }
+  .gg-icon-btn { width: 36px; height: 36px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,10 +1,11 @@
-import {useMemo,useState} from 'react';import './stages.css';
+import {useEffect,useMemo,useState} from 'react';import './stages.css';
 import type {BusinessProfile,Persona} from './types';
-export default function StagePersona({business,research,value,onChange,onComplete}:{business?:BusinessProfile;research?:any;value?:Persona|null;onChange?:(p:Persona)=>void;onComplete?:(p:Persona)=>void}){
+export default function StagePersona({business,research,value,onChange,onComplete,onPromptReady}:{business?:BusinessProfile;research?:any;value?:Persona|null;onChange?:(p:Persona)=>void;onComplete?:(p:Persona)=>void;onPromptReady?:(ready:boolean)=>void}){
  const insights:string[]=research?.insights||[];
  const summary=useMemo(()=>insights.filter(Boolean).length?`Preferences: ${insights[0]||''}. Problems: ${insights[1]||''}. Preferred products: ${insights[2]||''}. Budget: ${insights[3]||''}. Expectations: ${insights[4]||''}.`:'Customers prefer quality and design, budget ₹500–₹1,000, problems: sizes and slow delivery, expect fair price and WhatsApp ordering.',[insights.join('|')]);
  const [input,setInput]=useState(`Analyse this customer research for ${business?.name||'Kavya Clothing'} (${business?.category||'Clothing'}, ${business?.location||'Coimbatore'}, products: ${business?.products||''}) and generate a buyer persona: ${summary}`);
  const [msgs,setMsgs]=useState<any[]>([{role:'ai',text:'Hi! Your customer research is loaded. Ask me to generate a buyer persona from it.'}]);
+ useEffect(()=>{onPromptReady?.(!!input.trim())},[]); // prefilled research prompt is ready on open
  const [persona,setPersona]=useState<Persona|null>(value||null);const [variant,setVariant]=useState(0);const [loading,setLoading]=useState(false);
  const generate=(regen=false)=>{setLoading(true);setMsgs(m=>[...m,{role:'user',text:regen?'Regenerate persona with another realistic customer.':input}]);
   setTimeout(()=>{const v=regen?variant+1:variant;setVariant(v);
@@ -22,6 +23,6 @@ export default function StagePersona({business,research,value,onChange,onComplet
  {loading&&<div className="bl-msg ai">Analysing responses…</div>}
  {persona&&<div className="bl-persona" data-guide="persona-card" data-guide-label="Your buyer persona — edit any field"><h3>👤 {persona.name}</h3><div className="bl-grid">{Object.entries(persona).map(([k,v])=><label key={k}>{labels[k]||k}<input value={Array.isArray(v)?v.join(', '):v} onChange={e=>{const p:any={...persona,[k]:Array.isArray(v)?e.target.value.split(',').map(x=>x.trim()).filter(Boolean):e.target.value};setPersona(p);onChange?.(p)}}/></label>)}</div>
  <button className="bl-btn green" data-guide="persona-regenerate" data-guide-label="Try another persona" onClick={()=>generate(true)}>↻ Regenerate</button><button className="bl-btn" data-guide="persona-save" data-guide-label="Save persona and continue" onClick={()=>onComplete?.(persona)}>Save persona & continue →</button></div>}
- <textarea data-guide="persona-prompt" data-guide-label="Your research is loaded — ask AI for a persona" rows={4} value={input} onChange={e=>setInput(e.target.value)} placeholder="Message simulated ChatGPT…"/>
+ <textarea data-guide="persona-prompt" data-guide-label="Your research is loaded — ask AI for a persona" rows={4} value={input} onChange={e=>{setInput(e.target.value);onPromptReady?.(!!e.target.value.trim())}} placeholder="Message simulated ChatGPT…"/>
  <button className="bl-btn green" data-guide="persona-generate" data-guide-label="Tap to generate your buyer persona" disabled={loading||!input.trim()} onClick={()=>generate()}>↑ Send / Generate Persona</button>
  </div></div>}

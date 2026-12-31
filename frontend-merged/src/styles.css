@@ -134,3 +134,13 @@ tr.me{background:#172554;font-weight:700}
   main{padding:0;max-width:none}
   .certificate{border-color:#b45309;box-shadow:none}
 }
+
+/* Guided focus (ScenarioFlow guided stage adds body.guided-focus):
+   collapse/hide the LEFT simulator nav on desktop too, workspace
+   full width. Selector is .layout > aside only — Milo's dock aside
+   inside the workspace and the tool's right menu stay untouched.
+   Exit/Home lives in the ScenarioFlow topbar. */
+body.guided-focus .layout>aside{display:none}
+body.guided-focus .layout{width:100%}
+body.guided-focus main{flex:1 1 auto;width:100%;max-width:none}
+body.guided-focus main.fullbleed{padding:0}
