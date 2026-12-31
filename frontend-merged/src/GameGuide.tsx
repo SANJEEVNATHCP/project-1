@@ -316,7 +316,7 @@ export default function GameGuide(props: GameGuideProps) {
   // The "Do it here" label sits ABOVE the target (below it only when
   // there is no room above) with a clear gap, so it never overlaps or
   // clips the highlighted element's own text.
-  const [pointer, setPointer] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  const [pointer, setPointer] = useState<{ x: number; y: number; mode: 'above' | 'below' | 'left' } | null>(null);
   useEffect(() => {
     if (!highlightSelector || paused || allDone) {
       setPointer(null);
@@ -335,12 +335,21 @@ export default function GameGuide(props: GameGuideProps) {
       // Whole-workspace fallback target: outline only, no label on top of work.
       if (r.width > 620 && r.height > 420) { setPointer(null); return; }
       if (r.bottom < 0 || r.top > window.innerHeight) { setPointer(null); return; }
-      const below = r.top < LABEL_H + 8;
-      setPointer({
-        x: Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - LABEL_W - 8)),
-        y: below ? r.bottom + 8 : r.top - LABEL_H,
-        below,
-      });
+      // Form fields have their label text directly ABOVE the field, so
+      // the badge needs extra clearance or it covers that label.
+      const isField = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
+      const clear = isField ? 28 : 6;
+      const aboveY = r.top - LABEL_H - clear;
+      const x = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - LABEL_W - 8));
+      if (aboveY >= 70) {
+        setPointer({ x, y: aboveY, mode: 'above' });
+      } else if (!isField && r.left >= 280) {
+        // No room above (e.g. +Create under the topbar): sit to the
+        // left of the target instead of covering the bar above it.
+        setPointer({ x: r.left - 108, y: r.top + r.height / 2 - 14, mode: 'left' });
+      } else {
+        setPointer({ x, y: r.bottom + 8, mode: 'below' });
+      }
     };
     place();
     const t = window.setInterval(place, 500);
@@ -422,13 +431,14 @@ export default function GameGuide(props: GameGuideProps) {
     >
       {pointer && !paused && (
         <div
-          className={`gg-pointer ${pointer.below ? 'gg-pointer-below' : 'gg-pointer-above'}`}
+          className={`gg-pointer gg-pointer-${pointer.mode}`}
           style={{ left: pointer.x, top: pointer.y }}
           aria-hidden="true"
         >
-          {pointer.below && <span className="gg-pointer-arrow">▲</span>}
+          {pointer.mode === 'below' && <span className="gg-pointer-arrow">▲</span>}
           <span className="gg-pointer-label">Do it here</span>
-          {!pointer.below && <span className="gg-pointer-arrow">▼</span>}
+          {pointer.mode === 'above' && <span className="gg-pointer-arrow">▼</span>}
+          {pointer.mode === 'left' && <span className="gg-pointer-arrow">▶</span>}
         </div>
       )}
 
@@ -460,12 +470,12 @@ export default function GameGuide(props: GameGuideProps) {
           )}
           <div className="gg-strip-text" aria-live="polite">
             <strong>
-              {guideName}
+              {variant === 'dock' ? '' : `${guideName} · `}
               {allDone
-                ? ' · Quest complete 🏆'
+                ? 'Quest complete 🏆'
                 : mission
-                  ? ` · Mission ${currentIndex + 1} of ${total}: ${mission.title}`
-                  : ''}
+                  ? `Mission ${currentIndex + 1} of ${total}: ${mission.title}`
+                  : guideName}
             </strong>
             {!expanded && <span>{speech}</span>}
             {expanded && <span>{earnedXp}/{totalXp} XP · Lv {level}</span>}

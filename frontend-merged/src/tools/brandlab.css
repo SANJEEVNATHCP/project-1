@@ -153,3 +153,31 @@
   .bl-shell > .bl-main { order: -1; width: 100%; }
   .bl-shell > .bl-left, .bl-shell > .bl-side { width: 100%; }
 }
+
+/* Guided workspace squeeze fix: respond to the WORKSPACE width
+   (container = .sf-tool, narrower when Milo is docked), not just the
+   viewport. Summary panel drops below the form so inputs stay full
+   and readable; form goes single-column in a narrow workspace. */
+.bl-form-grid { margin-top: 54px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.bl-form-grid label { min-width: 0; }
+.bl-main input, .bl-main select, .bl-main textarea { min-width: 0; font-size: 15px; }
+.bl-table { display: block; overflow-x: auto; max-width: 100%; scrollbar-width: thin; }
+@container (max-width: 1080px) {
+  .bl-shell { grid-template-columns: 196px minmax(0, 1fr); gap: 14px; padding: 16px; }
+  .bl-shell > .bl-side { grid-column: 1 / -1; position: static; }
+}
+@container (max-width: 700px) {
+  .bl-shell { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+  .bl-left { position: static; }
+  .bl-form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .bl-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .bl-card { padding: 16px 14px; }
+  .bl-top { padding: 12px 14px; flex-wrap: wrap; }
+}
+
+@media (max-width: 640px) {
+  .bl-score { margin-left: 0; padding: 4px 14px; }
+  .bl-score b { display: inline; font-size: 20px; margin-right: 6px; }
+}

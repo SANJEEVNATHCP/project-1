@@ -20,12 +20,13 @@
 .sf-topbar span{flex:1;min-width:220px;color:#cdd8ff;font-size:14px}
 .sf-topbar span strong{color:#fff}
 .sf-topbar button{flex:none;padding:10px 16px;border-radius:9px;border:2px solid #64748b;background:#fff!important;color:#16213d!important;cursor:pointer;font-size:14.5px;font-weight:700;min-height:44px}
-.sf-tool{flex:1;min-height:0;min-width:0;overflow:auto}
+.sf-tool{flex:1;min-height:0;min-width:0;overflow:auto;container-type:inline-size}
 /* Guided stage: reserved-space Milo dock. Desktop = workspace + side
    panel (workspace/right menu shrink, never covered). */
 .sf-guided-body{flex:1;min-height:0;display:flex;align-items:stretch}
 .sf-guided-body .sf-tool{flex:1 1 auto}
-.sf-milo-dock{flex:0 0 372px;width:372px;min-height:0;min-width:0;display:flex}
+.sf-milo-dock{flex:0 0 296px;width:296px;min-height:0;min-width:0;display:flex}
+@media (max-width:1400px){.sf-milo-dock{flex-basis:280px;width:280px}}
 .sf-milo-dock .gg-root{flex:1 1 auto;min-height:0}
 .sim-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin:14px 0 28px}
 .sim-card{text-align:left;background:#fff;border:1px solid #dbe2f2;border-radius:14px;padding:16px;cursor:pointer;color:#16213d}

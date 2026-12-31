@@ -176,7 +176,7 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
   useEffect(() => {
     reportRef.current?.({
       workspace: extendedWorkspace(state, attempt, actual ? 'independent' : 'guided'),
-      score: actual || progress[0] > 17 || state.competitors.length
+      score: actual || progress[0] > 0 || state.competitors.length
         || state.survey.questions.length || state.persona || state.objective
         ? overall : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps

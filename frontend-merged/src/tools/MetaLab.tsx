@@ -276,7 +276,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
           </div>
           <div className="mt-card"><div className="mt-card-h"><h3>Campaigns</h3>
             <span>{ws.published ? '● Active (simulated)' : '○ Draft — not published'}</span></div>
-            <table className="mt-table"><thead><tr><th>On/Off</th><th>Campaign</th><th>Objective</th>
+            <div className="mt-table-wrap" tabIndex={0} aria-label="Table — scroll sideways for more columns"><table className="mt-table"><thead><tr><th>On/Off</th><th>Campaign</th><th>Objective</th>
               <th>Budget</th><th>Results</th><th>Reach</th><th>Impressions</th><th>CTR</th>
               <th>CPC</th><th>Amount spent</th></tr></thead>
               <tbody><tr>
@@ -288,7 +288,7 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
                 <td>{inr(ws.campaign.budget)}/{ws.campaign.budget_type === 'daily' ? 'day' : 'lifetime'}</td>
                 <td>{sim.agg.conversions}</td><td>{sim.agg.reach.toLocaleString('en-IN')}</td>
                 <td>{sim.agg.impressions.toLocaleString('en-IN')}</td><td>{sim.agg.ctr}%</td>
-                <td>{inr(sim.agg.cpc)}</td><td>{inr(sim.agg.spend)}</td></tr></tbody></table>
+                <td>{inr(sim.agg.cpc)}</td><td>{inr(sim.agg.spend)}</td></tr></tbody></table></div>
             {!actual && <p className="mt-hint">Like real Ads Manager: Campaign → Ad set → Ad. Click + Create, build each level, Publish, read Results. Optimise by cost per result, not clicks.</p>}
           </div>
           {!actual && hasWork && sim.crit.length > 0 && <div className="mt-crit"><strong>Critical — fix before scaling</strong>
@@ -477,14 +477,14 @@ export default function MetaLab({ scenario }: { scenario?: ScenarioContext } = {
               .map(([k, v]) => <div key={k} className="mt-kpi"><span>{k}</span><strong>{v}</strong></div>)}
           </div>
           <div className="mt-card"><h3>Ad set breakdown</h3>
-            <table className="mt-table"><thead><tr><th>Ad set</th><th>Audience</th><th>Delivery</th>
+            <div className="mt-table-wrap" tabIndex={0} aria-label="Table — scroll sideways for more columns"><table className="mt-table"><thead><tr><th>Ad set</th><th>Audience</th><th>Delivery</th>
               <th>Reach</th><th>Impressions</th><th>CTR</th><th>Results</th><th>CPA</th>
               <th>ROAS</th><th>Spent</th></tr></thead><tbody>
               {sim.rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{r.audience_type}</td>
                 <td>{r.learning}</td><td>{r.reach.toLocaleString('en-IN')}</td>
                 <td>{r.impressions.toLocaleString('en-IN')}</td><td>{r.ctr}%</td>
                 <td>{r.conversions}</td><td>{inr(r.cpa)}</td><td>{r.roas}x</td>
-                <td>{inr(r.spend)}</td></tr>)}</tbody></table>
+                <td>{inr(r.spend)}</td></tr>)}</tbody></table></div>
             <h4>Daily conversions (learning curve)</h4>
             <div className="mt-bars">{Array.from({ length: ws.campaign.days }, (_, d) => {
               const v = sim.agg.conversions / ws.campaign.days * (0.75 + 0.5 * (1 - Math.exp(-(d + 1) / 3)));

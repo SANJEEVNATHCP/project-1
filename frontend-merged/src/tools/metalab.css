@@ -83,3 +83,20 @@
 .metalab .mt-side{width:auto;flex:none}
 
 @media(max-width:900px){.mt-layout{display:flex;flex-direction:column}.mt-main{order:-1;width:100%}.mt-side{width:100%}}
+
+/* Guided workspace squeeze fix: tables scroll sideways INSIDE the
+   workspace card (visible scrollbar), right menu slims when the
+   workspace container is narrowed by the docked Milo panel. */
+.mt-card{min-width:0}
+.mt-table-wrap{overflow-x:auto;max-width:100%;scrollbar-width:thin;padding-bottom:4px}
+.mt-table-wrap::-webkit-scrollbar{height:8px}
+.mt-table-wrap::-webkit-scrollbar-thumb{background:#b6bec9;border-radius:99px}
+.mt-table-wrap:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+.mt-table{display:table;width:100%;min-width:600px;overflow:visible}
+.mt-table th,.mt-table td{padding:7px 6px;font-size:12px}
+.mt-table th{font-size:11.5px}
+@container (max-width:1080px){
+  .mt-layout{grid-template-columns:minmax(0,1fr) 204px}
+  .mt-main{padding:14px}
+  .mt-kpis{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
+}
