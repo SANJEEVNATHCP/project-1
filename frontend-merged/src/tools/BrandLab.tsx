@@ -7,7 +7,7 @@ import StageCompetitor, { competitorDataset, competitorScore } from './brandlab/
 import StageSurvey, { type SurveyData } from './brandlab/StageSurvey';
 import StagePersona from './brandlab/StagePersona';
 import StageObjectives from './brandlab/StageObjectives';
-import { businessScore, emptyBusiness, type Module1State, type Persona } from './brandlab/types';
+import { businessScore, emptyBusiness, missingBusinessFields, type Module1State, type Persona } from './brandlab/types';
 
 /* Module 1 shell: left sidebar 5 practical stages + assessment,
    connected state across stages, save/continue in localStorage,
@@ -46,13 +46,19 @@ const actualStarter = (b: ScenarioContext['business']): Module1State => ({
   persona: null, objective: null,
 });
 function load(scenario?: ScenarioContext): Saved {
+  const guided = scenario?.mode !== 'actual';
   try {
     const raw = localStorage.getItem(scenario ? scenario.storageKey('draft') : KEY);
-    if (raw) { const d = JSON.parse(raw); if (d?.state?.business) return d; }
+    if (raw) { const d = JSON.parse(raw); if (d?.state?.business) {
+      // Guided opens on the Stage 1 form Milo asks for, not the dashboard,
+      // until the business profile is complete.
+      if (guided && d.stage === 'dashboard'
+        && businessScore(d.state.business) < 100) d.stage = 1;
+      return d; } }
   } catch { /* fresh */ }
   return { state: scenario?.mode === 'actual'
       ? actualStarter(scenario.business) : starter(),
-    stage: 'dashboard', attempt: 1, completed: [], savedAt: '' };
+    stage: guided ? 1 : 'dashboard', attempt: 1, completed: [], savedAt: '' };
 }
 const split = (v: string) => v.split(',').map(s => s.trim()).filter(Boolean);
 
@@ -155,10 +161,14 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
   // Guide ticks itself and shows next step; no manual checkbox.
   useEffect(() => {
     if (actual) return;
-    const done = progress.map((pct, i) =>
-      completed.includes(i + 1) || pct >= 80);
+    // Stage 1 ticks only at 100% (all fields) so the guide auto-advances
+    // exactly when the form is complete; other stages keep the 80% rule.
+    const done = progress.map((pct, i) => i === 0
+      ? completed.includes(1) || pct >= 100
+      : completed.includes(i + 1) || pct >= 80);
+    const missing = missingBusinessFields(state.business);
     emitScenarioProgress({ toolId: 'brandlab', stepsDone: done,
-      detail: `${done.filter(Boolean).length}/5 stages done · business ${progress[0]}% · competitors ${state.competitors.length}/3 · responses ${state.survey.responses.length}` });
+      detail: `${done.filter(Boolean).length}/5 stages done · business ${progress[0]}%${missing.length ? ` · missing: ${missing.join(', ')}` : ''} · competitors ${state.competitors.length}/3 · responses ${state.survey.responses.length}` });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress, completed, actual]);
   const reportRef = useRef(scenario?.report);
@@ -166,7 +176,9 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
   useEffect(() => {
     reportRef.current?.({
       workspace: extendedWorkspace(state, attempt, actual ? 'independent' : 'guided'),
-      score: overall });
+      score: actual || progress[0] > 17 || state.competitors.length
+        || state.survey.questions.length || state.persona || state.objective
+        ? overall : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, attempt]);
 
@@ -213,7 +225,7 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
   const resetAll = () => {
     setResult(null);
     patch({ state: actual && scenario ? actualStarter(scenario.business) : starter(),
-      stage: 'dashboard', attempt: 1, completed: [], unlockedModule2: false });
+      stage: actual ? 'dashboard' : 1, attempt: 1, completed: [], unlockedModule2: false });
   };
 
   const a = result?.assessment || result;

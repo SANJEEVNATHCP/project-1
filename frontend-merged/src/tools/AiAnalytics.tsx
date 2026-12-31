@@ -51,14 +51,14 @@ export default function AiAnalytics({scenario}:{scenario?:ScenarioContext}={}){
   const draftKey=scenario?scenario.storageKey('draft'):null;
   const [draft]=useState<any>(()=>{try{return draftKey?JSON.parse(localStorage.getItem(draftKey)||'null'):null}catch{return null}});
   const [section,setSection]=useState<Section>('ask');
-  const [question,setQuestion]=useState<string>(draft?.question??(actual?'':'Why did CPA spike?'));
+  const [question,setQuestion]=useState<string>(draft?.question&&draft.question!=='Why did CPA spike?'?draft.question:'');
   const [chat,setChat]=useState<{q:string;a:string}[]>([]);
   const [asked,setAsked]=useState<string[]>(draft?.asked??[]);
   const [flagged,setFlagged]=useState<string[]>(draft?.anomalies_flagged??[]);
-  const [metric,setMetric]=useState<string>(draft?.forecast?.metric??'revenue'); const [horizon,setHorizon]=useState<number>(draft?.forecast?.horizon??(actual?1:4)); const [method,setMethod]=useState<string>(draft?.forecast?.method??'trend');
-  const [title,setTitle]=useState<string>(draft?.report?.title??(actual?`${scenario!.business.name} — Marketing Report`:'Kavya Clothing — 12 Week Marketing Report')); const [audience,setAudience]=useState<string>(draft?.report?.audience??'client');
-  const [sections,setSections]=useState<string[]>(draft?.report?.sections??(actual?[]:SECTIONS.slice(0,6))); const [charts,setCharts]=useState<string[]>(draft?.report?.charts??(actual?[]:CHARTS.slice(0,3)));
-  const [recs,setRecs]=useState<string>(draft?.report?.recommendations?draft.report.recommendations.join('\n'):(actual?'':'Fix Meta pixel/CAPI tracking and refresh fatigued creative before scaling spend.\nShift 10% of Meta budget to Google Ads while CPA stays under ₹600.\nAdd email cart-abandon and post-purchase flows to use the 12.8x ROAS channel.'));
+  const [metric,setMetric]=useState<string>(actual?(draft?.forecast?.metric??'revenue'):(draft?.forecast?.metric&&draft.forecast.horizon!==4?draft.forecast.metric:'')); const [horizon,setHorizon]=useState<number>(actual?(draft?.forecast?.horizon??1):(draft?.forecast?.horizon&&draft.forecast.horizon!==4?draft.forecast.horizon:0)); const [method,setMethod]=useState<string>(actual?(draft?.forecast?.method??'trend'):(draft?.forecast?.method&&draft.forecast.horizon!==4?draft.forecast.method:''));
+  const [title,setTitle]=useState<string>(actual?(draft?.report?.title??`${scenario!.business.name} — Marketing Report`):(draft?.report?.title&&draft.report.title!=='Kavya Clothing — 12 Week Marketing Report'?draft.report.title:'')); const [audience,setAudience]=useState<string>(actual?(draft?.report?.audience??'client'):(draft?.report?.sections?.length&&draft.report.sections.length!==6?draft.report.audience??'':''));
+  const [sections,setSections]=useState<string[]>(actual?(draft?.report?.sections??[]):(draft?.report?.sections&&JSON.stringify(draft.report.sections)!==JSON.stringify(SECTIONS.slice(0,6))?draft.report.sections:[])); const [charts,setCharts]=useState<string[]>(actual?(draft?.report?.charts??[]):(draft?.report?.charts&&JSON.stringify(draft.report.charts)!==JSON.stringify(CHARTS.slice(0,3))?draft.report.charts:[]));
+  const [recs,setRecs]=useState<string>(draft?.report?.recommendations&&!(draft.report.recommendations[0]||'').startsWith('Fix Meta pixel')?draft.report.recommendations.join('\n'):'');
   const [exported,setExported]=useState<boolean>(draft?.exported??false); const [passed,setPassed]=useState<number[]>([]);
   const [msg,setMsg]=useState(''); const [taskResult,setTaskResult]=useState<any>(null);
   // Auto-guide evidence (session-only, so prefilled report/forecast/exported
@@ -77,11 +77,12 @@ export default function AiAnalytics({scenario}:{scenario?:ScenarioContext}={}){
   const score=Math.min(20,7*new Set(asked).size)+Math.round(20*flagged.length/4)
     +(metric&&horizon>=4?15:0)+Math.min(25,4*sections.length+3*charts.length+5)
     +Math.min(20,7*recs.split('\n').filter(r=>r.trim().length>15).length);
-  useEffect(()=>{ if(draftKey)localStorage.setItem(draftKey,JSON.stringify(workspace)); scenario?.report({workspace,score:Math.min(100,score)}); },[workspace,score]);
+  useEffect(()=>{ if(draftKey)localStorage.setItem(draftKey,JSON.stringify(workspace)); scenario?.report({workspace,score:!actual&&!asked.length&&!flagged.length&&!sections.length&&!recs.trim()?null:Math.min(100,score)}); },[workspace,score]);
   // Auto-guide: real performed actions/state only, no checkbox.
   useEffect(()=>{ if(actual)return;
-    const done=[reviewedKpis.length>=3, !!askedAnomaly, visitedForecast,
+    const raw=[reviewedKpis.length>=3, !!askedAnomaly, visitedForecast&&!!metric&&horizon>=1&&!!method,
       reportTouched&&sections.length>=4, exportedNow];
+    const done=raw.map((d,i)=>d&&raw.slice(0,i).every(Boolean));
     emitScenarioProgress({toolId:'aianalytics',stepsDone:done,
       detail:`KPIs reviewed: ${reviewedKpis.join(', ')||'none'} (${reviewedKpis.length}/3)`
         +` · anomaly question: ${askedAnomaly||'not asked yet'}`
@@ -113,11 +114,11 @@ export default function AiAnalytics({scenario}:{scenario?:ScenarioContext}={}){
   return <div className="aa-root">
     <div className="aa-main">
       <header className="aa-head"><div><h2>📊 AI Marketing Analytics & Reporting</h2>
-        <p>Module 15 · Tool 25 · {scenario?`${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`:'Kavya Clothing practice brand'} · 12 weeks, 5 channels</p></div>
+        <p>Module 14A · Tool 25 · {scenario?`${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`:'Kavya Clothing practice brand'} · 12 weeks, 5 channels</p></div>
         <span className="aa-badge">SIMULATED</span></header>
       <div className="aa-kpis">{KPIS.map(k=><div key={k[0]} className="aa-kpi" title="Click to review this channel" style={{cursor:'pointer',outline:reviewedKpis.includes(k[0])?'2px solid #22c55e':undefined}} onClick={()=>setReviewedKpis(v=>[...new Set([...v,k[0]])])}><b>{k[0]}{reviewedKpis.includes(k[0])?' ✓':''}</b><span>{k[1]}</span>{!actual&&<small>{k[2]}</small>}</div>)}</div>
       {!actual&&<p className="aa-note">Guide: click 3 channel KPI cards above to review them ({reviewedKpis.length}/3).</p>}
-      <div className="aa-chart"><h3>Weekly revenue trend</h3>
+      <p className="aa-note">Reference data to analyse: 12 weeks, 5 channels (simulated). Your questions, flags, forecast and report start empty.</p><div className="aa-chart"><h3>Weekly revenue trend</h3>
         <svg viewBox="0 0 720 180" className="aa-svg">{WEEKLY.map((w,i)=>{
           const x=30+i*60,h=w.revenue/maxRev*140;
           return <g key={w.week}><rect x={x} y={160-h} width="34" height={h} rx="4" className={w.week===9?'aa-bar-bad':'aa-bar'}/>
@@ -140,18 +141,19 @@ export default function AiAnalytics({scenario}:{scenario?:ScenarioContext}={}){
 
       {section==='forecast'&&<section className="aa-card"><h3>🔮 Forecast</h3>
         <div className="aa-grid3">
-          <label>Metric<select value={metric} onChange={e=>setMetric(e.target.value)}><option value="revenue">Revenue</option><option value="orders">Orders</option><option value="spend">Spend</option></select></label>
+          <label>Metric<select value={metric} onChange={e=>setMetric(e.target.value)}>{!metric&&<option value="">Select metric…</option>}<option value="revenue">Revenue</option><option value="orders">Orders</option><option value="spend">Spend</option></select></label>
           <label>Horizon (weeks)<input type="number" min={1} max={12} value={horizon} onChange={e=>setHorizon(+e.target.value)}/></label>
-          <label>Method<select value={method} onChange={e=>setMethod(e.target.value)}><option value="trend">Trend</option><option value="seasonal">Seasonal</option><option value="moving_average">Moving average</option></select></label>
+          <label>Method<select value={method} onChange={e=>setMethod(e.target.value)}>{!method&&<option value="">Select method…</option>}<option value="trend">Trend</option><option value="seasonal">Seasonal</option><option value="moving_average">Moving average</option></select></label>
         </div>
-        <table className="aa-table"><thead><tr><th>Week</th><th>Forecast</th><th>Low</th><th>High</th></tr></thead>
-        <tbody>{fc.map(p=><tr key={p.week}><td>W{p.week}</td><td>₹{p.value.toLocaleString('en-IN')}</td><td>₹{p.low.toLocaleString('en-IN')}</td><td>₹{p.high.toLocaleString('en-IN')}</td></tr>)}</tbody></table>
+        {!actual&&(!metric||!horizon||!method)&&<p className="aa-note">Choose metric, horizon and method yourself — forecast appears after that.</p>}
+        {(actual||(metric&&horizon&&method))&&<table className="aa-table"><thead><tr><th>Week</th><th>Forecast</th><th>Low</th><th>High</th></tr></thead>
+        <tbody>{fc.map(p=><tr key={p.week}><td>W{p.week}</td><td>₹{p.value.toLocaleString('en-IN')}</td><td>₹{p.low.toLocaleString('en-IN')}</td><td>₹{p.high.toLocaleString('en-IN')}</td></tr>)}</tbody></table>}
         <p className="aa-note">±8% band. Forecast = estimate, never guarantee to a client.</p></section>}
 
       {section==='report'&&<section className="aa-card"><h3>🧾 Report builder</h3>
         {!actual&&<p className="aa-note">Guide: toggle sections/charts (keep 4+ sections) to build your report.</p>}
         <div className="aa-grid3"><label>Title<input value={title} onChange={e=>{setTitle(e.target.value);setReportTouched(true);}}/></label>
-        <label>Audience<select value={audience} onChange={e=>{setAudience(e.target.value);setReportTouched(true);}}><option value="client">Client</option><option value="manager">Manager</option><option value="team">Internal team</option></select></label></div>
+        <label>Audience<select value={audience} onChange={e=>{setAudience(e.target.value);setReportTouched(true);}}>{!audience&&<option value="">Select audience…</option>}<option value="client">Client</option><option value="manager">Manager</option><option value="team">Internal team</option></select></label></div>
         <h4>Sections</h4><div className="aa-chips">{SECTIONS.map(s=><button key={s} className={sections.includes(s)?'on':''} onClick={()=>{toggle(sections,setSections,s);setReportTouched(true);}}>{s.replace(/_/g,' ')}</button>)}</div>
         <h4>Charts</h4><div className="aa-chips">{CHARTS.map(s=><button key={s} className={charts.includes(s)?'on':''} onClick={()=>{toggle(charts,setCharts,s);setReportTouched(true);}}>{s.replace(/_/g,' ')}</button>)}</div>
         <h4>Recommendations (one per line)</h4>
@@ -173,8 +175,8 @@ export default function AiAnalytics({scenario}:{scenario?:ScenarioContext}={}){
       <div className="aa-menu-label">Menu</div><nav className="aa-menu" aria-label="AI Analytics sections">
         {([['ask','🤖 Ask AI insights'],['anomalies',`🚨 Anomalies (${flagged.length}/4)`],['forecast','🔮 Forecast'],['report','🧾 Report builder'],['tasks',`🎓 Tasks (${passed.length}/5)`]] as [Section,string][]).filter(([v])=>!actual||v!=='tasks').map(([v,l])=><button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={()=>{setSection(v);if(v==='forecast')setVisitedForecast(true);}}>{l}</button>)}
       </nav>
-      <div className="aa-score"><b>{Math.min(100,score)}/100</b><span>report readiness</span>
-        <div className="aa-meter"><i style={{width:`${Math.min(100,score)}%`}}/></div></div>
+      <div className="aa-score"><b>{actual||asked.length||flagged.length||sections.length||recs.trim()?`${Math.min(100,score)}/100`:'—'}</b><span>report readiness</span>
+        <div className="aa-meter"><i style={{width:`${actual||asked.length||flagged.length||sections.length||recs.trim()?Math.min(100,score):0}%`}}/></div></div>
       <p>Asked: {asked.length} · Flagged: {flagged.length}/4<br/>Sections: {sections.length} · Charts: {charts.length}<br/>Exported: {exported?'yes':'no'}</p>
       {!actual&&<p className="aa-note">Agent rule: insights need evidence, forecasts need a band, never guarantee results.</p>}
     </aside>

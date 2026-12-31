@@ -8,6 +8,18 @@ const sections=[['business','Business & Goal'],['website','Website & Landing'],[
 export default function CapstoneLab({scenario}:{scenario?:ScenarioContext}={}){
  const actual=scenario?.mode==='actual';
  const draftKey=scenario?scenario.storageKey('draft'):null;
+ const guidedEmpty:Ws={mode:'guided',
+  business:{name:'Kavya Clothing',category:'Women clothing',city:'Coimbatore',goal:'',aov:0},
+  website:{headline:'',cta:'',lead_form:false,mobile:false,speed:0},
+  seo:{keyword:'',title:'',meta:'',content_words:0,schema:false},
+  social:{posts:0,reels:0,calendar:false,hook:''},
+  google_ads:{budget:0,keywords:0,negatives:0,headlines:0,landing_match:false},
+  meta_ads:{budget:0,audience:'',creative:'',retargeting:false,ab_test:false},
+  lifecycle:{segment:'',emails:0,whatsapp_optin:false,automation:false},
+  analytics:{ga4:false,utm:false,conversion_tracking:false,dashboard:false},
+  agent:{name:'',role:'',tools:[],human_approval:false,knowledge:false},
+  automation:{form:false,sheet_crm:false,classification:false,followup:false,error_alert:false},
+  report:{summary:'',learnings:'',next_steps:'',portfolio:false}};
  const fresh:Ws=actual?{mode:'independent',
   business:{name:scenario!.business.name,category:scenario!.business.category,city:scenario!.business.city,goal:'',aov:0},
   website:{headline:'',cta:'',lead_form:false,mobile:false,speed:0},
@@ -19,8 +31,8 @@ export default function CapstoneLab({scenario}:{scenario?:ScenarioContext}={}){
   analytics:{ga4:false,utm:false,conversion_tracking:false,dashboard:false},
   agent:{name:'',role:'',tools:[],human_approval:false,knowledge:false},
   automation:{form:false,sheet_crm:false,classification:false,followup:false,error_alert:false},
-  report:{summary:'',learnings:'',next_steps:'',portfolio:false}}:starter;
- const [ws,setWs]=useState<Ws>(()=>{try{return JSON.parse(localStorage.getItem(draftKey||'capstonelab')||'')||fresh}catch{return fresh}});
+  report:{summary:'',learnings:'',next_steps:'',portfolio:false}}:guidedEmpty;
+ const [ws,setWs]=useState<Ws>(()=>{try{const d=JSON.parse(localStorage.getItem(draftKey||'capstonelab')||'');if(!actual&&d&&JSON.stringify(d)===JSON.stringify(starter))return fresh;return d||fresh}catch{return fresh}});
  const [tab,setTab]=useState('business');
  const [touched,setTouched]=useState<string[]>([]); const [touchedFields,setTouchedFields]=useState<string[]>([]); const [result,setResult]=useState<any>(null); const [tasks,setTasks]=useState<any[]>([]); const [msg,setMsg]=useState('');
  useEffect(()=>{localStorage.setItem(draftKey||'capstonelab',JSON.stringify(ws)); setResult(null)},[ws,draftKey]);
@@ -66,7 +78,7 @@ export default function CapstoneLab({scenario}:{scenario?:ScenarioContext}={}){
  return <div className="cap-root"><div className="cap-main">
   <header className="cap-head"><div><span className="cap-badge">SIMULATED · M15 CAPSTONE</span><h1>CapstoneLab Project Workspace</h1><p>{scenario?`${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category} — `:''}Build one complete AI-powered marketing project — website to final report, like a real client project.</p></div><button className="cap-run" onClick={run}>▶ Run Full Project Simulation</button></header>
   {msg&&<div className="cap-msg">{msg}</div>}
-  {tab==='business'&&<section className="cap-card"><h2>{actual?'Business & goal':'Select practice business'}</h2><div className="cap-grid"><F s="business" k="name" label="Business name"/><F s="business" k="category" label="Category"/><F s="business" k="city" label="City"/><label className="cap-f">Goal<select value={ws.business.goal} onChange={e=>set('business','goal',e.target.value)}>{actual&&<option value="">Select…</option>}<option value="sales">Sales</option><option value="leads">Leads</option><option value="calls">Calls</option><option value="visits">Store visits</option></select></label><F s="business" k="aov" label="Average order ₹" type="number"/></div></section>}
+  {tab==='business'&&<section className="cap-card"><h2>{actual?'Business & goal':'Practice business (given) — you set goal and AOV'}</h2><div className="cap-grid"><F s="business" k="name" label="Business name"/><F s="business" k="category" label="Category"/><F s="business" k="city" label="City"/><label className="cap-f">Goal<select value={ws.business.goal} onChange={e=>set('business','goal',e.target.value)}><option value="">Select goal…</option><option value="sales">Sales</option><option value="leads">Leads</option><option value="calls">Calls</option><option value="visits">Store visits</option></select></label><F s="business" k="aov" label="Average order ₹" type="number"/></div></section>}
   {tab==='website'&&<section className="cap-two"><div className="cap-card"><h2>Landing page builder</h2><F s="website" k="headline" label="Headline"/><F s="website" k="cta" label="CTA button"/><F s="website" k="speed" label="Speed score" type="number"/><F s="website" k="lead_form" label="Lead form" type="checkbox"/><F s="website" k="mobile" label="Mobile responsive" type="checkbox"/></div><div className="cap-phone"><small>{ws.business.name} · {ws.business.city}</small><h2>{ws.website.headline}</h2><p>New collection · COD · Easy exchange</p><button>{ws.website.cta}</button>{ws.website.lead_form&&<input placeholder="WhatsApp number"/>}</div></section>}
   {tab==='seo'&&<section className="cap-card"><h2>SEO implementation</h2><F s="seo" k="keyword" label="Target keyword"/><F s="seo" k="title" label={actual?"SEO title":"SEO title (30-60 chars)"}/><F s="seo" k="meta" label={actual?"Meta description":"Meta description (80-160)"} type="textarea"/><F s="seo" k="content_words" label="Content words" type="number"/><F s="seo" k="schema" label="Schema added" type="checkbox"/><div className="cap-serp"><a>{ws.seo.title||ws.business.name}</a><small>kavyaclothing.example</small><p>{ws.seo.meta||'Add meta description to preview Google result.'}</p></div></section>}
   {tab==='social'&&<section className="cap-card"><h2>Social campaign calendar</h2><div className="cap-grid"><F s="social" k="posts" label="Posts / month" type="number"/><F s="social" k="reels" label="Reels / month" type="number"/><F s="social" k="hook" label="Reel hook"/><F s="social" k="calendar" label="Content calendar ready" type="checkbox"/></div><div className="cap-cal">{Array.from({length:14},(_,i)=><span key={i} className={i%3===0?'reel':''}>{i+1}{i%3===0?' ▶':''}</span>)}</div></section>}

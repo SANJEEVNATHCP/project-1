@@ -25,8 +25,9 @@ export default function CertExam({scenario}:{scenario?:ScenarioContext}={}){
  const [idx,setIdx]=useState<number>(draft?.idx??0); const [answers,setAnswers]=useState<Record<number,number>>(draft?.answers??{});
  const [flagged,setFlagged]=useState<number[]>(draft?.flagged??[]); const [started,setStarted]=useState<boolean>(draft?.started??actual);
  const [secondsLeft,setSecondsLeft]=useState<number>(draft?.seconds_left??(actual?60*60:25*60)); const [result,setResult]=useState<any>(draft?.result??null);
- const [name,setName]=useState<string>(draft?.student_name??''); const [modules,setModules]=useState<number>(draft?.modules_mastered??(actual?0:12));
- const [labs,setLabs]=useState<number>(draft?.labs_completed??(actual?0:10)); const [badges,setBadges]=useState<number>(draft?.badges_earned??(actual?0:5));
+ const oldStarter=!actual&&!draft?.result&&!Object.keys(draft?.answers??{}).length&&draft?.modules_mastered===12&&draft?.labs_completed===10&&draft?.badges_earned===5;
+ const [name,setName]=useState<string>(draft?.student_name??''); const [modules,setModules]=useState<number>(oldStarter?0:(draft?.modules_mastered??0));
+ const [labs,setLabs]=useState<number>(oldStarter?0:(draft?.labs_completed??0)); const [badges,setBadges]=useState<number>(oldStarter?0:(draft?.badges_earned??0));
  const [tasks,setTasks]=useState<Task[]>(LOCAL_TASKS); const [grade,setGrade]=useState<any>(null);
  const startRef=useRef(0);
  /* Guide evidence: actions really performed this guided attempt,
@@ -76,12 +77,13 @@ export default function CertExam({scenario}:{scenario?:ScenarioContext}={}){
     1 start practice · 2 answer 5+ and flag 2+ · 3 review-navigate with
     that done · 4 see domain scores after submit · 5 open Certificate
     after a result exists to check readiness. */
- const stepsDone=[
+ const rawSteps=[
    guide.startedPractice&&started&&examType==='practice',
    answered>=5&&flagged.length>=2,
    guide.reviewed&&answered>=5&&flagged.length>=2,
    guide.domainScoresSeen&&!!result,
    guide.certificateChecked&&!!result];
+ const stepsDone=rawSteps.map((d,i)=>d&&rawSteps.slice(0,i).every(Boolean));
  useEffect(()=>{if(!guided)return;
    emitScenarioProgress({toolId:'certexam',stepsDone,
      detail:`${stepsDone.filter(Boolean).length}/5 · `
@@ -97,10 +99,10 @@ export default function CertExam({scenario}:{scenario?:ScenarioContext}={}){
   catch(e:any){setGrade({passed:false,feedback:[e.message||'Locked — finish previous task']});}}
  return <div className="certexam">
   <div className="ce-main">
-   <header><div><h1>{actual?'Certification Exam':'Practice Exam & Certificate'}</h1><p>Digital Marketing with AI Agents · M01–M15 · Pass 70%{scenario?` · ${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`:''}</p></div><span className="ce-sim">SIMULATED</span></header>
+   <header><div><h1>{actual?'Certification Exam':'Practice Exam & Certificate'}</h1><p>Digital Marketing with AI Agents · M01–M15 · Pass mark 70% — score 70% or more to pass{scenario?` · ${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`:''}</p></div><span className="ce-sim">SIMULATED</span></header>
    {section==='exam'&&(!started?<div className="ce-cards">
-     <div className="ce-card"><h2>Practice Exam</h2><p>15 questions · 25 minutes · one per module</p><button onClick={()=>start('practice')}>Start practice</button></div>
-     <div className="ce-card"><h2>Mock Certification Exam</h2><p>30 questions · 60 minutes · all domains</p><button onClick={()=>start('mock')}>Start mock</button></div>
+     <div className="ce-card"><h2>Practice Exam</h2><p>15 questions · 25 minutes · one per module · <b>Pass mark 70%</b></p><button onClick={()=>start('practice')}>Start practice</button></div>
+     <div className="ce-card"><h2>Mock Certification Exam</h2><p>30 questions · 60 minutes · all domains · <b>Pass mark 70%</b></p><button onClick={()=>start('mock')}>Start mock</button></div>
     </div>:q&&<div className="ce-card">
      <div className="ce-meta"><span>{q.module} · {q.domain}</span><span>Q {idx+1}/{qs.length} · Answered {answered}</span>
      <b className={secondsLeft<300?'ce-red':''}>{String(Math.floor(secondsLeft/60)).padStart(2,'0')}:{String(secondsLeft%60).padStart(2,'0')}</b></div>
@@ -116,6 +118,7 @@ export default function CertExam({scenario}:{scenario?:ScenarioContext}={}){
     </div>)}
    {section==='result'&&(result?<div className="ce-card">
      <h2 className={result.passed?'ce-pass':'ce-fail'}>{result.passed?'PASS':'FAIL'} — {result.score}% ({result.correct}/{result.total})</h2>
+     <p>Pass mark is <b>70%</b>. {result.passed?'You scored at or above the pass mark.':'You scored below 70% — review the explanations and retry.'}</p>
      {Object.entries(result.domains).map(([d,v]:any)=><div key={d} className="ce-bar"><span>{d}</span><div><i style={{width:v.score+'%'}}/></div><b>{v.score}%</b></div>)}
      {!actual&&<><h3>Review with explanations</h3>
      {result.review.map((r:any)=><div key={r.id} className="ce-review"><b>{r.is_correct?'✓':'✗'} {r.module} — {r.question}</b>
@@ -143,7 +146,7 @@ export default function CertExam({scenario}:{scenario?:ScenarioContext}={}){
       /* Certificate check counts only after a result, so the starter
          readiness sliders cannot pre-tick it. */
       if(k==='certificate'&&result)setGuide(g=>({...g,certificateChecked:true}));}}>{l}</button>)}
-   <div className="ce-sidebox">Pass mark <b>70%</b><br/>Answered <b>{answered}/{qs.length}</b><br/>Flagged <b>{flagged.length}</b>{!actual&&<><br/>Readiness <b>{readiness}/100</b></>}</div>
+   <div className="ce-sidebox">Pass mark <b>70%</b> (70% or more to pass)<br/>Answered <b>{answered}/{qs.length}</b><br/>Flagged <b>{flagged.length}</b>{!actual&&<><br/>Readiness <b>{result||modules||labs||badges?`${readiness}/100`:'— (starts empty)'}</b></>}</div>
   </aside>
  </div>;
 }

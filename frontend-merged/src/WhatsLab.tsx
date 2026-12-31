@@ -126,6 +126,14 @@ export function emptyWorkspace(mode: Mode): Workspace {
     compliance: { frequency_cap: 0, opt_out_honored: false },
   };
 }
+function guidedFresh(): Workspace {
+  const ws = emptyWorkspace('guided');
+  ws.waba.business_name = 'Kavya Clothing'; // brief identity only
+  ws.waba.display_name = 'Kavya Clothing';
+  ws.contacts.segment_name = 'None yet'; ws.contacts.segment_size = 0;
+  ws.contacts.segment_relevance = 0;
+  return ws;
+}
 export function guidedWorkspace(): Workspace {
   const ws = emptyWorkspace('guided');
   ws.waba = { business_name: 'Kavya Clothing', phone: '+91 90000 00000', display_name: 'Kavya Clothing', category: 'Clothing store', verified: true, website: 'https://kavyaclothing.example.in', about: 'Cotton kurtis, stitched in Coimbatore.' };
@@ -866,7 +874,7 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
   const [view, setView] = useState<View>('dashboard');
   const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
   const freshWs = (): Workspace => {
-    if (!actual) return guidedWorkspace();
+    if (!actual) return guidedFresh();
     const w = emptyWorkspace('independent');
     w.waba.business_name = ctx!.business.name;
     w.waba.display_name = ctx!.business.name;
@@ -889,16 +897,15 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
   const [toast, setToast] = useState('');
   const [serverSim, setServerSim] = useState<any>(null);
   const [scenario, setScenario] = useState<any>(null);
-  const [draft, setDraft] = useState<Template>(() => actual
-    ? { name: '', category: 'marketing', header_type: 'none', header_text: '', body: '',
-        variables: 0, variable_samples: [], buttons: [], footer: '', status: 'draft' }
-    : clone(LIBRARY[1]));
+  const [draft, setDraft] = useState<Template>(() => (
+    { name: '', category: 'marketing', header_type: 'none', header_text: '', body: '',
+        variables: 0, variable_samples: [], buttons: [], footer: '', status: 'draft' }));
   const [buttonType, setButtonType] = useState('quick_reply');
   const [buttonText, setButtonText] = useState('');
   const [chats, setChats] = useState<Chat[]>(() => clone(SEED_CHATS));
   const [activeChat, setActiveChat] = useState('priya');
   const [chatText, setChatText] = useState('');
-  const [chatTemplate, setChatTemplate] = useState(actual ? '' : 'cart_reminder');
+  const [chatTemplate, setChatTemplate] = useState('');
   const [newQuick, setNewQuick] = useState('');
   const [stepDraft, setStepDraft] = useState<Record<string, string>>({});
   /* Auto-guide: real interactions performed in THIS session. The guided
@@ -914,6 +921,10 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
   const markGuide = (key: keyof typeof guideActions) =>
     setGuideActions(prev => (prev[key] ? prev : { ...prev, [key]: true }));
   const sim = useMemo(() => simulate(ws), [ws]);
+  const hasWork = ws.waba.verified || !!ws.waba.phone.trim()
+    || ws.contacts.opted_in > 0 || ws.templates.length > 0
+    || !!ws.broadcast.template_name || ws.inbox.replied_inside_window
+    || Object.values(ws.flows).some(f => f.enabled) || ws.grow.ctwa_budget > 0;
   const chat = chats.find(c => c.id === activeChat) || chats[0];
   const draftCheck = validateTemplate({ ...draft, variables: bodyVars(draft.body).length });
 
@@ -949,7 +960,8 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
     try { localStorage.setItem(ctx ? ctx.storageKey('draft') : `whatslab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
   }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const reportRef = useRef(ctx?.report); reportRef.current = ctx?.report;
-  useEffect(() => { reportRef.current?.({ workspace: toBackendWorkspace(ws), score: sim.rub.total }); }, [ws, sim.rub.total]);
+  useEffect(() => { reportRef.current?.({ workspace: toBackendWorkspace(ws),
+    score: actual || hasWork ? sim.rub.total : null }); }, [ws, sim.rub.total]);
   /* Auto-detect guide (guided scenario only; prop is ctx): the student
      performs, this reads real actions + state, the guide ticks itself
      and shows the next step. No manual checkboxes. */
@@ -994,7 +1006,7 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
     emitScenarioProgress({
       toolId: 'whatslab',
       stepsDone,
-      detail: `${stepsDone.filter(Boolean).length}/5 · quality ${sim.quality.rating} ${sim.quality.score}/100 · ${sim.quality.tier} (${num(sim.quality.limit)}/day) · segment ${ws.contacts.segment_name} ${num(ws.contacts.segment_size)} · approved templates ${approvedTemplates} · funnel sent ${num(sim.broadcast.sent)} → delivered ${num(sim.broadcast.delivered)} → read ${num(sim.broadcast.read)} · inbox replies ${inboxReplies}`,
+      detail: `${stepsDone.filter(Boolean).length}/5 · ${hasWork ? `quality ${sim.quality.rating} ${sim.quality.score}/100` : 'not set up yet'} · ${sim.quality.tier} (${num(sim.quality.limit)}/day) · segment ${ws.contacts.segment_name} ${num(ws.contacts.segment_size)} · approved templates ${approvedTemplates} · funnel sent ${num(sim.broadcast.sent)} → delivered ${num(sim.broadcast.delivered)} → read ${num(sim.broadcast.read)} · inbox replies ${inboxReplies}`,
     });
   }, [ctx?.mode, guideActions, ws, sim, chats]);
   useEffect(() => {
@@ -1009,8 +1021,8 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
     setGuideActions({ wabaChecked: false, segmentBuilt: false, templateApproved: false, broadcastSent: false });
     try {
       const saved = localStorage.getItem(`whatslab-draft-${m}`);
-      setWs(saved ? normalizeWorkspace(JSON.parse(saved), m) : m === 'guided' ? guidedWorkspace() : emptyWorkspace('independent'));
-    } catch { setWs(m === 'guided' ? guidedWorkspace() : emptyWorkspace('independent')); }
+      setWs(saved ? normalizeWorkspace(JSON.parse(saved), m) : m === 'guided' ? guidedFresh() : emptyWorkspace('independent'));
+    } catch { setWs(m === 'guided' ? guidedFresh() : emptyWorkspace('independent')); }
   };
   const isPassed = (t: TaskDef) => !!(t.passed || passedLocal[t.id]);
   const isUnlocked = (t: TaskDef) => t.id === 1 || isPassed(t)
@@ -1140,7 +1152,9 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
   );
   const b = sim.broadcast; const q = sim.quality;
   const balance = 5000 - b.cost;
-  const qualityPill = <span className={`wl-quality ${q.rating}`}>● {q.rating.toUpperCase()} {q.score}/100</span>;
+  const qualityPill = hasWork
+    ? <span className={`wl-quality ${q.rating}`}>● {q.rating.toUpperCase()} {q.score}/100</span>
+    : <span className="wl-quality">● NOT SET UP</span>;
 
   return (
     <div className="whatslab">
@@ -1171,8 +1185,8 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
             ))}
           </ul>
           {!actual && <div className="wl-nav-score">
-            <small>Rubric score</small><strong>{sim.rub.total}/100</strong>
-            <div className="wl-bar"><i style={{ width: `${sim.rub.total}%` }} /></div>
+            <small>Rubric score</small><strong>{hasWork ? `${sim.rub.total}/100` : '—'}</strong>
+            <div className="wl-bar"><i style={{ width: `${hasWork ? sim.rub.total : 0}%` }} /></div>
             <small>{sim.crit.length ? `${sim.crit.length} critical failure(s)` : sim.mastery ? 'Mastery ✓' : 'Mastery needs 70+ & zero criticals'}</small>
             {Object.entries(sim.rub.parts).map(([k, v]) => (
               <div className="wl-rubric-row" key={k}><span>{k}</span><b>{v}/{sim.rub.max[k]}</b></div>
@@ -1214,7 +1228,7 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
               <h2>Dashboard</h2>
               <div className="wl-kpis">
                 {kpi('WABA status', ws.waba.verified ? 'Verified ✓' : 'Not verified', ws.waba.phone || 'no number yet', !ws.waba.verified)}
-                {kpi('Quality rating', q.rating.toUpperCase(), `${q.score}/100 — blocks & reports move this`, q.rating !== 'green')}
+                {kpi('Quality rating', hasWork ? q.rating.toUpperCase() : '—', hasWork ? `${q.score}/100 — blocks & reports move this` : 'set up WABA first', hasWork && q.rating !== 'green')}
                 {kpi('Messaging tier', q.tier, `${num(q.limit)} business-initiated / 24h`)}
                 {kpi('Wallet balance (sim)', inr(balance), `broadcast cost ${inr(b.cost)}`, balance < 0)}
                 {kpi('Sent → Delivered', `${num(b.sent)} → ${num(b.delivered)}`, b.template ? b.template.name : 'no template picked')}
@@ -1660,7 +1674,7 @@ export default function WhatsLab({ scenario: ctx }: { scenario?: ScenarioContext
             <>
               <h2>Quality — protect the number</h2>
               <div className="wl-kpis">
-                {kpi('Quality rating', q.rating.toUpperCase(), `${q.score}/100`, q.rating !== 'green')}
+                {kpi('Quality rating', hasWork ? q.rating.toUpperCase() : '—', hasWork ? `${q.score}/100` : 'not set up yet', hasWork && q.rating !== 'green')}
                 {kpi('Messaging tier', q.tier, `${num(q.limit)} business-initiated / 24h`)}
                 {kpi('Blocks (last broadcast sim)', num(b.blocks), 'blocks are the #1 quality killer', b.blocks > 20)}
                 {kpi('Critical failures', String(sim.crit.length), sim.crit.length ? 'fix before sending' : 'clean', sim.crit.length > 0)}

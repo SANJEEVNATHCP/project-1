@@ -11,4 +11,4 @@
 .cap-portfolio{border:2px dashed #7c3aed;padding:18px;border-radius:16px;margin-top:18px}.cap-task{display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid #eee;padding:14px 0}.cap-task button{background:#6d28d9;color:#fff;border:0;border-radius:10px;padding:10px 16px;height:fit-content}.cap-task button:disabled{background:#aaa}
 .cap-msg{background:#fef3c7;padding:12px;border-radius:10px;margin-top:14px}
 .cap-side{background:#fff;border-left:1px solid #e3e6ef;padding:18px;display:flex;flex-direction:column;gap:7px}.cap-side button{text-align:left;padding:11px 12px;border:0;border-radius:10px;background:transparent;cursor:pointer;font-weight:650}.cap-side button.active{background:#6d28d9;color:#fff}.cap-sidebox{background:#f5f3ff;padding:14px;border-radius:12px;margin-top:12px;line-height:1.6}
-@media(max-width:900px){.cap-root{grid-template-columns:1fr}.cap-side{order:-1}.cap-two,.cap-grid,.cap-kpis{grid-template-columns:1fr}}
+@media(max-width:900px){.cap-root{grid-template-columns:1fr}.cap-side{order:1}.cap-two,.cap-grid,.cap-kpis{grid-template-columns:1fr}}

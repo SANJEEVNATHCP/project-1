@@ -242,41 +242,19 @@ function normalizeDraft(raw: any, seed = false): Draft {
   return d;
 }
 function guidedDraft(): Draft {
-  const h = (arr: string[]) => [...arr, ...Array(15 - arr.length).fill('')];
-  const d = (arr: string[]) => [...arr, ...Array(4 - arr.length).fill('')];
+  // Guided practice starts empty like actual: only the business name and
+  // city from the brief are given. Objective, budget, keywords, ads,
+  // negatives, assets and tracking are all the student's work.
   return normalizeDraft({
-    objective: 'sales',
-    campaign: { name: 'Kurtis — Search — Sales', network: 'search', locations: ['Coimbatore'], radius_km: 25,
-      language: 'English', daily_budget_inr: 650, bidding: 'maximize_conversions', target_cpa_inr: 450 },
-    ad_groups: [
-      { id: uid(), name: 'Cotton Kurtis',
-        keywords: [
-          { text: 'buy kurtis online', match_type: 'exact', monthly_searches: 18100, competition: 'High', cpc_low_inr: 14, cpc_high_inr: 32 },
-          { text: 'cotton kurtis online', match_type: 'phrase', monthly_searches: 12100, competition: 'Medium', cpc_low_inr: 9, cpc_high_inr: 21 },
-          { text: 'daily wear cotton kurtis', match_type: 'phrase', monthly_searches: 4800, competition: 'Low', cpc_low_inr: 5, cpc_high_inr: 13 },
-        ],
-        ad: { final_url: 'https://example-clothing-store.in/kurtis/cotton', path1: 'kurtis', path2: 'cotton',
-          headlines: h(['Cotton Kurtis Online', 'Buy Kurtis Online', 'Free Shipping in India', 'Easy 7-Day Returns', 'New Cotton Collection', 'COD Available', 'Sizes S to 3XL', 'Premium Cotton Fabric']),
-          descriptions: d(['Shop breathable cotton kurtis for daily and office wear. Free shipping across India.',
-            'Easy 7-day returns and COD available. New styles added every week — order today.']) } },
-      { id: uid(), name: 'Festive Kurtis',
-        keywords: [
-          { text: 'festive kurtis', match_type: 'exact', monthly_searches: 6600, competition: 'Medium', cpc_low_inr: 10, cpc_high_inr: 24 },
-          { text: 'embroidered kurtis', match_type: 'phrase', monthly_searches: 2900, competition: 'Low', cpc_low_inr: 6, cpc_high_inr: 14 },
-          { text: 'anarkali kurtis online', match_type: 'broad', monthly_searches: 9900, competition: 'Medium', cpc_low_inr: 10, cpc_high_inr: 23 },
-        ],
-        ad: { final_url: 'https://example-clothing-store.in/kurtis/festive', path1: 'kurtis', path2: 'festive',
-          headlines: h(['Festive Kurtis Online', 'Embroidered Kurtis', 'Festive Collection 2026', 'Free Shipping in India', 'Easy 7-Day Returns', 'COD Available', 'Shop Anarkali Kurtis', 'Limited Festive Styles']),
-          descriptions: d(['Celebrate in embroidered festive kurtis and anarkali styles. Free shipping in India.',
-            'COD available with easy 7-day returns. Shop the festive collection before sizes sell out.']) } },
-    ],
-    negatives: ['free', 'jobs', 'wholesale', 'diy', 'stitching'],
-    assets: { sitelinks: ['New Arrivals', 'Festive Collection', 'Cotton Kurtis', 'Sale — Up to 40% Off'],
-      callouts: ['Free Shipping in India', 'Easy 7-Day Returns', 'COD Available'],
-      snippets: ['Styles: Anarkali, Straight, A-Line'] },
+    objective: '',
+    campaign: { name: 'Kavya Clothing', network: 'search', locations: ['Coimbatore'],
+      radius_km: 25, language: 'English', daily_budget_inr: 0,
+      bidding: 'maximize_clicks', target_cpa_inr: 450 },
+    ad_groups: [{ id: uid(), name: '', keywords: [], ad: emptyAd() }],
+    negatives: [], assets: { sitelinks: [], callouts: [], snippets: [] },
     landing: { headline_match: '', cta: '', trust: '', mobile: '', speed: '' },
-    tracking_enabled: true,
-  }, true);
+    tracking_enabled: false,
+  });
 }
 function independentDraft(): Draft {
   return normalizeDraft({
@@ -326,7 +304,7 @@ function loadDraft(mode: Mode): Draft {
     if (raw) {
       const d = JSON.parse(raw) as Draft;
       if (d && d.campaign && Array.isArray(d.ad_groups) && d.ad_groups.length)
-        return normalizeDraft(d, mode === 'guided');
+        return normalizeDraft(d);
     }
   } catch { /* fall through to template */ }
   return mode === 'guided' ? guidedDraft() : independentDraft();
@@ -1054,7 +1032,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
       const raw = localStorage.getItem(scenario.storageKey('draft'));
       if (raw) { const d = JSON.parse(raw);
         if (d?.campaign && Array.isArray(d.ad_groups) && d.ad_groups.length)
-          return normalizeDraft(d, !actual); }
+          return normalizeDraft(d); }
     } catch { /* fresh */ }
     return actual ? actualDraft(scenario.business) : guidedDraft();
   });
@@ -1201,13 +1179,20 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
   const updateKeepResult = (fn: (d: Draft) => Draft) =>
     setDraft(d => normalizeDraft(fn(structuredClone(d))));
   const optimisation = useMemo(() => computeOptimisation(draft), [draft]);
+  const hasWork = !!result || !!draft.objective
+    || draft.campaign.daily_budget_inr > 0 || draft.negatives.length > 0
+    || draft.assets.sitelinks.length > 0 || draft.tracking_enabled
+    || draft.ad_groups.some(g => g.name.trim() || g.keywords.length
+      || g.ad.headlines.some(h => h.trim()))
+    || draft.pmax.asset_group.headlines.some(h => h.trim());
   const reportRef = useRef(scenario?.report);
   reportRef.current = scenario?.report;
   useEffect(() => {
     reportRef.current?.({
       workspace: buildInputs(draft, mode, adScenario),
       score: result?.quality_score != null
-        ? Number(result.quality_score) : optimisation.score });
+        ? Number(result.quality_score)
+        : actual || hasWork ? optimisation.score : null });
   }, [draft, mode, result, adScenario]); // eslint-disable-line
   // Auto-detect guide: tick from REAL draft/result + builder steps worked in.
   const [guideTouched, setGuideTouched] = useState<number[]>([]);
@@ -1294,7 +1279,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
     const fresh = actual && scenario ? actualDraft(scenario.business)
       : mode === 'guided' ? guidedDraft() : independentDraft();
     setDraft(fresh); setResult(null); setStep(0); setActiveGroup(0); setShowErrors(false); setPolicyAck(false);
-    logChange('Edit', `Draft reset (${mode === 'guided' ? 'template restored' : 'cleared'})`);
+    logChange('Edit', `Draft reset (${mode})`);
   };
 
   async function publish() {
@@ -1335,10 +1320,7 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
     } finally { setBusy(false); }
   }
 
-  const sampleRow: CampaignRow = { id: 'sample', name: 'Example — Festive Kurtis (sample)', status: 'Paused',
-    budget: 600, clicks: 842, conversions: 38, cost: 17420, sample: true,
-    campaign_type: 'search', optimisation_score: 72, learning_status: 'Eligible' };
-  const allRows = actual ? rows : [...rows, sampleRow];
+  const allRows = rows;
 
   return (
     <div className="adlab">
@@ -1377,9 +1359,9 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
             <p><span>Budget cap</span>{inr(cap)} / 30 days</p>
             <p><span>Conversion</span>{adScenario.conversion || 'purchase'}</p>
             <p><span>Avg. order value</span>{inr(adScenario.aov_inr ?? 1499)}</p>
-            <p><span>Mode</span>{mode === 'guided' ? 'Guided (hints + template)' : 'Independent (stricter checks)'}</p>
+            <p><span>Mode</span>{mode === 'guided' ? 'Guided (hints on, empty start)' : 'Independent (stricter checks)'}</p>
             <p><span>Campaign type</span>{draft.campaign_type === 'pmax' ? 'Performance Max' : 'Search'}</p>
-            <p><span>Optimisation score</span>{optimisation.score}% (live estimate)</p>
+            {hasWork && <p><span>Optimisation score</span>{optimisation.score}% (live estimate)</p>}
           </div>}
           <p className="al-rail-note">Practice account. No real ads, no real money, no live ad account.</p>
         </aside>
@@ -1399,14 +1381,14 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
               onView={row => {
                 if (row.draft) {
                   if (row.mode && !scenario) { localStorage.setItem('adlab-mode', row.mode); setMode(row.mode); }
-                  setDraft(normalizeDraft(structuredClone(row.draft), row.mode === 'guided'));
+                  setDraft(normalizeDraft(structuredClone(row.draft)));
                 }
                 if (row.result) { setResult(row.result); setView('results'); }
               }}
               onEdit={row => {
                 if (row.draft) {
                   if (row.mode && !scenario) { localStorage.setItem('adlab-mode', row.mode); setMode(row.mode); }
-                  setDraft(normalizeDraft(structuredClone(row.draft), row.mode === 'guided'));
+                  setDraft(normalizeDraft(structuredClone(row.draft)));
                   setResult(null); setPolicyAck(false);
                 }
                 setView('builder'); setStep(6);
@@ -1433,7 +1415,8 @@ export default function AdLab({ scenario }: { scenario?: ScenarioContext } = {})
               dismissedRecs={dismissedRecs}
               onApplyRec={rec => applyRec(rec, false)} onDismissRec={dismissRec}
               policyAck={policyAck} setPolicyAck={setPolicyAck}
-              backendPolicyIssues={result ? normalizePolicy(result.policy_issues) : []} />
+              backendPolicyIssues={result ? normalizePolicy(result.policy_issues) : []}
+              hasWork={hasWork} />
           )}
           {view === 'results' && result && (
             <Results result={result} draft={draft} unguided={actual} taskReport={taskReport} activeTask={activeTask}
@@ -1571,7 +1554,7 @@ interface BuilderProps {
   dismissedRecs: string[];
   onApplyRec: (r: Recommendation) => void; onDismissRec: (r: Recommendation) => void;
   policyAck: boolean; setPolicyAck: (b: boolean) => void;
-  backendPolicyIssues: PolicyIssue[];
+  backendPolicyIssues: PolicyIssue[]; hasWork?: boolean;
 }
 
 function Builder(p: BuilderProps) {
@@ -1601,11 +1584,11 @@ function Builder(p: BuilderProps) {
         <p className="al-stepper-foot">
           Step {step + 1} of {steps.length} · Draft autosaved ({mode}).<br />
           <button className="al-linkbtn" onClick={p.resetDraft}>
-            {mode === 'guided' ? 'Restore template' : 'Clear draft'}
+            {mode === 'guided' ? 'Reset to empty start' : 'Clear draft'}
           </button>
         </p>
       </div>
-      {!p.unguided && <div className="al-sidecard">
+      {!p.unguided && p.hasWork && <div className="al-sidecard">
         <h3>Recommendations</h3>
         <RecommendationsPanel score={p.optimisation.score}
           recommendations={p.optimisation.recommendations}
@@ -1620,7 +1603,7 @@ function Builder(p: BuilderProps) {
           <span className="al-pill blue">{mode === 'guided' ? 'Guided practice' : 'Independent practice'} · {pmax ? 'Performance Max' : 'Search'}</span>
         </div>
         {mode === 'guided' && step === 0 && (
-          <div className="al-banner info">A good template campaign is prefilled — walk through each step, read the hints, and change anything you like.</div>
+          <div className="al-banner info">Start empty: pick the objective yourself, then build each step. Hints guide you; nothing is pre-filled and no score shows until you work.</div>
         )}
         {mode === 'independent' && !p.unguided && step === 0 && (
           <div className="al-banner info">Independent mode: clean draft, stricter checks (5+ headlines, 3+ keywords per ad group, 2+ match types, negatives and assets required).</div>
@@ -1659,8 +1642,6 @@ function Builder(p: BuilderProps) {
               <button className={`al-objective ${pmax ? 'on' : ''}`} disabled={d.objective !== 'sales'}
                 onClick={() => update(x => {
                   x.campaign_type = 'pmax';
-                  if (mode === 'guided' && !x.pmax.asset_group.headlines.some(h => h.trim()))
-                    x.pmax = normalizeDraft(x, true).pmax;
                   return x;
                 })}>
                 <span className="al-obj-icon">✦</span><strong>Performance Max</strong>
@@ -2596,7 +2577,7 @@ function ReviewStep({ p }: { p: BuilderProps }) {
         )}
       </div>
 
-      {!p.unguided && <div className="al-card">
+      {!p.unguided && p.hasWork && <div className="al-card">
         <h3>Optimisation score &amp; recommendations</h3>
         <RecommendationsPanel score={p.optimisation.score}
           recommendations={p.optimisation.recommendations}

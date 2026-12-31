@@ -91,7 +91,7 @@
 .at-tasks>.at-send{align-self:flex-start}
 .at-grade{border:1px solid #e6e6e6;border-radius:10px;padding:14px;background:#fcfcfc;font-size:13px}
 .at-crit-line{color:#8e1b10}
-@media(max-width:900px){.at-layout{grid-template-columns:1fr}.at-rail{order:-1;border-left:0;border-bottom:1px solid #e6e6e6;position:static}.at-grid2{grid-template-columns:1fr}}
+@media(max-width:900px){.at-layout{grid-template-columns:1fr}.at-rail{order:1;border-left:0;border-bottom:1px solid #e6e6e6;position:static}.at-grid2{grid-template-columns:1fr}}
 .at-menu-label{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#6b6b6b}
 .at-menu{display:flex;flex-direction:column;gap:4px;width:100%}
 .at-menu button{width:100%;text-align:left;padding:9px 11px;border:1px solid transparent;border-radius:8px;background:transparent;color:#333;font:inherit;font-size:14px;cursor:pointer}

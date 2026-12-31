@@ -34,9 +34,9 @@ export default function AgentBuilder({scenario}:{scenario?:ScenarioContext}={}){
  const actual=scenario?.mode==='actual';
  const draftKey=scenario?scenario.storageKey('draft'):null;
  const guideKey=scenario?.mode==='guided'?scenario.storageKey('guide'):null;
- const [section,setSection]=useState(actual?'configure':'canvas');
+ const [section,setSection]=useState('configure');
  const [mode,setMode]=useState<'guided'|'independent'>(actual?'independent':'guided');
- const [ws,setWs]=useState<WS>(()=>{const base=actual?EMPTY:STARTER;try{return {...base,...JSON.parse(localStorage.getItem(draftKey||'agentbuilder-guided')||'{}')}}catch{return base}});
+ const [ws,setWs]=useState<WS>(()=>{const base=EMPTY;try{const d=JSON.parse(localStorage.getItem(draftKey||'agentbuilder-guided')||'{}');if(!actual&&JSON.stringify({...base,...d})===JSON.stringify(STARTER))return base;return {...base,...d}}catch{return base}});
  const [tasks,setTasks]=useState<Task[]>(LOCAL_TASKS);
  const [passed,setPassed]=useState<number[]>(()=>scenario?[]:JSON.parse(localStorage.getItem('agentbuilder-passed')||'[]'));
  const [chat,setChat]=useState<{from:string;text:string}[]>([]);
@@ -49,21 +49,23 @@ export default function AgentBuilder({scenario}:{scenario?:ScenarioContext}={}){
  const mark=(...ks:string[])=>setTouched(t=>ks.every(k=>t[k])?t:{...t,...Object.fromEntries(ks.map(k=>[k,true]))});
  const sc=useMemo(()=>localScore(ws),[ws]);
  useEffect(()=>{localStorage.setItem(draftKey||('agentbuilder-'+mode),JSON.stringify(ws))},[ws,mode,draftKey]);
- useEffect(()=>{scenario?.report({workspace:ws,score:sc.score})},[ws,sc.score]);
+ const startedWork=Object.keys(touched).length>0;
+ useEffect(()=>{scenario?.report({workspace:ws,score:!actual&&!startedWork?null:sc.score})},[ws,sc.score,actual,startedWork]);
  useEffect(()=>{if(guideKey)localStorage.setItem(guideKey,JSON.stringify(touched))},[touched,guideKey]);
  // Auto-detect guide progress from real actions + valid state; no manual ticking.
  useEffect(()=>{if(scenario?.mode!=='guided')return;
-  const done=[(touched.nodes||touched.trigger||touched.name)&&!!ws.trigger&&ws.name.trim().length>=3,
+  const raw=[(touched.nodes||touched.trigger||touched.name)&&!!ws.trigger&&ws.name.trim().length>=3,
    touched.role&&touched.goal&&touched.instructions&&ws.role.trim().length>=20&&ws.goal.trim().length>=30&&ws.instructions.trim().length>=40,
    touched.tools&&touched.knowledge&&ws.tools.length>=2&&ws.knowledge.trim().length>=20,
    (touched.approval||touched.human_approval)&&ws.human_approval,
    !!touched.tested];
+  const done=raw.map((d,i)=>d&&raw.slice(0,i).every(Boolean));
   emitScenarioProgress({toolId:'agentbuilder',stepsDone:done.map(Boolean),
    detail:`trigger ${ws.trigger} · agent ${ws.name||'unnamed'} · role ${ws.role.trim().length}ch, goal ${ws.goal.trim().length}ch, instructions ${ws.instructions.trim().length}ch · ${ws.tools.length} tools, knowledge ${ws.knowledge.trim().length}ch · approval ${ws.human_approval?'ON':'OFF'} · test ${touched.tested?'reply + trace received':'not run yet'}`});
  },[ws,touched,scenario?.mode]);
  useEffect(()=>{if(actual)return;api('/simulators/agentbuilder/tasks/').then((d:any)=>{setTasks(d.tasks);setPassed(d.tasks.filter((t:any)=>t.status==='passed').map((t:any)=>t.id))}).catch(()=>{})},[]);
  const set=(k:keyof WS,v:any)=>{mark(k);setWs(w=>({...w,[k]:v}))};
- const switchMode=(m:'guided'|'independent')=>{if(scenario)return;setMode(m);try{const s=localStorage.getItem('agentbuilder-'+m);setWs(s?{...(m==='guided'?STARTER:EMPTY),...JSON.parse(s)}:(m==='guided'?STARTER:EMPTY))}catch{setWs(m==='guided'?STARTER:EMPTY)}};
+ const switchMode=(m:'guided'|'independent')=>{if(scenario)return;setMode(m);try{const s=localStorage.getItem('agentbuilder-'+m);const d=s?{...EMPTY,...JSON.parse(s)}:EMPTY;setWs(JSON.stringify(d)===JSON.stringify(STARTER)?EMPTY:d)}catch{setWs(EMPTY)}};
  const nodes=[{id:'trigger',icon:'⚡',label:ws.trigger,title:'Trigger'},{id:'agent',icon:'🧠',label:ws.name||'Agent',title:'LLM Agent'},
   ...ws.tools.map(t=>({id:t,icon:'🛠',label:t,title:'Tool'})),
   ...(ws.memory!=='none'?[{id:'memory',icon:'💾',label:ws.memory,title:'Memory'}]:[]),
@@ -87,7 +89,7 @@ export default function AgentBuilder({scenario}:{scenario?:ScenarioContext}={}){
  return <div className="ab-root">
   <div className="ab-main">
    <header className="ab-top"><div><h1>🤖 AgentLab Builder</h1><p>Module 12 · Tool 21 · AI Agent Fundamentals — assistant answers, agent does defined work</p></div>
-    {scenario&&<span className="ab-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="ab-sim">SIMULATED</span><span className="ab-score">{sc.score}/100</span></header>
+    {scenario&&<span className="ab-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="ab-sim">SIMULATED</span><span className="ab-score">{actual||startedWork?`${sc.score}/100`:'No score yet'}</span></header>
    {msg&&<div className="ab-msg">{msg}</div>}
    {!actual&&sc.crit.map(c=><div key={c} className="ab-crit">⚠ {c}</div>)}
 
@@ -106,7 +108,7 @@ export default function AgentBuilder({scenario}:{scenario?:ScenarioContext}={}){
    </section>}
 
    {section==='configure'&&<section className="ab-form">
-    <label>Agent name<input value={ws.name} onChange={e=>set('name',e.target.value)} placeholder={actual?"Agent name":"Competitor Price Watcher"}/></label>
+    <label>Agent name<input value={ws.name} onChange={e=>set('name',e.target.value)} placeholder="Name your agent"/></label>
     <label>Role / instructions persona<textarea rows={2} value={ws.role} onChange={e=>set('role',e.target.value)}/></label>
     <label>Goal<textarea rows={3} value={ws.goal} onChange={e=>set('goal',e.target.value)}/></label>
     <label>Step-by-step instructions<textarea rows={4} value={ws.instructions} onChange={e=>set('instructions',e.target.value)}/></label>
@@ -147,9 +149,10 @@ export default function AgentBuilder({scenario}:{scenario?:ScenarioContext}={}){
     {([['canvas','🕸 Workflow canvas'],['configure','⚙ Configure agent'],['test','💬 Test chat'],['tasks','🎓 Mini tasks (5)']] as [string,string][]).filter(([v])=>!actual||v!=='tasks').map(([v,l])=><button key={v} className={section===v?'active':''} aria-current={section===v?'page':undefined} onClick={()=>setSection(v)}>{l}</button>)}
    </nav>
    {!scenario&&<label>Mode<select value={mode} onChange={e=>switchMode(e.target.value as any)}>
-    <option value="guided">Guided starter</option><option value="independent">Independent clean</option></select></label>}
-   <div className="ab-meter"><b>{sc.score}/100</b><div><i style={{width:sc.score+'%'}}/></div>
-    {!actual&&Object.entries(sc.parts).map(([k,v])=><p key={k}><span>{k.replace('_',' ')}</span><b>{v}</b></p>)}</div>
+    <option value="guided">Guided (empty)</option><option value="independent">Independent clean</option></select></label>}
+   <div className="ab-meter"><b>{actual||startedWork?`${sc.score}/100`:'—'}</b><div><i style={{width:(actual||startedWork?sc.score:0)+'%'}}/></div>
+    {!actual&&startedWork&&Object.entries(sc.parts).map(([k,v])=><p key={k}><span>{k.replace('_',' ')}</span><b>{v}</b></p>)}
+    {!actual&&!startedWork&&<p>Empty agent — name it and write role, goal, instructions first.</p>}</div>
    <p className="ab-note">{!actual&&<>Tasks passed {passed.length}/5 · </>}Tools {ws.tools.length} · Memory {ws.memory}</p>
    <button className="ab-primary" onClick={()=>{setSection('test');runTest()}}>▶ Test run</button>
   </aside>

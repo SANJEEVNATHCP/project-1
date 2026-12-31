@@ -178,16 +178,17 @@ type GuideActions = { enrolled: boolean; courses: string[]; labs: string[];
 export default function CertPath({ scenario }: { scenario?: ScenarioContext } = {}) {
   const actual = scenario?.mode === 'actual';
   const draftKey = scenario ? scenario.storageKey('draft') : null;
-  const fresh: Workspace = actual
-    ? { mode: 'independent', path_id: 'associate', enrolled: false,
-        completed_courses: [], completed_labs: [], claimed_badges: [],
-        credits_spent: 0, practice_exam: { attempts: 0, best_score: 0 },
-        study_hours_week: 0, portfolio_project: false, exam_booked: false }
-    : STARTER;
+  const fresh: Workspace = { mode: actual ? 'independent' : 'guided',
+    path_id: 'associate', enrolled: false,
+    completed_courses: [], completed_labs: [], claimed_badges: [],
+    credits_spent: 0, practice_exam: { attempts: 0, best_score: 0 },
+    study_hours_week: 0, portfolio_project: false, exam_booked: false };
   const [ws, setWs] = useState<Workspace>(() => {
     try {
       const saved = localStorage.getItem(draftKey || 'certpath-ws');
-      if (saved) return { ...fresh, ...JSON.parse(saved) };
+      if (saved) { const d = JSON.parse(saved);
+        if (!actual && JSON.stringify({ ...fresh, ...d }) === JSON.stringify(STARTER)) return fresh;
+        return { ...fresh, ...d }; }
     } catch { /* ignore */ }
     return fresh;
   });
@@ -234,7 +235,7 @@ export default function CertPath({ scenario }: { scenario?: ScenarioContext } = 
     ws.completed_courses.includes(id) && r.pathCourses.some(c => c.id === id));
   const guideLabs = guide.labs.filter(id => ws.completed_labs.includes(id));
   const claimedEarned = ws.claimed_badges.filter(id => r.earned.includes(id));
-  const stepsDone = [
+  const rawSteps = [
     guide.enrolled && ws.enrolled,
     guideCourses.length >= 2,
     guideLabs.length >= 2 && ws.credits_spent > 0
@@ -242,6 +243,7 @@ export default function CertPath({ scenario }: { scenario?: ScenarioContext } = 
     guide.claimedBadges.some(id => claimedEarned.includes(id)),
     guide.readinessChecked,
   ];
+  const stepsDone = rawSteps.map((d, i) => d && rawSteps.slice(0, i).every(Boolean));
   useEffect(() => {
     if (!guided) return;
     const badge = BADGES.find(b => claimedEarned.includes(b.id));
@@ -332,7 +334,7 @@ export default function CertPath({ scenario }: { scenario?: ScenarioContext } = 
               {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'for our digital marketing platform'}</p>
           </div>
           <div className="cp-readiness">
-            <strong>{r.score}/100</strong><span>{r.verdict}</span>
+            <strong>{r.score}/100</strong><span>readiness · {r.verdict}</span>
           </div>
         </header>
 
@@ -349,6 +351,15 @@ export default function CertPath({ scenario }: { scenario?: ScenarioContext } = 
 
         {section === 'path' && (
           <>
+            <section className="cp-card">
+              <h2>Your progress in this path</h2>
+              <p className="cp-muted">Recorded in this workspace — it starts at zero and only moves when you enrol, complete courses/labs, earn badges or record a practice score. Pass mark for the exam: <b>70%</b>.</p>
+              <div className="cp-grid2">
+                <div><strong>{ws.enrolled ? `Enrolled · ${PATHS.find(p => p.id === ws.path_id)?.title}` : 'Not enrolled yet'}</strong><br /><span className="cp-muted">Courses {r.pathCourses.filter(c => ws.completed_courses.includes(c.id)).length}/{r.pathCourses.length} · Labs {r.pathLabs.filter(l => ws.completed_labs.includes(l.id)).length}/{r.pathLabs.length} · Credits {ws.credits_spent}/{MONTHLY_CREDITS} spent</span></div>
+                <div><strong>Badges earned {r.earned.length} · claimed {claimedEarned.length}</strong><br /><span className="cp-muted">{r.earned.length ? BADGES.filter(b => r.earned.includes(b.id)).map(b => `${b.title}${claimedEarned.includes(b.id) ? ' (claimed ✓)' : ' (earned — claim it)'}`).join(' · ') : 'No badge earned yet — finish the labs behind a badge.'}</span></div>
+                <div><strong>Practice exam {ws.practice_exam.attempts ? `best ${ws.practice_exam.best_score}% (${ws.practice_exam.attempts} attempt${ws.practice_exam.attempts > 1 ? 's' : ''})` : 'not attempted yet'}</strong><br /><span className="cp-muted">Readiness {r.score}/100 · {r.verdict} · certificate needs 85+</span></div>
+              </div>
+            </section>
             <div className="cp-grid2">
               {PATHS.map(p => (
                 <button key={p.id} type="button"

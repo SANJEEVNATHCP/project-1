@@ -7,4 +7,5 @@ export type Persona={name:string;ageGroup:string;occupation:string;location:stri
 export type ObjectiveKpi={objective:string;audience:string;target:number;periodDays:number;kpis:{name:string;target:number}[]};
 export type Module1State={business:BusinessProfile;competitors:CompetitorSelection[];survey:{title:string;questions:SurveyQuestion[];previewed?:boolean;published:boolean;responses:SurveyResponse[];insights:string[]};persona:Persona|null;objective:ObjectiveKpi|null};
 export const emptyBusiness=():BusinessProfile=>({name:'',category:'Clothing & Fashion',products:'',location:'Coimbatore',priceRange:'₹500–₹2,000',description:''});
-export function businessScore(b:BusinessProfile){const f=[b.name,b.category,b.products,b.location,b.priceRange,b.description];return Math.round(f.filter(x=>x.trim().length>=3).length/f.length*100)}
+export function missingBusinessFields(b:BusinessProfile):string[]{const m:string[]=[];if(b.name.trim().length<3)m.push('business name');if(!b.category.trim())m.push('category');if(b.products.trim().length<3)m.push('products/services');if(b.location.trim().length<3)m.push('location');if(!b.priceRange.trim())m.push('price range');if(b.description.trim().length<20)m.push('description (20+ characters)');return m}
+export function businessScore(b:BusinessProfile){return Math.round((6-missingBusinessFields(b).length)/6*100)}

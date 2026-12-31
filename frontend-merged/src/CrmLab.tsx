@@ -347,7 +347,7 @@ export default function CrmLab({ scenario }: { scenario?: ScenarioContext } = {}
   const actual = scenario?.mode === 'actual';
   const [tab, setTab] = useState<Tab>('dashboard');
   const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
-  const freshWs = (): Workspace => actual ? emptyWorkspace('independent') : guidedWorkspace();
+  const freshWs = (): Workspace => emptyWorkspace(actual ? 'independent' : 'guided');
   const [ws, setWs] = useState<Workspace>(() => {
     try { const s = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'crmlab-draft-guided'); if (s) return { ...freshWs(), ...JSON.parse(s) }; } catch { /* ignore */ }
     return freshWs();
@@ -393,7 +393,13 @@ export default function CrmLab({ scenario }: { scenario?: ScenarioContext } = {}
       Math.min(100, enabledAutos(ws).length * 25) * 0.2 +
       (ws.assignment.sla_hours <= 4 ? 100 : ws.assignment.sla_hours <= 24 ? 60 : 25) * 0.2 +
       pct(ws.followups_done.length, Math.max(1, m.overdue.length + ws.followups_done.length)) * 0.2);
-    reportRef.current?.({ workspace: ws, score: health });
+    const hasWork = ws.merged_duplicate_ids.length > 0
+      || ws.scoring_rules.length > 0 || enabledAutos(ws).length > 0
+      || Object.keys(ws.pipeline_moves).length > 0
+      || ws.followups_done.length > 0 || ws.forecast_checked || ws.roi_checked
+      || ws.form.consent;
+    reportRef.current?.({ workspace: ws,
+      score: actual || hasWork ? health : null });
   }, [ws, m]);
   // Auto-guide: student performs in the tabs, guide reads the workspace
   // and ticks/advances itself — no checkboxes. Guided mode only.
@@ -407,8 +413,8 @@ export default function CrmLab({ scenario }: { scenario?: ScenarioContext } = {}
   const upd = (fn: (w: Workspace) => Workspace) => setWs(prev => fn(clone(prev)));
   function switchMode(next: Mode) {
     setMode(next); setGrade(null);
-    try { const s = localStorage.getItem(`crmlab-draft-${next}`); setWs(s ? { ...(next === 'guided' ? guidedWorkspace() : emptyWorkspace(next)), ...JSON.parse(s), mode: next } : next === 'guided' ? guidedWorkspace() : emptyWorkspace(next)); }
-    catch { setWs(next === 'guided' ? guidedWorkspace() : emptyWorkspace(next)); }
+    try { const s = localStorage.getItem(`crmlab-draft-${next}`); setWs(s ? { ...(emptyWorkspace(next)), ...JSON.parse(s), mode: next } : emptyWorkspace(next)); }
+    catch { setWs(emptyWorkspace(next)); }
   }
   function startTask(t: StudentTask) {
     const starter = t.starter(); setWs(starter); setMode(starter.mode); setActiveTaskId(t.id); setGrade(null); setSimResult('');
@@ -580,6 +586,7 @@ function Dashboard({ ws, m, go, openLead }: { ws: Workspace; m: Metrics; go: (t:
   return (
     <section>
       <h2>Dashboard — December admissions pipeline</h2>
+      <p className="cl-muted">120 seeded leads to analyse and clean — existing data, not your work yet. Your merges, scoring rules and moves start from zero.</p>
       <div className="cl-kpis">
         {[
           ['Active leads', String(m.active.length), `${m.duplicatesLeft} duplicates to merge`],
@@ -599,7 +606,7 @@ function Dashboard({ ws, m, go, openLead }: { ws: Workspace; m: Metrics; go: (t:
           <button className="cl-btn" onClick={() => go('pipeline')}>Open kanban →</button></div>
         <div className="cl-card"><h3>Freshest activity</h3>
           {recent.map(l => <p key={l.id} className="cl-rowlink" onClick={() => openLead(l.id)}>
-            <strong>{l.name}</strong> · {l.course} · {l.source}<br /><small>{l.recencyDays === 0 ? 'today' : `${l.recencyDays}d ago`} · {m.stageOf(l)} · score {m.scoreOf(l)} · {l.owner}</small></p>)}
+            <strong>{l.name}</strong> · {l.course} · {l.source}<br /><small>{l.recencyDays === 0 ? 'today' : `${l.recencyDays}d ago`} · {m.stageOf(l)} · {ws.scoring_rules.length ? `score ${m.scoreOf(l)}` : 'unscored'} · {l.owner}</small></p>)}
           <button className="cl-btn" onClick={() => go('leads')}>All leads →</button></div>
       </div>
     </section>
@@ -715,7 +722,7 @@ function Pipeline({ ws, m, upd, moveLead, openLead }: { ws: Workspace; m: Metric
               {cards.slice(0, 8).map(l => (
                 <article key={l.id} className="cl-deal">
                   <strong onClick={() => openLead(l.id)} className="cl-clickable">{l.name}</strong>
-                  <small>{l.course} · {l.source}<br />{inr(l.dealValue)} · score {m.scoreOf(l)} · {l.owner.split(' ')[0]}</small>
+                  <small>{l.course} · {l.source}<br />{inr(l.dealValue)} · {ws.scoring_rules.length ? `score ${m.scoreOf(l)}` : 'unscored'} · {l.owner.split(' ')[0]}</small>
                   <div className="cl-movebtns">
                     <button disabled={si === 0} onClick={() => moveLead(l.id, STAGES[si - 1])}>◀ {si > 0 ? STAGES[si - 1] : ''}</button>
                     <button disabled={si === STAGES.length - 1} onClick={() => moveLead(l.id, STAGES[si + 1])}>{si < STAGES.length - 1 ? STAGES[si + 1] : ''} ▶</button>
@@ -774,7 +781,9 @@ function Scoring({ ws, m, upd, actual }: { ws: Workspace; m: Metrics; upd: (fn: 
             <span className="cold" style={{ flex: Math.max(m.cold, 1) }}>Cold {m.cold}</span>
           </div>
           <h4>Top scored leads — call these first</h4>
-          {top.map(l => <p key={l.id} className="cl-rulerow"><strong>{l.name}</strong><span>{l.course} · {l.source}</span><strong>{m.scoreOf(l)} pts</strong></p>)}
+          {ws.scoring_rules.length === 0
+            ? <p className="cl-muted">No scoring rules yet — leads are unscored. Add rules above.</p>
+            : top.map(l => <p key={l.id} className="cl-rulerow"><strong>{l.name}</strong><span>{l.course} · {l.source}</span><strong>{m.scoreOf(l)} pts</strong></p>)}
         </div>
         <div className="cl-card">
           <h3>Assignment & first-response SLA</h3>
@@ -812,7 +821,7 @@ function TasksTab({ ws, m, upd, openLead }: { ws: Workspace; m: Metrics; upd: (f
           {m.overdue.slice(0, 15).map(l => (
             <p key={l.id} className="cl-rulerow">
               <span><strong className="cl-clickable" onClick={() => openLead(l.id)}>{l.name}</strong> · {l.course}<br />
-                <small>{Math.abs(l.followupDueDays)}d overdue · {m.stageOf(l)} · score {m.scoreOf(l)} · {l.owner.split(' ')[0]}</small></span>
+                <small>{Math.abs(l.followupDueDays)}d overdue · {m.stageOf(l)} · {ws.scoring_rules.length ? `score ${m.scoreOf(l)}` : 'unscored'} · {l.owner.split(' ')[0]}</small></span>
               <button className="cl-btn primary" onClick={() => upd(w => { w.followups_done.push(l.id); return w; })}>Mark follow-up done</button>
             </p>
           ))}

@@ -3,7 +3,7 @@ import { api } from '../api';
 import './crmagent.css';
 import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
-/* AI CRM Agent Workspace — Tool 26, Module 16. Own CrmAgent branding,
+/* AI CRM Agent Workspace — Tool 26, Module 14B. Own CrmAgent branding,
    SIMULATED. Lead inbox with AI qualify + draft reply + next action,
    human approval queue (AI drafts, humans send), pipeline board,
    agent settings. Section navigation = dropdown in right side panel.
@@ -213,11 +213,16 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
           auto_qualify: false, require_approval: false, sla_hours: 24,
           signature: `— Team ${scenario!.business.name}` },
         leads: STARTER.leads.map(l => ({ ...l })) }
-    : STARTER;
+    : { mode: 'guided',
+        agent: { name: '', tone: '', auto_qualify: false,
+          require_approval: false, sla_hours: 24, signature: '' },
+        leads: STARTER.leads.map(l => ({ ...l })) };
   const [ws, setWs] = useState<Workspace>(() => {
     try {
       const raw = localStorage.getItem(draftKey || LS_KEY);
-      if (raw) return { ...fresh, ...JSON.parse(raw) };
+      if (raw) { const d = JSON.parse(raw);
+        if (!actual && JSON.stringify({ ...fresh, ...d }) === JSON.stringify(STARTER)) return fresh;
+        return { ...fresh, ...d }; }
     } catch { /* ignore */ }
     return fresh;
   });
@@ -254,7 +259,8 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
   const stats = useMemo(() => localStats(ws), [ws]);
   const crit = useMemo(() => criticals(ws), [ws]);
   const score = useMemo(() => localScore(ws), [ws]);
-  useEffect(() => { scenario?.report({ workspace: ws, score }); }, [ws, score]);
+  const startedWork = ws.leads.some(l => l.qualified || l.draft_reply || l.next_action) || !!ws.agent.name;
+  useEffect(() => { scenario?.report({ workspace: ws, score: !actual && !startedWork ? null : score }); }, [ws, score, actual, startedWork]);
   // Auto-guide: real performed actions/state only, no checkbox.
   useEffect(() => {
     if (actual || ws.mode !== 'guided') return;
@@ -262,8 +268,9 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
       && l.draft_reply.length >= 40 && draftQuality(l) >= 75);
     const approved = ws.leads.find(l => approvedLeads.includes(l.id)
       && ['approved', 'sent'].includes(l.approval));
-    const done = [reviewedLeads.length >= 2, !!goodDraft,
+    const raw = [reviewedLeads.length >= 2, !!goodDraft,
       visitedApprovals && !!approved, !!nextActionSet, pipelineChecked];
+    const done = raw.map((d, i) => d && raw.slice(0, i).every(Boolean));
     emitScenarioProgress({ toolId: 'crmagent', stepsDone: done,
       detail: `leads reviewed: ${reviewedLeads.length}/2`
         + ` · personalised draft: ${goodDraft ? `${goodDraft.name} (quality ${draftQuality(goodDraft)})` : 'none yet'}`
@@ -334,8 +341,8 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
 
   const segBadge = (l: Lead) => {
     const a = aiQualify(l);
-    if (actual && !l.qualified)
-      return <span className="ca-seg">{l.segment ? l.segment.toUpperCase() : '—'}</span>;
+    if (!l.qualified)
+      return <span className="ca-seg">{l.segment ? l.segment.toUpperCase() : 'not qualified yet'}</span>;
     return <span className={`ca-seg ca-${l.segment || a.segment}`}>
       {(l.segment || a.segment).toUpperCase()} {a.score}</span>;
   };
@@ -346,7 +353,7 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
         <header className="ca-head">
           <div>
             <h2>🤖 AI CRM Agent Workspace <span className="ca-sim">SIMULATED</span></h2>
-            <p>Module 16 · Tool 26 · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing (fictional)'} · AI qualifies &amp; drafts — humans approve &amp; send</p>
+            <p>Module 14B · Tool 26 · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing (fictional)'} · AI qualifies &amp; drafts — humans approve &amp; send</p>
           </div>
           <div className="ca-kpis">
             <span><b>{stats.lead_count}</b> leads</span>
@@ -354,7 +361,7 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
             <span><b>{stats.pending}</b> awaiting approval</span>
             <span><b>₹{stats.pipeline_value.toLocaleString('en-IN')}</b> pipeline</span>
             <span><b>₹{stats.won_value.toLocaleString('en-IN')}</b> won</span>
-            <span className="ca-score"><b>{score}</b>/100</span>
+            <span className="ca-score">{actual||startedWork?<><b>{score}</b>/100</>:'No score yet'}</span>
           </div>
         </header>
         {msg && <div className="ca-msg">{msg}</div>}
@@ -367,7 +374,7 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
             <div className="ca-list">
               {!actual && <p className="ca-sub">Guide: open 2 leads to review their AI scores and reasons ({reviewedLeads.length}/2).</p>}
               <div className="ca-listhead">
-                <b>Lead inbox</b>
+                <b>Lead inbox — practice leads to analyse (simulated data)</b>
                 <button onClick={qualifyAll}>AI qualify all</button>
               </div>
               {ws.leads.map(l => (
@@ -394,8 +401,8 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
               <div className="ca-bubble">“{lead.message}”</div>
 
               <div className="ca-card">
-                {actual && !lead.qualified
-                  ? <b>🧠 AI qualification</b>
+                {!lead.qualified
+                  ? <b>🧠 AI qualification — run it to see score and reasons</b>
                   : <><b>🧠 AI qualification — {ai.score}/100 · {ai.segment.toUpperCase()}</b>
                     <ul>{ai.reasons.map(r => <li key={r}>{r}</li>)}</ul></>}
                 <div className="ca-row">
@@ -530,7 +537,7 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
             <label>Tone
               <select value={ws.agent.tone}
                 onChange={e => updateAgent({ tone: e.target.value })}>
-                <option value="friendly">Friendly</option>
+                {!ws.agent.tone && <option value="">Select tone…</option>}<option value="friendly">Friendly</option>
                 <option value="formal">Formal</option>
                 <option value="short">Short &amp; direct</option>
               </select></label>
@@ -620,7 +627,7 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
             <option value="independent">Independent</option>
           </select></>}
           <div className="ca-railstats">
-            <p>Score <b>{score}/100</b></p>
+            <p>Score <b>{actual||startedWork?`${score}/100`:'—'}</b></p>
             <p>Qualified {stats.qualified}/{stats.lead_count} · Hot {stats.hot}</p>
             <p>Drafts {stats.drafts} · Approved {stats.approved} · Sent {stats.sent}</p>
             <p>Won {stats.won} · Stale {stats.stale}</p>
@@ -628,7 +635,7 @@ export default function CrmAgent({ scenario }: { scenario?: ScenarioContext } = 
             {!actual && <p>Tasks passed {passed.length}/5</p>}
           </div>
           <button onClick={qualifyAll}>AI qualify all leads</button>
-          {!actual && <button onClick={() => { setWs(STARTER); setGrade(null);
+          {!actual && <button onClick={() => { setWs(fresh); setGrade(null);
             setMsg('Workspace reset to the seeded inbox.'); }}>
             Reset workspace</button>}
         </div>

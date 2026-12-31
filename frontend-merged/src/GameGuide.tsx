@@ -4,6 +4,14 @@ import './gameguide.css';
 /**
  * GameGuide — immersive, game-like student guidance.
  *
+ * Layout: Milo is DOCKED IN FLOW (never a fixed overlay), so he can never
+ * cover Next / Complete / Submit, the right menu, or the workspace.
+ *  - variant="dock"  : side panel on desktop, collapsible bottom strip on
+ *                      mobile (collapsed by default there, tap to expand).
+ *                      The parent reserves the space; content shrinks.
+ *  - variant="brief" : compact mascot + speech block under the scenario
+ *                      brief card, in its own reserved area.
+ *
  * Drop-in replacement for a static instruction/checklist panel:
  * an animated mascot ("Milo") speaks in short bubbles, shows ONLY the
  * current mission, a level-map of checkpoints, XP + badges, and celebrates
@@ -92,7 +100,13 @@ export interface GameGuideProps {
    * It gets a glowing highlight + animated pointer. Cleaned up on change.
    */
   highlightSelector?: string;
-  /** Corner the guide lives in. Default bottom-right. */
+  /**
+   * Docked layout (in-flow, reserved space — never an overlay).
+   * 'dock' = guided-stage side panel / mobile bottom strip.
+   * 'brief' = compact block under the practice-brief card.
+   */
+  variant?: 'dock' | 'brief';
+  /** @deprecated Milo no longer floats in a corner; kept for API compat. */
   position?: 'bottom-right' | 'bottom-left';
   className?: string;
 }
@@ -223,7 +237,7 @@ export default function GameGuide(props: GameGuideProps) {
     onMissionComplete,
     onAllComplete,
     highlightSelector,
-    position = 'bottom-right',
+    variant = 'dock',
     className = '',
   } = props;
 
@@ -248,6 +262,14 @@ export default function GameGuide(props: GameGuideProps) {
 
   const [internalPaused, setInternalPaused] = useState(false);
   const paused = props.paused ?? internalPaused;
+  // Collapsible dock: expanded on desktop, compact strip on mobile.
+  // Expanding/collapsing only resizes Milo's reserved area — the
+  // workspace shrinks/grows in flow, nothing is ever covered.
+  const [expanded, setExpanded] = useState<boolean>(
+    () => variant === 'brief' ||
+      typeof window === 'undefined' ||
+      !window.matchMedia('(max-width: 1100px)').matches,
+  );
   const [replayKey, setReplayKey] = useState(0);
   const [celebrating, setCelebrating] = useState(false);
   const [lastXpGain, setLastXpGain] = useState(0);
@@ -284,8 +306,17 @@ export default function GameGuide(props: GameGuideProps) {
     if (!allDone) celebratedAllRef.current = false;
   }, [allDone, onAllComplete]);
 
+  // Celebrations / mistakes / finishing always pop Milo open so the
+  // student sees the reward even from the mobile compact strip.
+  useEffect(() => {
+    if (celebrating || allDone || feedback) setExpanded(true);
+  }, [celebrating, allDone, feedback]);
+
   // Glow-highlight the workspace element the student must use now.
-  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  // The "Do it here" label sits ABOVE the target (below it only when
+  // there is no room above) with a clear gap, so it never overlaps or
+  // clips the highlighted element's own text.
+  const [pointer, setPointer] = useState<{ x: number; y: number; below: boolean } | null>(null);
   useEffect(() => {
     if (!highlightSelector || paused || allDone) {
       setPointer(null);
@@ -297,19 +328,31 @@ export default function GameGuide(props: GameGuideProps) {
       return;
     }
     el.classList.add('gg-highlight-target');
+    const LABEL_W = 150;
+    const LABEL_H = 52; // label pill + arrow + gap
     const place = () => {
       const r = el.getBoundingClientRect();
-      setPointer({ x: Math.max(8, r.left - 44), y: r.top + r.height / 2 - 18 });
+      // Whole-workspace fallback target: outline only, no label on top of work.
+      if (r.width > 620 && r.height > 420) { setPointer(null); return; }
+      if (r.bottom < 0 || r.top > window.innerHeight) { setPointer(null); return; }
+      const below = r.top < LABEL_H + 8;
+      setPointer({
+        x: Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - LABEL_W - 8)),
+        y: below ? r.bottom + 8 : r.top - LABEL_H,
+        below,
+      });
     };
     place();
+    const t = window.setInterval(place, 500);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
       el.classList.remove('gg-highlight-target');
+      window.clearInterval(t);
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [highlightSelector, paused, allDone, currentIndex]);
+  }, [highlightSelector, paused, allDone, currentIndex, expanded]);
 
   const earnedXp =
     props.xp ??
@@ -374,17 +417,18 @@ export default function GameGuide(props: GameGuideProps) {
 
   return (
     <div
-      className={`gg-root gg-${position} ${paused ? 'gg-is-paused' : ''} ${className}`}
+      className={`gg-root gg-variant-${variant} ${expanded ? 'gg-expanded' : 'gg-collapsed'} ${paused ? 'gg-is-paused' : ''} ${className}`}
       aria-label={`${guideName}, your game guide`}
     >
       {pointer && !paused && (
         <div
-          className="gg-pointer"
+          className={`gg-pointer ${pointer.below ? 'gg-pointer-below' : 'gg-pointer-above'}`}
           style={{ left: pointer.x, top: pointer.y }}
           aria-hidden="true"
         >
-          <span className="gg-pointer-arrow">➜</span>
+          {pointer.below && <span className="gg-pointer-arrow">▲</span>}
           <span className="gg-pointer-label">Do it here</span>
+          {!pointer.below && <span className="gg-pointer-arrow">▼</span>}
         </div>
       )}
 
@@ -406,6 +450,39 @@ export default function GameGuide(props: GameGuideProps) {
       )}
 
       <div className="gg-card">
+        {/* Dock strip: always visible. Collapsed = compact mascot + speech +
+            mission (mobile default); expanded = slim header over the card. */}
+        <div className="gg-strip">
+          {!expanded && (
+            <div className="gg-strip-mascot" aria-hidden="true">
+              <Mascot mood={mood} />
+            </div>
+          )}
+          <div className="gg-strip-text" aria-live="polite">
+            <strong>
+              {guideName}
+              {allDone
+                ? ' · Quest complete 🏆'
+                : mission
+                  ? ` · Mission ${currentIndex + 1} of ${total}: ${mission.title}`
+                  : ''}
+            </strong>
+            {!expanded && <span>{speech}</span>}
+            {expanded && <span>{earnedXp}/{totalXp} XP · Lv {level}</span>}
+          </div>
+          <button
+            type="button"
+            className="gg-strip-toggle"
+            onClick={() => setExpanded(e => !e)}
+            aria-expanded={expanded}
+            aria-label={expanded ? `Hide ${guideName} guide panel` : `Show ${guideName} guide panel`}
+          >
+            {expanded ? 'Hide ▾' : 'Guide ▴'}
+          </button>
+        </div>
+
+        {expanded && (
+        <>
         {/* Level map: checkpoints, current glowing, future locked */}
         <div className="gg-map" role="list" aria-label="Mission level map">
           {missions.map((m, i) => {
@@ -512,6 +589,8 @@ export default function GameGuide(props: GameGuideProps) {
             </div>
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

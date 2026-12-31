@@ -11,10 +11,12 @@ type WS={mode:string;site_name:string;domain:string;template:string;brand_color:
  speed:{hero_image_kb:number;scripts:number;image_compression:boolean;lazy_load:boolean;minify:boolean;caching:boolean;cdn:boolean};
  seo:{title:string;description:string};published:boolean;ssl:boolean};
 type Task={id:number;title:string;xp:number;brief:string;criteria:string[];status?:string};
-const STARTER:WS={mode:'guided',site_name:'Kavya Clothing',domain:'kavya-clothing',template:'Fashion Store',brand_color:'#7c3aed',
- pages:[{id:'home',title:'Home',slug:'/',type:'home',headline:'Ethnic wear for every celebration',sub:'New festive collection',cta_text:'Shop Collection',cta_link:'#products',sections:['hero','products'],published:true},
+// Guided starts empty like actual: site name/domain from the brief only.
+// Template, headline, CTA, sections and form are the student's work.
+const STARTER:WS={mode:'guided',site_name:'Kavya Clothing',domain:'kavya-clothing',template:'',brand_color:'#64748b',
+ pages:[{id:'home',title:'Home',slug:'/',type:'home',headline:'',sub:'',cta_text:'',cta_link:'',sections:['hero'],published:false},
  {id:'landing',title:'Festive Offer Landing',slug:'/festive-offer',type:'landing',headline:'',sub:'',cta_text:'',cta_link:'',sections:['hero'],published:false}],
- lead_form:{enabled:false,fields:['name'],destination:'',consent_checkbox:false,thank_you:''},
+ lead_form:{enabled:false,fields:[],destination:'',consent_checkbox:false,thank_you:''},
  mobile:{responsive:false,tap_targets:false,font_size:13},
  speed:{hero_image_kb:2400,scripts:10,image_compression:false,lazy_load:false,minify:false,caching:false,cdn:false},
  seo:{title:'',description:''},published:false,ssl:false};
@@ -61,9 +63,12 @@ export default function SiteLab({scenario}:{scenario?:ScenarioContext}={}){
  const[grade,setGrade]=useState<any>(null);const[leads,setLeads]=useState<any[]>([]);const[msg,setMsg]=useState('');
  const page=ws.pages.find(p=>p.id===pageId)||ws.pages[0];
  const sc=useMemo(()=>localScore(ws),[ws]);
+ const hasWork=!!ws.template||ws.published||ws.lead_form.enabled
+  ||ws.pages.some(pg=>pg.headline.trim()||pg.cta_text.trim()||pg.sections.length>1)
+  ||!!ws.seo.title.trim()||ws.mobile.responsive;
  useEffect(()=>{localStorage.setItem(scenario?scenario.storageKey('draft'):'sitelab-ws',JSON.stringify(ws))},[ws]); // eslint-disable-line
  const reportRef=useRef(scenario?.report);reportRef.current=scenario?.report;
- useEffect(()=>{reportRef.current?.({workspace:ws,score:sc.quality})},[ws]); // eslint-disable-line
+ useEffect(()=>{reportRef.current?.({workspace:ws,score:actual||hasWork?sc.quality:null})},[ws]); // eslint-disable-line
  useEffect(()=>{if(!actual)api('/simulators/sitelab/tasks/').then((d:any)=>setTasks(d.tasks)).catch(()=>{})},[]); // eslint-disable-line
  // Auto-detect guide: tick from REAL state + student actually working there.
  const[guideTouched,setGuideTouched]=useState<string[]>([]);
@@ -106,8 +111,8 @@ export default function SiteLab({scenario}:{scenario?:ScenarioContext}={}){
    </div></div>);
  return <div className="sl">
   <div className="st-top"><b>SiteLab</b><span>Website Builder · M02{scenario?` · ${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}`:''}</span><span className="st-badge">SIMULATED</span>
-   <select value={ws.template} onChange={e=>set(w=>({...w,template:e.target.value}))} style={{width:170}}>{['Fashion Store','Restaurant','Coaching Institute','Clinic','Portfolio'].map(t=><option key={t}>{t}</option>)}</select>
-   <span className="sp"/><span>{actual?'':<>Quality <b>{sc.quality}/100</b> · </>}Speed <b>{sc.sp.score}</b></span>
+   <select value={ws.template} onChange={e=>set(w=>({...w,template:e.target.value}))} style={{width:170}}><option value="">Pick template…</option>{['Fashion Store','Restaurant','Coaching Institute','Clinic','Portfolio'].map(t=><option key={t}>{t}</option>)}</select>
+   <span className="sp"/><span>{actual||!hasWork?'':<>Quality <b>{sc.quality}/100</b> · </>}{hasWork||actual?<>Speed <b>{sc.sp.score}</b></>:<>Speed <b>—</b></>}</span>
    <button className="st-btn ghost" onClick={()=>setDevice(device==='desktop'?'mobile':'desktop')}>{device==='desktop'?'📱 Mobile view':'🖥 Desktop view'}</button>
    <button className="st-btn" onClick={()=>{set(w=>({...w,published:true,ssl:true}));setTab('publish')}}>Publish</button></div>
   <div className="st-wrap"><main className="st-main">
@@ -131,9 +136,9 @@ export default function SiteLab({scenario}:{scenario?:ScenarioContext}={}){
      <button className="st-btn" onClick={()=>addPage('page')}>+ Add page</button>{' '}
      <button className="st-btn ghost" onClick={()=>addPage('landing')}>+ Add landing page</button></div>}
    {tab==='landing'&&<><div className="st-card"><h2>Landing page & CTA</h2>{!actual&&<p>One page = one offer = one CTA. Ads (M06/M07) will send traffic here.</p>}
-     <button className="st-btn ghost" onClick={()=>{const l=ws.pages.find(p=>p.type==='landing');if(l)setPageId(l.id)}}>Edit landing page in builder</button>
+     <button className="st-btn ghost" onClick={()=>{const l=ws.pages.find(p=>p.type==='landing');if(l){setPageId(l.id);setTab('builder')}}}>Edit landing page in builder</button>
      <div className="st-kpis" style={{marginTop:12}}><div className="st-kpi"><b>{page.cta_text||'—'}</b>CTA text</div>
-     {!actual&&<div className="st-kpi"><b>{sc.quality}</b>Quality /100</div>}<div className="st-kpi"><b>{leads.length}</b>Test leads</div></div></div>{preview(ws.pages.find(p=>p.type==='landing')||page)}</>}
+     {!actual&&hasWork&&<div className="st-kpi"><b>{sc.quality}</b>Quality /100</div>}<div className="st-kpi"><b>{leads.length}</b>Test leads</div></div></div>{preview(ws.pages.find(p=>p.type==='landing')||page)}</>}
    {tab==='form'&&<div className="st-card"><h2>Lead form integration</h2>
      <label className="st-check"><input type="checkbox" checked={ws.lead_form.enabled} onChange={e=>set(w=>{w.lead_form.enabled=e.target.checked;return w})}/> Enable lead form on site</label>
      <label>Fields{actual?'':' (keep short — name, phone, city converts best)'}</label><div>{FIELDS.map(f=><label className="st-check" key={f} style={{display:'inline-flex',marginRight:14}}>
@@ -176,8 +181,8 @@ export default function SiteLab({scenario}:{scenario?:ScenarioContext}={}){
   <aside className="st-side"><h4>SITELAB MENU</h4><div className="st-menu">
     {MENU.filter(([id])=>!actual||id!=='tasks').map(([id,label])=><button key={id} className={tab===id?'on':''} onClick={()=>{setTab(id);if(id==='mobile')setDevice('mobile')}}>{label}</button>)}
    </div><h4 style={{marginTop:16}}>SITE HEALTH</h4>
-   {!actual&&<><p>Quality <b>{sc.quality}/100</b></p><div className="st-meter"><i style={{width:sc.quality+'%'}}/></div></>}
-   <p>Speed <b>{sc.sp.score}/100</b> · {sc.sp.load}s</p><p>{ws.pages.length} pages · {leads.length} test leads</p>
+   {!actual&&hasWork&&<><p>Quality <b>{sc.quality}/100</b></p><div className="st-meter"><i style={{width:sc.quality+'%'}}/></div></>}
+   {hasWork||actual?<p>Speed <b>{sc.sp.score}/100</b> · {sc.sp.load}s</p>:<p>Speed <b>—</b> · run the speed test</p>}<p>{ws.pages.length} pages · {leads.length} test leads</p>
    <p>{ws.published?'🟢 Published (simulated)':'⚪ Draft'}</p></aside>
   </div></div>;
 }

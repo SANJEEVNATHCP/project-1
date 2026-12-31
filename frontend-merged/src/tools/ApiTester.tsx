@@ -87,8 +87,10 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
   const draftKey = scenario ? scenario.storageKey('draft') : null;
   const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
   const [ws, setWs] = useState<Ws>(() => {
-    try { return JSON.parse(localStorage.getItem(draftKey || 'apitester-guided') || '') || (actual ? CLEAN : STARTER); }
-    catch { return actual ? CLEAN : STARTER; }
+    try { const d = JSON.parse(localStorage.getItem(draftKey || 'apitester-guided') || '');
+      if (!actual && d && JSON.stringify(d) === JSON.stringify(STARTER)) return CLEAN;
+      return d || CLEAN; }
+    catch { return CLEAN; }
   });
   const [section, setSection] = useState('request');
   const [tab, setTab] = useState('params');
@@ -115,7 +117,8 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
   const [historyChecked, setHistoryChecked] = useState(false);
 
   useEffect(() => { localStorage.setItem(draftKey || `apitester-${mode}`, JSON.stringify(ws)); }, [ws, mode, draftKey]);
-  useEffect(() => { scenario?.report({ workspace: ws, score: localScore(ws) }); }, [ws]);
+  const startedWork = visitedTabs.length > 0 || outcomes.length > 0 || !!ws.url || !!ws.body;
+  useEffect(() => { scenario?.report({ workspace: ws, score: !actual && !startedWork ? null : localScore(ws) }); }, [ws, actual, startedWork]);
   useEffect(() => { if (!scenario) localStorage.setItem('apitester-history', JSON.stringify(history.slice(0, 30))); }, [history, scenario]);
   useEffect(() => {
     if (actual) return;
@@ -128,8 +131,9 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
   const switchMode = (m: 'guided' | 'independent') => {
     if (scenario) return;
     setMode(m); setResp(null); setGrade(null);
-    try { setWs(JSON.parse(localStorage.getItem(`apitester-${m}`) || '') || (m === 'guided' ? STARTER : CLEAN)); }
-    catch { setWs(m === 'guided' ? STARTER : CLEAN); }
+    try { const d = JSON.parse(localStorage.getItem(`apitester-${m}`) || '');
+      setWs(!d || JSON.stringify(d) === JSON.stringify(STARTER) ? CLEAN : d); }
+    catch { setWs(CLEAN); }
   };
   const set = (patch: Partial<Ws>) => setWs(w => ({ ...w, ...patch }));
   const setWhField = (patch: Partial<Ws['webhook']>) => setWs(w => ({ ...w, webhook: { ...w.webhook, ...patch } }));
@@ -145,7 +149,8 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
     const clean = outcomes.some(o => o.status < 300 && o.crit === 0);
     const whValid = !!wh && ws.webhook.signing && !!ws.webhook.secret
       && ws.webhook.url.startsWith('https://') && ws.webhook.events.length > 0;
-    const done = [step1, outcomes.length > 0, fixed || clean, whValid, historyChecked];
+    const raw = [step1, outcomes.length > 0, fixed || clean, whValid, historyChecked];
+    const done = raw.map((d, i) => d && raw.slice(0, i).every(Boolean));
     emitScenarioProgress({ toolId: 'apitester', stepsDone: done,
       detail: `${ws.method} + ${ws.headers.filter(h => h.enabled && h.key).length} headers + ${ws.auth.type} auth (tabs opened: ${visitedTabs.join(',') || 'none'})`
         + ` · sends: ${outcomes.map(o => o.status).join('→') || 'none'}`
@@ -195,7 +200,7 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
   }
   const loadEndpoint = (m: string, p: string) => {
     set({ method: m, url: BASE + p }); setSection('request');
-    if (!actual && m === 'POST' && p === '/leads') set({ method: m, url: BASE + p, body: STARTER.body });
+    /* Endpoint list is reference data: method+URL only; headers, auth and body are the student's work. */
   };
   const rowsEditor = (kind: 'params' | 'headers') => (
     <div className="at-rows">
@@ -223,7 +228,7 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
     <div className="apitester">
       <header className="at-top">
         <div className="at-brand"><span className="at-logo">⇄</span>
-          <div><strong>ApiLab</strong><span>API Integration &amp; Webhook Tester · Module 14 · Tool 24</span></div>
+          <div><strong>ApiLab</strong><span>API Integration &amp; Webhook Tester · Module 13 · Tool 24</span></div>
         </div>
         {scenario && <span className="at-badge">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="at-badge">SIMULATED</span>
         <span className="at-env">Environment: <b>{env === 'test' ? 'Test (sandbox)' : 'Production (simulated)'}</b></span>
@@ -371,7 +376,7 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
           </nav>
           {!scenario && <label>Mode
             <select value={mode} onChange={e => switchMode(e.target.value as any)}>
-              <option value="guided">Guided (starter loaded)</option>
+              <option value="guided">Guided (empty)</option>
               <option value="independent">Independent (clean)</option>
             </select></label>}
           <label>Environment
@@ -379,10 +384,10 @@ export default function ApiTester({ scenario }: { scenario?: ScenarioContext } =
               <option value="test">Test (sandbox)</option>
               <option value="prod">Production (simulated)</option>
             </select></label>
-          <div className="at-score"><span>Integration score</span><b>{score}/100</b>
-            <div className="at-meter"><i style={{ width: `${score}%` }} /></div>
+          <div className="at-score"><span>Integration score</span><b>{actual || startedWork ? `${score}/100` : '—'}</b>
+            <div className="at-meter"><i style={{ width: `${actual || startedWork ? score : 0}%` }} /></div>
             {crit.length > 0 && <small>⛔ {crit.length} critical</small>}</div>
-          <span className="at-rail-head">COLLECTION — KAVYA API</span>
+          <span className="at-rail-head">REFERENCE COLLECTION — KAVYA API</span>
           <div className="at-coll">
             {ENDPOINTS.map(([m, p, d]) => <button key={m + p} onClick={() => loadEndpoint(m, p)}>
               <b style={{ color: MCOLOR[m] }}>{m}</b><span>{p}<small>{d}</small></span></button>)}

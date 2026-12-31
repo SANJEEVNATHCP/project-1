@@ -25,9 +25,9 @@ export default function AiToolCompare({scenario}:{scenario?:ScenarioContext}={})
  const draft0=(()=>{try{return scenario?JSON.parse(localStorage.getItem(scenario.storageKey('draft'))||'null'):null}catch{return null}})();
  const [tools,setTools]=useState<Tool[]>(FALLBACK); const [tab,setTab]=useState('catalogue');
  const [cat,setCat]=useState('all'); const [task,setTask]=useState(''); const [budget,setBudget]=useState(2000); const [freeOnly,setFreeOnly]=useState(false);
- const [compareIds,setCompareIds]=useState<string[]>(draft0?.compareIds??(actual?[]:['chatgpt'])); const [prompt,setPrompt]=useState(draft0?.prompt??(actual?'':'ad-copy')); const [outputs,setOutputs]=useState<any>(null);
- const [quiz,setQuiz]=useState(draft0?.quiz??(actual?{category:'',task:'',budget_inr:0,skill:'beginner',priority:'quality'}:{category:'research',task:'research',budget_inr:0,skill:'beginner',priority:'quality'})); const [recs,setRecs]=useState<any[]>([]);
- const [answers,setAnswers]=useState<any>(draft0?.answers??{1:{},2:{},3:{},4:{compared_ids:[],justification:''},5:{stack:{},free_use:actual?{chat:false,image:false,automation:false}:{chat:true,image:true,automation:true},justification:''}});
+ const [compareIds,setCompareIds]=useState<string[]>(draft0?.compareIds??[]); const [prompt,setPrompt]=useState(draft0?.prompt??''); const [outputs,setOutputs]=useState<any>(null);
+ const [quiz,setQuiz]=useState(draft0?.quiz??{category:'',task:'',budget_inr:0,skill:'beginner',priority:'quality'}); const [recs,setRecs]=useState<any[]>([]);
+ const [answers,setAnswers]=useState<any>(draft0?.answers??{1:{},2:{},3:{},4:{compared_ids:[],justification:''},5:{stack:{},free_use:{chat:false,image:false,automation:false},justification:''}});
  const [results,setResults]=useState<any>({}); const [msg,setMsg]=useState(''); const [query,setQuery]=useState(''); const [sort,setSort]=useState('value'); const [saved,setSaved]=useState<string[]>(draft0?.saved??[]); const [pricing,setPricing]=useState('all');
  // Auto-guide latches: set only by real student actions, never by defaults/timers.
  const [filteredCat,setFilteredCat]=useState(false); const [pricingChecked,setPricingChecked]=useState(false);
@@ -43,8 +43,9 @@ export default function AiToolCompare({scenario}:{scenario?:ScenarioContext}={})
  // Latch filter/pricing checks so resetting a filter later does not untick the guide.
  useEffect(()=>{if(cat!=='all')setFilteredCat(true); if(pricing!=='all'||freeOnly)setPricingChecked(true)},[cat,pricing,freeOnly]);
  // Auto-detect guide: emit on mount (even all-false) and on every real change.
- useEffect(()=>{const stepsDone=[filteredCat||cat!=='all',comparedThree||(outputs?.outputs?.length??0)>=3,
+ useEffect(()=>{const raw=[filteredCat||cat!=='all',comparedThree||(outputs?.outputs?.length??0)>=3,
    pricingChecked||pricing!=='all'||freeOnly,quizRan||recs.length>0,stackPresented];
+  const stepsDone=raw.map((d,i)=>d&&raw.slice(0,i).every(Boolean));
   const progress = {toolId:'aicompare',stepsDone,
    detail:`${stepsDone.filter(Boolean).length}/5 · category ${cat} · compare ${compareIds.length}/3${stepsDone[1]?' run':''} · pricing ${pricing}${freeOnly?' · free-tier only':''} · quiz ${recs.length} recommendations · stack ${stackIds.length}/3${stackPresented?' presented':''}`};
   emitScenarioProgress(progress); queueMicrotask(() => emitScenarioProgress(progress))},
@@ -68,7 +69,7 @@ export default function AiToolCompare({scenario}:{scenario?:ScenarioContext}={})
  return <div className="aicompare">
   <div className="dir-top"><span className="dir-brand">✦ AI Tool Directory</span><span>Discover</span><span>Categories</span><span>Compare</span><span className="dir-saved">♡ Saved ({saved.length})</span><span className="badge">SIMULATED · M10 · Tool 16</span></div>
   <div className="hero"><h2>Find the right AI tool<br/>for <em>your task</em></h2>
-  <p className="sub">Search by task, filter by pricing, compare ratings — chat, image, video, voice, research & automation. Prices/scores approximate for teaching, verify live.{scenario&&<> For <b>{scenario.business.name}</b> ({scenario.business.category}, {scenario.business.city}).</>} {msg&&<b>{msg}</b>}</p>
+  <p className="sub">Reference catalogue data to analyse (simulated prices/scores) — your shortlist, comparison and stack start empty. Search by task, filter by pricing, compare ratings — chat, image, video, voice, research & automation. Prices/scores approximate for teaching, verify live.{scenario&&<> For <b>{scenario.business.name}</b> ({scenario.business.category}, {scenario.business.city}).</>} {msg&&<b>{msg}</b>}</p>
   <div className="hero-search"><span>⌕</span><input placeholder="What do you want to do? e.g. ad copy, poster, research…" value={query} onChange={e=>{setQuery(e.target.value);setTab('catalogue')}}/><button onClick={()=>setTab('catalogue')}>Search</button></div>
   <div className="trending">Trending:{['ad-copy','poster','research','automation','blog'].map(x=><button key={x} onClick={()=>{setTask(x);setTab('catalogue')}}>{x}</button>)}</div>
   <div className="hero-stats"><span><b>{tools.length}</b> tools</span><span><b>{CATS.length-1}</b> categories</span><span><b>{tools.filter(t=>t.free_tier).length}</b> with free tier</span>{!actual&&<span><b>5</b> student tasks</span>}</div></div>
@@ -91,7 +92,7 @@ export default function AiToolCompare({scenario}:{scenario?:ScenarioContext}={})
    </div>)}</div>{!filtered.length&&<p>No tools match. Increase budget or clear filters.</p>}</>}
 
   {tab==='compare'&&<><div className="row"><label>Same prompt<select value={prompt} onChange={e=>setPrompt(e.target.value)}>
-    {actual&&<option value="">Select prompt…</option>}<option value="ad-copy">Ad copy — cotton kurtis</option><option value="poster">Poster with readable text</option>
+    <option value="">Select prompt…</option><option value="ad-copy">Ad copy — cotton kurtis</option><option value="poster">Poster with readable text</option>
     <option value="research">Research with sources</option><option value="reel">Reel script + voiceover</option></select></label>
     <span>Selected: {compareIds.join(', ')||'none — add from Catalogue'}</span>
     <button className="primary" onClick={runCompare}>Run side-by-side</button></div>
@@ -99,8 +100,8 @@ export default function AiToolCompare({scenario}:{scenario?:ScenarioContext}={})
     <p>{o.simulated_output}</p><p>Quality {o.scores.quality} · Ease {o.scores.ease} · Speed {o.scores.speed} · Value {o.scores.value}</p></div>)}</div>}</>}
 
   {tab==='quiz'&&<><div className="row">
-    <label>Category<select value={quiz.category} onChange={e=>setQuiz({...quiz,category:e.target.value})}>{actual&&<option value="">Select…</option>}{CATS.slice(1).map(c=><option key={c}>{c}</option>)}</select></label>
-    <label>Task<select value={quiz.task} onChange={e=>setQuiz({...quiz,task:e.target.value})}>{actual&&<option value="">Select…</option>}{taskOptions.map(t=><option key={t}>{t}</option>)}</select></label>
+    <label>Category<select value={quiz.category} onChange={e=>setQuiz({...quiz,category:e.target.value})}><option value="">Select…</option>{CATS.slice(1).map(c=><option key={c}>{c}</option>)}</select></label>
+    <label>Task<select value={quiz.task} onChange={e=>setQuiz({...quiz,task:e.target.value})}><option value="">Select…</option>{taskOptions.map(t=><option key={t}>{t}</option>)}</select></label>
     <label>Budget ₹<input type="number" value={quiz.budget_inr} onChange={e=>setQuiz({...quiz,budget_inr:+e.target.value})}/></label>
     <label>Skill<select value={quiz.skill} onChange={e=>setQuiz({...quiz,skill:e.target.value})}><option>beginner</option><option>intermediate</option><option>advanced</option></select></label>
     <label>Priority<select value={quiz.priority} onChange={e=>setQuiz({...quiz,priority:e.target.value})}><option>quality</option><option>ease</option><option>speed</option><option>value</option></select></label>

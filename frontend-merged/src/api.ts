@@ -56,3 +56,43 @@ export const patch = <T = any>(path: string, body: unknown) =>
 
 export type User = { id: number; email: string; username: string; role: string; college_name: string; leaderboard_opt_in: boolean };
 export type ModuleSummary = { number: number; title: string; phase: number; boss_pass_score: number; status: string; best_score: number; topics: { id: number; title: string; order: number }[] };
+
+export type CertificateBadge = { id: string; label: string; earned: boolean };
+export type Certificate = {
+  eligible: boolean;
+  student_email: string;
+  xp: number;
+  badges: CertificateBadge[];
+  modules_mastered: number;
+  chapters_completed: number;
+  /** Best simulator scores: map of simulator id -> score, or list of entries. */
+  simulator_best: Record<string, number> | { id?: string; simulator?: string; label?: string; score?: number; best_score?: number }[] | null;
+  career_summary: string;
+  issued_date: string | null;
+};
+
+/** Certificate/progress summary. Returns null (never throws) when the
+ *  endpoint is not available yet, so the UI can fall back to module data. */
+export async function getCertificate(): Promise<Certificate | null> {
+  try {
+    const d = await api<Certificate>('/progress/certificate/');
+    return d && typeof d === 'object' ? d : null;
+  } catch { return null; }
+}
+
+/** Normalise simulator_best (map or list) to { simulatorId: bestScore }. */
+export function simulatorBestMap(cert: Certificate | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  const raw = cert?.simulator_best;
+  if (!raw) return out;
+  if (Array.isArray(raw)) {
+    for (const e of raw) {
+      const id = e.id || e.simulator;
+      const score = e.best_score ?? e.score;
+      if (id && typeof score === 'number') out[id] = score;
+    }
+  } else {
+    for (const [id, score] of Object.entries(raw)) if (typeof score === 'number') out[id] = score;
+  }
+  return out;
+}

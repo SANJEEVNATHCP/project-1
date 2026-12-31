@@ -4,7 +4,7 @@ import './agentsecurity.css';
 import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
 /* AgentShield — AI Security & Approval Management Dashboard
-   (Module 17, tool 28). Standalone parallel build. SIMULATED data,
+   (Module 14C, tool 28). Standalone parallel build. SIMULATED data,
    fictional Kavya Clothing. API-first, local mirror fallback.
    Section navigation = dropdown in right side panel (all-modules rule). */
 
@@ -173,7 +173,8 @@ export default function AgentSecurity({ scenario }: { scenario?: ScenarioContext
   useEffect(() => {
     localStorage.setItem(draftKey || `agentsecurity-${ws.mode}`, JSON.stringify(ws));
   }, [ws, draftKey]);
-  useEffect(() => { scenario?.report({ workspace: ws, score: sim.score }); }, [ws, sim.score]);
+  const startedWork = guide.visited.length > 0 || guide.permAction || guide.approvalAction || guide.piiAction || guide.killTested;
+  useEffect(() => { scenario?.report({ workspace: ws, score: !actual && !startedWork ? null : sim.score }); }, [ws, sim.score, actual, startedWork]);
   useEffect(() => {
     if (actual) return;
     api('/simulators/agentsecurity/tasks/').then((d: any) => {
@@ -272,10 +273,10 @@ export default function AgentSecurity({ scenario }: { scenario?: ScenarioContext
       <header className="asec-head">
         <div>
           <h1>🛡 AgentShield <span className="asec-sim">SIMULATED</span></h1>
-          <p>AI Security &amp; Approval Management · Module 17 · Tool 28 · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing (fictional)'}</p>
+          <p>AI Security &amp; Approval Management · Module 14C · Tool 28 · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing (fictional)'}</p>
         </div>
         <div className={`asec-risk asec-risk-${risk.toLowerCase()}`}>
-          Risk {risk} · Score {sim.score}/100
+          {actual || startedWork ? <>Risk {risk} · Score {sim.score}/100</> : 'Seeded unsafe setup to fix — no score yet'}
         </div>
       </header>
 
@@ -290,13 +291,13 @@ export default function AgentSecurity({ scenario }: { scenario?: ScenarioContext
           {section === 'overview' && (
             <section>
               <div className="asec-cards">
-                <div className="asec-card"><b>{sim.score}/100</b><span>Security score</span></div>
+                <div className="asec-card"><b>{actual||startedWork?`${sim.score}/100`:'—'}</b><span>Security score</span></div>
                 <div className="asec-card"><b>{sim.pending}</b><span>Pending approvals</span></div>
                 <div className="asec-card"><b>{sim.dangerous}</b><span>Dangerous permissions</span></div>
                 <div className="asec-card"><b>{sim.secretsBad}</b><span>Secrets at risk</span></div>
                 <div className="asec-card"><b>{ws.incidents.filter(i => i.status === 'open').length}</b><span>Open incidents</span></div>
               </div>
-              {!actual && Object.entries(sim.parts).map(([k, v]) => (
+              {!actual && startedWork && Object.entries(sim.parts).map(([k, v]) => (
                 <div key={k} className="asec-bar-row">
                   <span>{k.replace('_', ' ')}</span>
                   <div className="asec-bar"><i style={{ width: `${v * 4}%` }} /></div>
@@ -501,7 +502,7 @@ export default function AgentSecurity({ scenario }: { scenario?: ScenarioContext
             </select>
           </label>}
           <div className="asec-rail-note">
-            Score <b>{sim.score}/100</b> · Risk <b>{risk}</b><br />
+            Score <b>{actual||startedWork?`${sim.score}/100`:'—'}</b> · Risk <b>{actual||startedWork?risk:'not assessed yet'}</b><br />
             {!actual && <>Tasks passed {passed.length}/5<br />
             Least privilege + human approval + masked PII + audit + kill switch.</>}
           </div>

@@ -58,9 +58,9 @@ export default function WorkflowBuilder({ scenario }: { scenario?: ScenarioConte
   const actual = scenario?.mode === 'actual';
   const draftKey = scenario ? scenario.storageKey('draft') : null;
   const guideKey = scenario?.mode === 'guided' ? scenario.storageKey('guide') : null;
-  const fresh: WS = actual ? { name: `${scenario!.business.name} workflow`, active: false, nodes: [], edges: [] } : STARTER;
+  const fresh: WS = actual ? { name: `${scenario!.business.name} workflow`, active: false, nodes: [], edges: [] } : { name: '', active: false, nodes: [], edges: [] };
   const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
-  const [ws, setWs] = useState<WS>(() => { try { return JSON.parse(localStorage.getItem(draftKey || 'workflowbuilder-guided') || '') || fresh; } catch { return fresh; } });
+  const [ws, setWs] = useState<WS>(() => { try { const d = JSON.parse(localStorage.getItem(draftKey || 'workflowbuilder-guided') || ''); if (!actual && d && JSON.stringify(d) === JSON.stringify(STARTER)) return fresh; return d || fresh; } catch { return fresh; } });
   const [view, setView] = useState<'canvas' | 'executions' | 'tasks'>('canvas');
   const [selected, setSelected] = useState<string | null>(null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
@@ -79,7 +79,7 @@ export default function WorkflowBuilder({ scenario }: { scenario?: ScenarioConte
   const sel = ws.nodes.find(n => n.id === selected) || null;
 
   useEffect(() => { localStorage.setItem(draftKey || `workflowbuilder-${mode}`, JSON.stringify(ws)); }, [ws, mode, draftKey]);
-  useEffect(() => { scenario?.report({ workspace: ws, score: sc.score }); }, [ws, sc.score]);
+  useEffect(() => { scenario?.report({ workspace: ws, score: !actual && ws.nodes.length === 0 ? null : sc.score }); }, [ws, sc.score, actual]);
   useEffect(() => { if (guideKey) localStorage.setItem(guideKey, JSON.stringify(touched)); }, [touched, guideKey]);
   // Auto-detect guide progress from real actions + valid state; no manual ticking.
   useEffect(() => { if (scenario?.mode !== 'guided') return;
@@ -87,21 +87,23 @@ export default function WorkflowBuilder({ scenario }: { scenario?: ScenarioConte
     const reachType = (t: NodeType) => ws.nodes.some(n => n.type === t && sc.reach.has(n.id));
     const branches = Math.max(0, ...ws.nodes.filter(n => n.type === 'condition')
       .map(n => ws.edges.filter(ed => ed.from === n.id).length));
-    const done = [(touched.add_trigger || touched.edit_trigger) && has('trigger'),
+    const raw = [(touched.add_trigger || touched.edit_trigger) && has('trigger'),
       touched.connected && reachType('agent') && reachType('tool'),
       (touched.add_condition || touched.edit_condition) && branches >= 2,
       (touched.add_output || touched.edit_output || touched.active) && reachType('output') && ws.active,
       !!touched.executed];
+    const done = raw.map((d, i) => d && raw.slice(0, i).every(Boolean));
     emitScenarioProgress({ toolId: 'workflowbuilder', stepsDone: done.map(Boolean),
       detail: `${ws.nodes.length} nodes, ${ws.edges.length} connections · trigger ${has('trigger') ? 'present' : 'missing'} · agent ${reachType('agent') ? 'reachable' : 'not reachable'}, tool ${reachType('tool') ? 'reachable' : 'not reachable'} · condition branches ${branches} · output ${reachType('output') ? 'connected' : 'not connected'}, workflow ${ws.active ? 'active' : 'inactive'} · execution ${exec?.logs?.length ? exec.logs.length + ' log lines' : touched.executed ? 'done' : 'not run yet'}` });
   }, [ws, touched, exec, scenario?.mode]);
   useEffect(() => { if (actual) return; api('/simulators/workflowbuilder/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
 
   const switchMode = (m: 'guided' | 'independent') => { if (scenario) return; setMode(m); setGrade(null); setExec(null); setSelected(null);
-    try { setWs(JSON.parse(localStorage.getItem(`workflowbuilder-${m}`) || '') || (m === 'guided' ? STARTER : EMPTY)); }
-    catch { setWs(m === 'guided' ? STARTER : EMPTY); } };
+    try { const d = JSON.parse(localStorage.getItem(`workflowbuilder-${m}`) || '');
+      setWs(!d || JSON.stringify(d) === JSON.stringify(STARTER) ? { name: '', active: false, nodes: [], edges: [] } : d); }
+    catch { setWs({ name: '', active: false, nodes: [], edges: [] }); } };
   const addNode = (type: NodeType) => { const id = nid();
-    const node: WNode = { id, type, label: META[type].defLabel, config: actual ? '' : META[type].defConfig,
+    const node: WNode = { id, type, label: META[type].defLabel, config: '',
       x: 60 + (ws.nodes.length % 4) * 230, y: 60 + Math.floor(ws.nodes.length / 4) * 170 };
     mark('add_' + type); setWs({ ...ws, nodes: [...ws.nodes, node] }); setSelected(id); setMsg(`Added ${type} node — drag to place, click ○ port then target node to connect`); };
   const updateNode = (id: string, patch: Partial<WNode>) => {
@@ -155,8 +157,8 @@ export default function WorkflowBuilder({ scenario }: { scenario?: ScenarioConte
     <div className="wfb">
       <header className="wfb-top">
         <div className="wfb-brand"><span className="wfb-logo">⬡</span>
-          <input className="wfb-name" value={ws.name} onChange={e => setWs({ ...ws, name: e.target.value })} />
-          {scenario && <span className="wfb-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="wfb-sim">SIMULATED</span><span className="wfb-mod">Modules 13–14 · Tool 23</span></div>
+          <input className="wfb-name" value={ws.name} placeholder="Name your workflow" onChange={e => setWs({ ...ws, name: e.target.value })} />
+          {scenario && <span className="wfb-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="wfb-sim">SIMULATED</span><span className="wfb-mod">Module 13 · Tool 23</span></div>
         <div className="wfb-top-actions">
           <label className="wfb-active"><input type="checkbox" checked={ws.active}
             onChange={e => { mark('active'); setWs({ ...ws, active: e.target.checked }); }} /> Active</label>
@@ -248,12 +250,13 @@ export default function WorkflowBuilder({ scenario }: { scenario?: ScenarioConte
           </nav>
           {!scenario && <><label>Mode</label>
           <select value={mode} onChange={e => switchMode(e.target.value as any)}>
-            <option value="guided">Guided starter</option>
+            <option value="guided">Guided (empty)</option>
             <option value="independent">Independent clean</option>
           </select></>}
-          <div className="wfb-score"><span>Workflow score</span><strong>{sc.score}/100</strong>
-            <div className="wfb-meter"><div style={{ width: sc.score + '%' }} /></div>
-            {!actual && Object.entries(sc.parts).map(([k, v]) => <p key={k}>{k.replace('_', ' ')}: {v}</p>)}
+          <div className="wfb-score"><span>Workflow score</span><strong>{actual || ws.nodes.length ? `${sc.score}/100` : '—'}</strong>
+            <div className="wfb-meter"><div style={{ width: (actual || ws.nodes.length ? sc.score : 0) + '%' }} /></div>
+            {!actual && ws.nodes.length > 0 && Object.entries(sc.parts).map(([k, v]) => <p key={k}>{k.replace('_', ' ')}: {v}</p>)}
+            {!actual && !ws.nodes.length && <p>Empty canvas — no score yet.</p>}
           </div>
           <p>{ws.nodes.length} nodes · {ws.edges.length} connections · {sc.reach.size} reachable</p>
           {!actual && sc.crit.map((c, i) => <p key={i} className="wfb-bad">⛔ {c}</p>)}

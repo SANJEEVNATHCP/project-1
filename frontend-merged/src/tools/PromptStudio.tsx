@@ -17,7 +17,7 @@ const STARTER: WS = {
   examples: 'Example: Cotton Kurtis Sale | Festive Styles from ₹999 | Shop Online Today',
   variables: [{ name: 'product', value: 'cotton kurtis' }, { name: 'audience', value: 'women 25-40' }],
 };
-const EMPTY: WS = { role: '', context: '', task: '', audience: '', tone: '', format: '', constraints: '', examples: '', variables: [{ name: 'brand', value: 'Kavya Kurtis' }] };
+const EMPTY: WS = { role: '', context: '', task: '', audience: '', tone: '', format: '', constraints: '', examples: '', variables: [{ name: '', value: '' }] };
 const FIELDS: { key: keyof Omit<WS, 'variables'>; label: string; hint: string; rows: number }[] = [
   { key: 'role', label: '🎭 Role', hint: 'You are a senior… expert persona', rows: 2 },
   { key: 'context', label: '🏪 Context', hint: 'Brand, product, price, offer, market', rows: 3 },
@@ -86,11 +86,13 @@ export default function PromptStudio({ scenario }: { scenario?: ScenarioContext 
   const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
   const freshWs = (): WS => actual
     ? { ...EMPTY, variables: [{ name: 'brand', value: scenario!.business.name }] }
-    : STARTER;
+    : { ...EMPTY, variables: [{ name: '', value: '' }] };
   const [ws, setWs] = useState<WS>(() => {
     try {
       const saved = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'promptstudio-guided');
-      if (saved) return JSON.parse(saved);
+      if (saved) { const d = JSON.parse(saved);
+        if (!actual && JSON.stringify(d) === JSON.stringify(STARTER)) return freshWs();
+        return d; }
     } catch { /* fresh */ }
     return freshWs();
   });
@@ -116,7 +118,8 @@ export default function PromptStudio({ scenario }: { scenario?: ScenarioContext 
 
   useEffect(() => { try { localStorage.setItem(scenario ? scenario.storageKey('draft') : `promptstudio-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ } }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
-  useEffect(() => { reportRef.current?.({ workspace: ws, score: sc.score }); }, [ws, sc.score]);
+  const startedWork = Object.keys(touched).length > 0 || versions.length > 0;
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: !actual && !startedWork ? null : sc.score }); }, [ws, sc.score, actual, startedWork]);
   useEffect(() => { api('/simulators/promptstudio/tasks/').then(d => setTasks(d.tasks)).catch(() => {}); }, []);
 
   // --- Auto-guide progress (read from real work, never a checkbox/timer) ---
@@ -131,18 +134,19 @@ export default function PromptStudio({ scenario }: { scenario?: ScenarioContext 
   const constraintsDone = credited('constraints', 15);
   const tested = !!output && testedPrompt === prompt;
   const savedCurrent = versions.some(v => v.prompt === prompt);
-  const stepsDone = [
+  const rawSteps = [
     core.every(Boolean),                       // 1 role, context, task
     style.every(Boolean),                      // 2 audience, tone, format
     constraintsDone && varsDone,               // 3 constraints + used variable
     tested,                                    // 4 simulated output run on current prompt
     savedCurrent,                              // 5 current prompt saved as a version
   ];
+  const stepsDone = rawSteps.map((d, i) => d && rawSteps.slice(0, i).every(Boolean));
   const guideDetail =
     `core ${core.filter(Boolean).length}/3 · audience/tone/format ${style.filter(Boolean).length}/3 · ` +
     `constraints ${constraintsDone ? 'yes' : 'no'} · variables used ${usedVars.length} · ` +
     `output ${tested ? 'tested' : 'not tested'} · versions saved ${versions.length}` +
-    (actual ? '' : ` · quality ${sc.score}/100`);
+    (actual || !startedWork ? '' : ` · quality ${sc.score}/100`);
   useEffect(() => {
     const progress = { toolId: 'promptstudio', stepsDone, detail: guideDetail };
     emitScenarioProgress(progress);
@@ -152,15 +156,16 @@ export default function PromptStudio({ scenario }: { scenario?: ScenarioContext 
 
   const switchMode = (m: 'guided' | 'independent') => {
     setMode(m);
-    try { setWs(JSON.parse(localStorage.getItem(`promptstudio-${m}`) || '') || (m === 'guided' ? STARTER : EMPTY)); }
-    catch { setWs(m === 'guided' ? STARTER : EMPTY); }
+    try { const d = JSON.parse(localStorage.getItem(`promptstudio-${m}`) || '');
+      setWs(!d || JSON.stringify(d) === JSON.stringify(STARTER) ? freshWs() : d); }
+    catch { setWs(freshWs()); }
     setGrade(null); setOutput(''); setTouched({}); setTestedPrompt(null);
   };
   const run = async () => {
     try { const d = await post('/simulators/promptstudio/run/', { workspace: ws }); setOutput(d.output); setTestedPrompt(prompt); setMsg(`Ran simulated AI · ~${d.tokens_estimate} tokens · est ₹${d.cost_estimate_inr}`); }
     catch { setOutput(localOutput(ws)); setTestedPrompt(prompt); setMsg('Ran local simulation (backend not wired yet)'); }
   };
-  const saveVersion = () => {
+  const saveVersion = () => { if (!prompt.trim()) { setMsg('Write your prompt first, then save a version.'); return; }
     const v = [...versions, { name: `v${versions.length + 1}`, prompt, score: sc.score }];
     setVersions(v); try { localStorage.setItem(scenario ? scenario.storageKey('versions') : 'promptstudio-versions', JSON.stringify(v)); } catch { /* ignore */ }
     setMsg(actual ? `Saved version v${v.length}` : `Saved version v${v.length} (score ${sc.score})`);
@@ -183,7 +188,8 @@ export default function PromptStudio({ scenario }: { scenario?: ScenarioContext 
       {view === 'workspace' && <div className="ps-layout">
         <aside className="ps-params">
           <div className="ps-param-head">Parameters</div>
-          {!actual && <div className="ps-quality">
+          {!actual && !startedWork && <p className="ps-note">Empty workspace — no score yet. Write role, context and task first; hints are beside each field.</p>}
+          {!actual && startedWork && <div className="ps-quality">
             <div className="ps-score-row"><span>Quality</span><b>{sc.score}/100</b></div>
             <div className="ps-meter"><i style={{ width: `${sc.score}%` }} /></div>
             <p>{sc.score >= 85 ? 'Excellent — reusable system prompt' : sc.score >= 70 ? 'Good — mastery level' : sc.score >= 50 ? 'Average — add missing sections' : 'Weak — generic output risk'}</p>
@@ -260,7 +266,7 @@ export default function PromptStudio({ scenario }: { scenario?: ScenarioContext 
             <option value="guided">Guided</option>
             <option value="independent">Independent</option>
           </select></label>}
-        {!actual && <p className="ps-navnote">Quality {sc.score}/100 · {tasks.filter(t => t.status === 'passed').length}/5 tasks passed</p>}
+        {!actual && <p className="ps-navnote">{startedWork ? `Quality ${sc.score}/100` : 'No score yet'} · {tasks.filter(t => t.status === 'passed').length}/5 tasks passed</p>}
       </aside>
       </div>
     </div>

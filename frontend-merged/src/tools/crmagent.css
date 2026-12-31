@@ -94,7 +94,7 @@
 .ca-fail{color:#b91c1c;font-weight:600}
 @media(max-width:1000px){
   .ca-root{flex-direction:column}
-  .ca-rail{width:100%;flex:none;order:-1}
+  .ca-rail{width:100%;flex:none;order:1}
   .ca-inbox{grid-template-columns:1fr}
   .ca-pipe{grid-template-columns:repeat(2,1fr)}
 }

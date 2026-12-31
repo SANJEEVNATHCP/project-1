@@ -288,8 +288,8 @@ function localGrade(taskId: number, ws: Workspace, sim: Sim) {
 }
 
 const starter = (mode: string): Workspace => ({
-  mode, prompt_a: WEAK,
-  prompt_b: mode === 'guided' ? STRONG : 'Write good marketing content please.',
+  mode, prompt_a: mode === 'guided' ? '' : WEAK,
+  prompt_b: mode === 'guided' ? '' : 'Write good marketing content please.',
   pass_mark: 70, test_cases: mode === 'guided' ? SEEDED : SEEDED.slice(0, 3),
   answers: { winner: '', flagged_case_ids: [], ship_decision: '',
     regression_note: '' },
@@ -302,7 +302,11 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
   const [ws, setWs] = useState<Workspace>(() => {
     try {
       const saved = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'prompteval-guided');
-      if (saved) return JSON.parse(saved);
+      if (saved) { const d = JSON.parse(saved);
+        // Discard untouched old guided starter (weak+strong prefilled).
+        if (!actual && d.prompt_a === WEAK && d.prompt_b === STRONG
+          && !d.answers?.winner && !d.answers?.ship_decision) return starter('guided');
+        return d; }
     } catch { /* ignore */ }
     if (actual) return { ...starter('independent'), prompt_b: '',
       answers: { winner: '', flagged_case_ids: [], ship_decision: '', regression_note: '' } };
@@ -333,8 +337,9 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
   // Report guide progress on mount (all false at first) and on every
   // change; ScenarioFlow ticks the steps and shows the next one itself.
   useEffect(() => {
-    const stepsDone = [reviewedCases, ranEval, ranEval && viewedScores,
+    const raw = [reviewedCases, ranEval, ranEval && viewedScores,
       flaggedCases, shipDecided];
+    const stepsDone = raw.map((d, i) => d && raw.slice(0, i).every(Boolean));
     const progress = { toolId: 'prompteval', stepsDone,
       detail: `${stepsDone.filter(Boolean).length}/5 steps · ` +
         `${ws.test_cases.length} test cases · ` +
@@ -354,7 +359,7 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
     try { localStorage.setItem(scenario ? scenario.storageKey('draft') : `prompteval-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
   }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
-  useEffect(() => { reportRef.current?.({ workspace: ws, score: grade?.score ?? sim.variant_b.pass_rate }); }, [ws, grade, sim.variant_b.pass_rate]);
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: grade?.score ?? (ranEval ? sim.variant_b.pass_rate : null) }); }, [ws, grade, sim.variant_b.pass_rate, ranEval]);
   useEffect(() => {
     api('/simulators/prompteval/tasks/')
       .then(d => { if (d?.tasks) setTasks(d.tasks); }).catch(() => {});
@@ -389,7 +394,7 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
   const patchAnswers = (p: Partial<Workspace['answers']>) =>
     patch({ answers: { ...ws.answers, ...p } });
 
-  const runApi = async () => {
+  const runApi = async () => { if (!actual && (!ws.prompt_a.trim() || !ws.prompt_b.trim())) { setMsg('Write Variant A and Variant B first (Prompts A/B), then run.'); setTab('variants'); return; }
     try {
       const d = await post('/simulators/prompteval/simulate/',
         { workspace: ws, attempt_id: `run-${Date.now()}` });
@@ -423,11 +428,12 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
   const variantCard = (label: string, v: Variant, prompt: string,
     setPrompt: (s: string) => void) => (
     <div className="pe-card">
-      <h3>{label} {!actual && <span className="pe-badge">quality {v.prompt_quality}/100</span>}</h3>
-      <textarea rows={7} value={prompt} onChange={e => setPrompt(e.target.value)} />
-      {!actual && <div className="pe-meter"><div style={{ width: `${v.prompt_quality}%` }} /></div>}
-      <p className="pe-stats">Pass <b>{v.passed}/{v.cases} ({v.pass_rate}%)</b> ·
+      <h3>{label} {!actual && ranEval && <span className="pe-badge">quality {v.prompt_quality}/100</span>}</h3>
+      <textarea rows={7} value={prompt} placeholder={actual ? '' : 'Write this variant yourself — role, context, task, format, constraints…'} onChange={e => setPrompt(e.target.value)} />
+      {!actual && ranEval && <div className="pe-meter"><div style={{ width: `${v.prompt_quality}%` }} /></div>}
+      {actual || ranEval ? <p className="pe-stats">Pass <b>{v.passed}/{v.cases} ({v.pass_rate}%)</b> ·
         Avg score <b>{v.avg_score}</b> · Hallucinations <b>{v.hallucinations}</b></p>
+        : <p className="pe-stats">No results yet — write both variants, then Run experiment.</p>}
     </div>
   );
 
@@ -459,7 +465,7 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
         <div className="pe-card"
           onClickCapture={() => setReviewedCases(true)}
           onFocusCapture={() => setReviewedCases(true)}>
-          <h3>Dataset · kavya-clothing-evals <span className="pe-badge">{ws.test_cases.length} examples</span></h3>
+          <h3>Reference dataset to analyse · kavya-clothing-evals <span className="pe-badge">{ws.test_cases.length} examples</span></h3>
           <table className="pe-table"><thead><tr>
             <th>Name</th><th>Category</th><th>Input</th><th>Expected keywords</th>
             <th>Format</th><th>Fact-sensitive</th><th></th></tr></thead>
@@ -508,8 +514,9 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
             s => patch({ prompt_b: s }))}
           <div className="pe-card">
             <h3>A/B verdict</h3>
-            <p>Winner: <b>{sim.winner}</b> · A {sim.variant_a.pass_rate}% vs
+            {actual || ranEval ? <p>Winner: <b>{sim.winner}</b> · A {sim.variant_a.pass_rate}% vs
               B {sim.variant_b.pass_rate}% pass rate</p>
+              : <p>No verdict yet — run the experiment first.</p>}
             <label>Declare winner
               <select value={ws.answers.winner}
                 onChange={e => patchAnswers({ winner: e.target.value })}>
@@ -525,7 +532,7 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
         </div>
       )}
 
-      {tab === 'results' && (
+      {tab === 'results' && (!actual && !ranEval ? <div className="pe-card"><h3>No results yet</h3><p>Review the reference test cases, write Variant A and B, then press ▶ Run experiment. Scores appear only after your run.</p></div> : (
         <div onClickCapture={checkScores} onFocusCapture={checkScores}>
           <div className="pe-kpis">
             {[['A pass rate', `${sim.variant_a.pass_rate}%`],
@@ -571,7 +578,7 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
             </div>
           ))}
         </div>
-      )}
+      ))}
 
       {tab === 'regression' && (
         <div className="pe-card">
@@ -598,9 +605,10 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
               </g>);
             })}
           </svg>
-          <p>B vs baseline: <b>{sim.regression_delta_b >= 0 ? '+' : ''}
+          {actual || ranEval ? <p>B vs baseline: <b>{sim.regression_delta_b >= 0 ? '+' : ''}
             {sim.regression_delta_b} points</b> · Ship gate:{' '}
             <b>{sim.ship_ready ? 'READY' : 'NOT READY'}</b></p>
+            : <p>Reference baseline only — your B result appears after you run the experiment.</p>}
           <label>Decision
             <select value={ws.answers.ship_decision}
               onChange={e => patchAnswers({ ship_decision: e.target.value })}>
@@ -671,9 +679,9 @@ export default function PromptEval({ scenario }: { scenario?: ScenarioContext } 
         </label>
         <div className="pe-rail-stats">
           <div><span>Cases</span><b>{ws.test_cases.length}</b></div>
-          <div><span>Winner</span><b>{sim.winner}</b></div>
-          <div><span>B pass rate</span><b>{sim.variant_b.pass_rate}%</b></div>
-          <div><span>Ship gate</span><b>{sim.ship_ready ? 'READY' : 'NOT READY'}</b></div>
+          <div><span>Winner</span><b>{actual || ranEval ? sim.winner : '—'}</b></div>
+          <div><span>B pass rate</span><b>{actual || ranEval ? `${sim.variant_b.pass_rate}%` : 'not run'}</b></div>
+          <div><span>Ship gate</span><b>{actual || ranEval ? (sim.ship_ready ? 'READY' : 'NOT READY') : '—'}</b></div>
         </div>
       </aside>
       </div>

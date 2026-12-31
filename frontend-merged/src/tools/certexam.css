@@ -23,4 +23,4 @@
 .ce-side{width:230px;flex:0 0 230px;background:#fff;border-left:1px solid #dadce0;padding:20px;display:flex;flex-direction:column;gap:8px}
 .ce-side button{text-align:left}.ce-side button.active{background:#e8f0fe;color:#1a73e8;font-weight:700}
 .ce-sidebox{background:#f8f9fa;border-radius:8px;padding:12px;line-height:1.7;margin-top:12px}
-@media(max-width:800px){.certexam{flex-direction:column}.ce-side{width:100%;flex:none;order:-1}}
+@media(max-width:800px){.certexam{flex-direction:column}.ce-side{width:100%;flex:none;order:1}}

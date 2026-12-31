@@ -141,6 +141,11 @@ function emptyWorkspace(mode: Mode): Workspace {
     plan_30d: { posts_per_week: 3 },
   };
 }
+function guidedFresh(): Workspace {
+  const ws = emptyWorkspace('guided');
+  ws.plan_30d.posts_per_week = 0;
+  return ws;
+}
 function guidedWorkspace(): Workspace {
   const ws = emptyWorkspace('guided');
   ws.team_mode = true;
@@ -444,7 +449,7 @@ const loadDraft = (m: Mode): Workspace => {
       if (parsed && parsed.accounts && Array.isArray(parsed.posts)) return parsed;
     }
   } catch { /* ignore */ }
-  return m === 'guided' ? guidedWorkspace() : emptyWorkspace('independent');
+  return m === 'guided' ? guidedFresh() : emptyWorkspace('independent');
 };
 
 // Backend uses short platform keys (ig/fb) and numeric plan days.
@@ -476,7 +481,7 @@ export default function SocialLab({ scenario }: { scenario?: ScenarioContext } =
         if (d?.accounts && Array.isArray(d.posts))
           return { ...d, mode: actual ? 'independent' : 'guided' }; }
     } catch { /* fresh */ }
-    return actual ? actualWorkspace(scenario.business) : guidedWorkspace();
+    return actual ? actualWorkspace(scenario.business) : guidedFresh();
   });
   const [tasks, setTasks] = useState<TaskDef[]>(LOCAL_TASKS);
   const [activeTask, setActiveTask] = useState<TaskDef | null>(null);
@@ -499,6 +504,9 @@ export default function SocialLab({ scenario }: { scenario?: ScenarioContext } =
   const [visitedViews, setVisitedViews] = useState<ReadonlySet<View>>(
     () => new Set<View>(['dashboard']));
   const sim = useMemo(() => simulate(ws), [ws]);
+  const hasWork = sim.connected.length > 0 || ws.pillars.length > 0
+    || ws.posts.length > 0 || ws.inbox_actions.replied_ids.length > 0
+    || !!ws.report.best_platform;
   const editing = ws.posts.find(p => p.id === editId) || ws.posts[0];
   useEffect(() => {
     if (actual) return;
@@ -525,7 +533,8 @@ export default function SocialLab({ scenario }: { scenario?: ScenarioContext } =
   const reportRef = useRef(scenario?.report);
   reportRef.current = scenario?.report;
   useEffect(() => {
-    reportRef.current?.({ workspace: toBackend(ws), score: sim.total });
+    reportRef.current?.({ workspace: toBackend(ws),
+      score: actual || hasWork ? sim.total : null });
   }, [ws]); // eslint-disable-line
   useEffect(() => {
     setVisitedViews(prev => prev.has(view) ? prev : new Set(prev).add(view));
@@ -738,8 +747,8 @@ export default function SocialLab({ scenario }: { scenario?: ScenarioContext } =
             ))}
           </div>
           {!actual && <div className="sl-nav-score">
-            <small>Rubric score</small><strong>{sim.total}/100</strong>
-            <div className="sl-bar"><i style={{ width: `${sim.total}%` }} /></div>
+            <small>Rubric score</small><strong>{hasWork ? `${sim.total}/100` : '—'}</strong>
+            <div className="sl-bar"><i style={{ width: `${hasWork ? sim.total : 0}%` }} /></div>
             <small>{sim.crit.length ? `${sim.crit.length} critical failure(s)` : sim.mastery ? 'Mastery ✓' : 'Mastery needs 70+ & zero criticals'}</small>
             {Object.entries(sim.parts).map(([k, v]) => (
               <small key={k}>{k}: {Math.round(v)}/{sim.max[k]}</small>
@@ -779,10 +788,10 @@ export default function SocialLab({ scenario }: { scenario?: ScenarioContext } =
               <h2>Dashboard — last 30 days (simulated)</h2>
               <div className="sl-kpis">
                 {kpi('Followers (connected)', num(sim.followers), `${sim.connected.length}/5 accounts connected`, sim.connected.length < 4)}
-                {kpi('Reach (30d)', num(sim.reach30), 'unique people who saw posts')}
-                {kpi('Engagement rate', sim.engRate.toFixed(1) + '%', 'engagements ÷ reach · healthy 3–7%')}
-                {kpi('Link clicks', num(sim.linkClicks), 'bio link + first comments')}
-                {kpi('Profile visits', num(sim.profileVisits), 'people checking the profile')}
+                {kpi('Reach (30d)', hasWork ? num(sim.reach30) : '0', 'unique people who saw posts')}
+                {kpi('Engagement rate', hasWork ? sim.engRate.toFixed(1) + '%' : '0%', 'engagements ÷ reach · healthy 3–7%')}
+                {kpi('Link clicks', hasWork ? num(sim.linkClicks) : '0', 'bio link + first comments')}
+                {kpi('Profile visits', hasWork ? num(sim.profileVisits) : '0', 'people checking the profile')}
                 {kpi('Posts in queue', String(ws.posts.filter(p => ['approved', 'scheduled'].includes(p.status)).length), `${ws.plan_30d.posts_per_week}/week planned`)}
               </div>
               <div className="sl-grid2">
@@ -1270,6 +1279,7 @@ export default function SocialLab({ scenario }: { scenario?: ScenarioContext } =
             return (
               <>
                 <h2>Analytics</h2>
+                <p className="sl-muted">Published history to analyse — existing account data, not results from your work yet.</p>
                 <div className="sl-kpis">
                   {kpi('Engagement rate', sim.engRate.toFixed(1) + '%', 'use this in your report below')}
                   {kpi('Reach (30d)', num(sim.reach30), 'all connected platforms')}

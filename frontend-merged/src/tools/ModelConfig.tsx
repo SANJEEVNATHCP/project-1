@@ -89,7 +89,7 @@ export default function ModelConfig({ scenario }: { scenario?: ScenarioContext }
   const guideKey = scenario?.mode === 'guided' ? scenario.storageKey('guide') : null;
   const [mode, setMode] = useState<'guided' | 'independent'>(actual ? 'independent' : 'guided');
   const [view, setView] = useState<'configure' | 'compare' | 'tasks'>('configure');
-  const [ws, setWs] = useState<WS>(() => { const base = actual ? ACTUAL : STARTER; try { return { ...base, ...JSON.parse(localStorage.getItem(draftKey || 'modelconfig-guided') || '{}') }; } catch { return base; } });
+  const [ws, setWs] = useState<WS>(() => { const base = actual ? ACTUAL : { ...EMPTY, model: '', use_case: '', fallback_model: '', routing_strategy: '', monthly_budget_inr: 0 }; try { const d = JSON.parse(localStorage.getItem(draftKey || 'modelconfig-guided') || '{}'); if (!actual && JSON.stringify({ ...STARTER, ...d }) === JSON.stringify(STARTER)) return base; return { ...base, ...d }; } catch { return base; } });
   const [tasks, setTasks] = useState<Task[]>(TASKS);
   const [passedLocal] = useState<number[]>(() => { if (scenario) return []; try { return JSON.parse(localStorage.getItem('modelconfig-passed') || '[]'); } catch { return []; } });
   const [grade, setGrade] = useState<any>(null);
@@ -102,15 +102,17 @@ export default function ModelConfig({ scenario }: { scenario?: ScenarioContext }
   const sc = useMemo(() => localScore(ws), [ws]);
   const e = sc.e;
   useEffect(() => { localStorage.setItem(draftKey || `modelconfig-${mode}`, JSON.stringify(ws)); }, [ws, mode, draftKey]);
-  useEffect(() => { scenario?.report({ workspace: ws, score: sc.score }); }, [ws, sc.score]);
+  const startedWork = Object.keys(touched).length > 0;
+  useEffect(() => { scenario?.report({ workspace: ws, score: !actual && !startedWork ? null : sc.score }); }, [ws, sc.score, actual, startedWork]);
   useEffect(() => { if (guideKey) localStorage.setItem(guideKey, JSON.stringify(touched)); }, [touched, guideKey]);
   // Auto-detect guide progress from real actions + valid state; no manual ticking.
   useEffect(() => { if (scenario?.mode !== 'guided') return;
-    const done = [!!touched.model && !!ws.model,
+    const raw = [!!touched.model && !!ws.model,
       touched.temperature && touched.max_tokens,
       touched.routing_strategy && (touched.fallback_enabled || touched.fallback_model) && ws.fallback_enabled && ws.fallback_model !== ws.model,
       touched.monthly_budget_inr && (touched.pii_filter || touched.moderation) && ws.pii_filter,
       touched.compare && touched.copied];
+    const done = raw.map((d, i) => d && raw.slice(0, i).every(Boolean));
     const fb = MODELS.find(m => m.id === ws.fallback_model);
     emitScenarioProgress({ toolId: 'modelconfig', stepsDone: done.map(Boolean),
       detail: `${e.m.name} (${e.m.provider}) · temp ${ws.temperature}, max tokens ${ws.max_tokens} · routing ${ws.routing_strategy}, fallback ${ws.fallback_enabled ? (fb?.name || ws.fallback_model) : 'OFF'} · budget ${inr(ws.monthly_budget_inr)}/mo, PII filter ${ws.pii_filter ? 'ON' : 'OFF'} · compare ${touched.compare ? 'viewed' : 'not viewed'}, JSON ${touched.copied ? 'copied' : 'not copied'}` });
@@ -120,8 +122,9 @@ export default function ModelConfig({ scenario }: { scenario?: ScenarioContext }
   const switchMode = (m: 'guided' | 'independent') => {
     if (scenario) return;
     setMode(m);
-    try { setWs({ ...(m === 'guided' ? STARTER : EMPTY), ...JSON.parse(localStorage.getItem(`modelconfig-${m}`) || '{}') }); }
-    catch { setWs(m === 'guided' ? STARTER : EMPTY); }
+    try { const d = { ...EMPTY, ...JSON.parse(localStorage.getItem(`modelconfig-${m}`) || '{}') };
+      setWs(JSON.stringify(d) === JSON.stringify(STARTER) ? { ...EMPTY, model: '', use_case: '', fallback_model: '', routing_strategy: '', monthly_budget_inr: 0 } : d); }
+    catch { setWs({ ...EMPTY, model: '', use_case: '', fallback_model: '', routing_strategy: '', monthly_budget_inr: 0 }); }
     setGrade(null); setOutput('');
   };
   const statusOf = (t: Task) => t.status || (passedLocal.includes(t.id) ? 'passed'
@@ -160,13 +163,13 @@ export default function ModelConfig({ scenario }: { scenario?: ScenarioContext }
           {scenario && <span className="mc-sim">{scenario.business.name} · {scenario.business.city} · {scenario.business.category}</span>}<span className="mc-sim">SIMULATED</span>
         </header>
 
-        <div className="mc-kpis">
+        {actual || startedWork ? <div className="mc-kpis">
           {[['Config score', `${sc.score}/100`], ['Quality est.', `${e.quality}/100`],
             ['Latency p50 / p95', `${e.latency.toLocaleString()} / ${e.p95.toLocaleString()} ms`],
             ['Cost / request', inr(e.per)], ['Cost / day', inr(e.daily)],
             ['Cost / month', `${inr(e.monthly)} (${e.budgetPct}% budget)`]].map(([k, v]) => (
             <div className="mc-kpi" key={k}><span>{k}</span><b>{v}</b></div>))}
-        </div>
+        </div> : <p className="mc-note">Empty config — no score or cost estimate yet. Reference models are below; pick one yourself to start.</p>}
         {!actual && sc.crit.length > 0 && <div className="mc-crit">⛔ {sc.crit.join(' · ')}</div>}
         {msg && <div className="mc-msg">{msg}</div>}
 
@@ -200,13 +203,13 @@ export default function ModelConfig({ scenario }: { scenario?: ScenarioContext }
             <section className="mc-card"><h3>3 · Routing & reliability</h3>
               <label className="mc-field"><span>Routing strategy</span>
                 <select value={ws.routing_strategy} onChange={ev => set({ routing_strategy: ev.target.value })}>
-                  <option value="balanced">Balanced</option><option value="quality">Quality first</option>
+                  {!ws.routing_strategy && <option value="">Select routing…</option>}<option value="balanced">Balanced</option><option value="quality">Quality first</option>
                   <option value="cost">Cost first</option><option value="latency">Latency first</option>
                 </select></label>
               {toggle('Fallback enabled', 'fallback_enabled')}
               <label className="mc-field"><span>Fallback model</span>
                 <select value={ws.fallback_model} onChange={ev => set({ fallback_model: ev.target.value })}>
-                  {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} ({m.provider})</option>)}
+                  {!ws.fallback_model && <option value="">Select fallback…</option>}{MODELS.map(m => <option key={m.id} value={m.id}>{m.name} ({m.provider})</option>)}
                 </select></label>
               <label className="mc-field"><span>Retries</span>
                 <select value={ws.retries} onChange={ev => set({ retries: Number(ev.target.value) })}>
@@ -285,19 +288,19 @@ export default function ModelConfig({ scenario }: { scenario?: ScenarioContext }
           </select></label>}
         <label className="mc-field"><span>Use case</span>
           <select value={ws.use_case} onChange={ev => set({ use_case: ev.target.value })}>
-            {USE_CASES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {!ws.use_case && <option value="">Select use case…</option>}{USE_CASES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></label>
-        {!actual && <label className="mc-field"><span>Task preset</span>
+        {!actual && !scenario && <label className="mc-field"><span>Reference task preset (standalone only)</span>
           <select defaultValue="" onChange={ev => { const id = Number(ev.target.value);
             if (id) { set(PRESETS[id], false); setView('configure'); } ev.target.value = ''; }}>
             <option value="">Load preset…</option>
             {TASKS.map(t => <option key={t.id} value={t.id}>{t.id}. {t.title}</option>)}
           </select></label>}
         <div className="mc-railstats">
-          <div><span>Primary</span><b>{e.m.name}</b></div>
-          <div><span>Score</span><b>{sc.score}/100</b></div>
-          <div><span>Monthly</span><b>{inr(e.monthly)}</b></div>
-          <div><span>Budget used</span><b>{e.budgetPct}%</b></div>
+          <div><span>Primary</span><b>{ws.model ? e.m.name : 'not picked'}</b></div>
+          <div><span>Score</span><b>{actual || startedWork ? `${sc.score}/100` : '—'}</b></div>
+          <div><span>Monthly</span><b>{actual || startedWork ? inr(e.monthly) : '—'}</b></div>
+          <div><span>Budget used</span><b>{actual || startedWork ? `${e.budgetPct}%` : '—'}</b></div>
         </div>
         <p className="mc-note">Fictional providers & prices. In real projects, keys stay in env vars — never in code or chat.</p>
       </aside>

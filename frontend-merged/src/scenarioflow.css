@@ -1,37 +1,42 @@
-.sf-wrap{min-height:100%;display:flex;align-items:flex-start;justify-content:center;padding:36px 20px;background:#f4f6fb;box-sizing:border-box}
-.sf-card{background:#fff;max-width:760px;width:100%;border-radius:18px;padding:34px;box-shadow:0 12px 40px rgba(20,30,80,.14);color:#16213d}
+.sf-wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:18px;padding:36px 20px;background:#f4f6fb;box-sizing:border-box}
+.sf-brief-guide{width:100%;max-width:760px;box-sizing:border-box}
+.sf-card{background:#fff;max-width:760px;width:100%;box-sizing:border-box;border-radius:18px;padding:34px;box-shadow:0 12px 40px rgba(20,30,80,.14);color:#16213d}
 .sf-kicker{font-size:12px;letter-spacing:.12em;font-weight:700;color:#5b5bd6;text-transform:uppercase}
 .sf-card h2{font-size:32px;margin:10px 0}
 .sf-brief{font-size:19px;line-height:1.55;background:#eef1ff;border-left:5px solid #5b5bd6;padding:16px;border-radius:10px}
 .sf-check li{margin:9px 0;font-size:16px}
 .sf-flowline{margin:18px 0;color:#5a6a8a;font-weight:600}
 .sf-actions{display:flex;gap:12px;justify-content:space-between;margin-top:20px;flex-wrap:wrap}
-.sf-actions button{padding:12px 20px;border-radius:10px;border:1px solid #c9d2ea;background:#fff;cursor:pointer;font-size:15px}
-.sf-primary{background:#5b5bd6!important;color:#fff!important;border-color:#5b5bd6!important;font-weight:700}
-.sf-toolwrap{display:flex;flex-direction:column;height:100%;min-height:0}
-.sf-topbar{display:flex;gap:14px;align-items:center;background:#16213d;color:#fff;padding:10px 16px;flex-wrap:wrap;z-index:30}
+/* Readable contrast on every ScenarioFlow button (Home, Keep working,
+   Next, Resubmit…) — explicit colours so tool/global CSS can't wash
+   them out to near-white on white. */
+.sf-actions button{padding:12px 20px;border-radius:10px;border:2px solid #64748b;background:#fff!important;color:#16213d!important;cursor:pointer;font-size:15px;font-weight:700;min-height:46px}
+.sf-actions button:hover{background:#eef1ff!important}
+.sf-actions button:focus-visible,.sf-topbar button:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+.sf-primary{background:#4f46e5!important;color:#fff!important;border-color:#4f46e5!important;font-weight:700}
+.sf-actions button.sf-primary:hover,.sf-topbar button.sf-primary:hover{background:#4338ca!important}
+.sf-toolwrap{display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box}
+.sf-topbar{flex:none;display:flex;gap:14px;align-items:center;background:#16213d;color:#fff;padding:10px 16px;flex-wrap:wrap;position:relative;z-index:30}
 .sf-topbar span{flex:1;min-width:220px;color:#cdd8ff;font-size:14px}
-.sf-topbar button{padding:9px 16px;border-radius:9px;border:0;cursor:pointer}
-.sf-tool{flex:1;min-height:0;overflow:auto}
-.sf-guide{position:fixed;right:18px;bottom:18px;width:340px;max-height:72vh;overflow:auto;background:#fff;color:#16213d;border-radius:16px;box-shadow:0 16px 48px rgba(10,20,60,.35);padding:18px;z-index:60;border:2px solid #5b5bd6}
-.sf-guide h3{margin:0 0 8px}
-.sf-step{font-size:17px;font-weight:700;background:#fff7d6;padding:12px;border-radius:10px;line-height:1.4}
-.sf-steplist{padding-left:20px}
-.sf-steplist li{margin:8px 0;color:#5a6a8a}
-.sf-steplist li.active{color:#16213d;font-weight:700}
+.sf-topbar span strong{color:#fff}
+.sf-topbar button{flex:none;padding:10px 16px;border-radius:9px;border:2px solid #64748b;background:#fff!important;color:#16213d!important;cursor:pointer;font-size:14.5px;font-weight:700;min-height:44px}
+.sf-tool{flex:1;min-height:0;min-width:0;overflow:auto}
+/* Guided stage: reserved-space Milo dock. Desktop = workspace + side
+   panel (workspace/right menu shrink, never covered). */
+.sf-guided-body{flex:1;min-height:0;display:flex;align-items:stretch}
+.sf-guided-body .sf-tool{flex:1 1 auto}
+.sf-milo-dock{flex:0 0 372px;width:372px;min-height:0;min-width:0;display:flex}
+.sf-milo-dock .gg-root{flex:1 1 auto;min-height:0}
 .sim-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin:14px 0 28px}
 .sim-card{text-align:left;background:#fff;border:1px solid #dbe2f2;border-radius:14px;padding:16px;cursor:pointer;color:#16213d}
 .sim-card:hover{border-color:#5b5bd6;box-shadow:0 8px 24px rgba(60,70,180,.16)}
 .sim-card strong{display:block;font-size:16px;margin:6px 0}
 .sim-card span{color:#5a6a8a;font-size:13px;line-height:1.4;display:block}
 .sim-card em{color:#5b5bd6;font-style:normal;font-weight:700;font-size:13px}
-.sf-steplist label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
-.sf-steplist input{margin-top:3px;flex:none}
 .sf-business{color:#3c4a6b;font-size:15px;margin:10px 0 0}
-.sf-topbar button:disabled,.sf-actions button:disabled{opacity:.45;cursor:not-allowed}
-.sf-guidehint{color:#5a6a8a;font-size:13px;margin:10px 0 0}
-.sf-score{color:#2c7a3f;font-size:14px;margin:8px 0 0}
-.sf-steplist input[type="checkbox"]{width:auto;height:auto;min-width:0;flex:none}
+/* Disabled Complete/Submit stays readable (dark text on light grey),
+   clearly inactive without washing out. */
+.sf-topbar button:disabled,.sf-actions button:disabled{background:#cbd5e1!important;color:#334155!important;border-color:#94a3b8!important;opacity:1;cursor:not-allowed}
 .sf-panel{margin:14px 16px 0;padding:16px 18px;border-radius:14px;color:#16213d;background:#fff;box-shadow:0 8px 28px rgba(20,30,80,.14);z-index:40}
 .sf-panel h3{margin:0 0 8px}
 .sf-panel h4{margin:12px 0 4px}
@@ -41,22 +46,6 @@
 .sf-feedback,.sf-critical{margin:6px 0;padding-left:20px;line-height:1.5}
 .sf-critical{color:#b42318}
 .sf-saved{color:#3c4a6b;font-size:14px;word-break:break-all}
-/* Guide contrast: tool/global CSS must never make guide text invisible */
-.sf-guide,.sf-guide *{color:#16213d!important}
-.sf-guide .sf-step{background:#fff3bf!important;color:#16213d!important;border:2px solid #f2c94c}
-.sf-guide .sf-step-done{background:#dcf5e3!important;border-color:#2c7a3f}
-.sf-guide .sf-steplist li{color:#3c4a6b!important;line-height:1.45}
-.sf-guide .sf-steplist li.active{color:#16213d!important;background:#eef1ff;border-radius:8px;padding:6px 8px;margin-left:-8px}
-.sf-guide .sf-steplist li.done{color:#2c7a3f!important}
-.sf-guide .sf-steplist label,.sf-guide .sf-steplist span{color:inherit!important}
-.sf-steprow{display:flex;gap:8px;align-items:flex-start}
-.sf-stepmark{flex:none}
-.sf-guide .sf-guidehint{color:#3c4a6b!important;line-height:1.45}
-.sf-guide .sf-waiting{background:#eef1ff;border-radius:10px;padding:10px 12px;font-weight:600}
-.sf-guide .sf-score{color:#2c7a3f!important}
-.sf-guide button{color:#16213d!important;background:#fff!important}
-.sf-guide button.sf-primary{color:#fff!important;background:#5b5bd6!important}
-
 /* === Game guide highlight targets (Parallel B) ===
    Contract: mascot/guide adds .guide-highlight (alias .sf-guide-highlight)
    or data-guide-active="true" to the element with data-guide="...".
@@ -109,7 +98,29 @@
   .guide-highlight,.sf-guide-highlight,[data-guide-active="true"],
   .guide-highlight::before,.guide-highlight[data-guide-label]::after{animation:none!important}
 }
-.sf-manual-done{position:fixed;right:18px;bottom:18px;z-index:61;background:#5b5bd6;color:#fff;border:0;border-radius:99px;padding:12px 20px;font-weight:700;cursor:pointer;box-shadow:0 10px 28px rgba(20,30,80,.35)}
-/* GameGuide sits bottom-right; manual fallback floats above it */
-.sf-manual-done{bottom:auto;top:64px}
-.sf-wrap-welcome{padding-bottom:540px}
+/* No manual-completion button/fallback exists: guided progress is
+   emitScenarioProgress auto-detection only. */
+
+/* ---------- Tablet/mobile: Milo = compact bottom strip ---------- */
+@media (max-width:1100px){
+  /* One viewport tall once scrolled into view: topbar (Complete/Submit)
+     + internally-scrolling workspace + Milo strip, all in flow. */
+  .sf-toolwrap{height:100dvh}
+  .sf-guided-body{flex-direction:column}
+  .sf-guided-body .sf-tool{flex:1 1 auto;min-height:0}
+  .sf-milo-dock{flex:none;width:100%}
+  .sf-topbar{gap:8px;padding:8px 12px}
+  .sf-topbar span{min-width:0;flex-basis:100%;order:3;font-size:13px}
+  .sf-topbar button{margin-left:auto}
+}
+@media (max-width:640px){
+  .sf-wrap{padding:18px 12px;gap:14px}
+  .sf-card{padding:22px 18px}
+  .sf-card h2{font-size:25px}
+  .sf-brief{font-size:16.5px}
+  /* Next fully visible/clickable: full-width stacked actions. */
+  .sf-actions{flex-direction:column;align-items:stretch}
+  .sf-actions button{width:100%}
+  .sf-actions button.sf-primary{order:-1}
+  .sf-panel{margin:10px 10px 0;padding:14px}
+}

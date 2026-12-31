@@ -377,12 +377,9 @@ export default function Ga4Lab({ scenario }: { scenario?: ScenarioContext } = {}
   const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
   const [answers, setAnswers] = useState<Record<number, Answers>>({});
   const [results, setResults] = useState<Record<number, TaskResult>>({});
-  const [keyEvents, setKeyEvents] = useState<Record<string, boolean>>({ purchase: false, add_to_cart: true, begin_checkout: false, sign_up: true, click_whatsapp: false });
-  const [audiences, setAudiences] = useState<Audience[]>([
-    { name: 'All visitors — 30 days', includeEvent: 'page_view', excludeEvent: '—', days: 30, estUsers: 24100 },
-    { name: 'Purchasers — 90 days', includeEvent: 'purchase', excludeEvent: '—', days: 90, estUsers: 642 },
-  ]);
-  const [funnelSteps, setFunnelSteps] = useState<string[]>(actual ? [] : ['view_item', 'add_to_cart', 'begin_checkout', 'purchase']);
+  const [keyEvents, setKeyEvents] = useState<Record<string, boolean>>({ purchase: false, add_to_cart: false, begin_checkout: false, sign_up: false, click_whatsapp: false });
+  const [audiences, setAudiences] = useState<Audience[]>([]);
+  const [funnelSteps, setFunnelSteps] = useState<string[]>([]);
   const [exploration, setExploration] = useState<{ dimension: string; metric: string } | null>(null);
   const [realtimeVerified, setRealtimeVerified] = useState(false);
   const [activeTask, setActiveTask] = useState(1);
@@ -398,7 +395,7 @@ export default function Ga4Lab({ scenario }: { scenario?: ScenarioContext } = {}
         const s = JSON.parse(raw) as Saved;
         setAnswers(s.answers || {}); setResults(s.results || {});
         if (s.keyEvents) setKeyEvents(s.keyEvents);
-        if (s.audiences?.length) setAudiences(s.audiences);
+        if (s.audiences) setAudiences(s.audiences);
         if (s.funnelSteps) setFunnelSteps(s.funnelSteps);
         if (s.exploration !== undefined) setExploration(s.exploration);
         if (s.realtimeVerified) setRealtimeVerified(true);
@@ -436,7 +433,8 @@ export default function Ga4Lab({ scenario }: { scenario?: ScenarioContext } = {}
   const convRate = totalSessions ? (totalPurchases / totalSessions) * 100 : 0;
   const xpTotal = TASKS.reduce((s, t) => s + (results[t.id]?.xpEarned || 0), 0);
   const passedCount = TASKS.filter(t => results[t.id]?.passed).length;
-  const unlocked = (id: number) => actual || id === 1 || !!results[id - 1]?.passed;
+  const unlocked = (id: number) => actual || id === 1 || !!results[id - 1]?.passed
+    || (scenario?.mode === 'guided' && id === 10); // guide step 5 = insight
   const ctx: GradeCtx = { keyEvents, audiences, funnelSteps, realtimeVerified, exploration };
   const setAns = (taskId: number, key: string, v: string | boolean) =>
     setAnswers(prev => ({ ...prev, [taskId]: { ...(prev[taskId] || {}), [key]: v } }));
@@ -455,7 +453,11 @@ export default function Ga4Lab({ scenario }: { scenario?: ScenarioContext } = {}
         key_events: keyEvents, audiences, funnel_steps: funnelSteps,
         exploration, realtime_verified: realtimeVerified,
       },
-      score: all.length ? Math.round(all.filter(Boolean).length / all.length * 100) : null,
+      score: actual || Object.keys(answers).length || Object.keys(results).length
+        || audiences.length || funnelSteps.length || exploration
+        || Object.values(keyEvents).some(Boolean)
+        ? (all.length ? Math.round(all.filter(Boolean).length / all.length * 100) : null)
+        : null,
     });
   }, [answers, keyEvents, audiences, funnelSteps, exploration, realtimeVerified]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -483,9 +485,9 @@ export default function Ga4Lab({ scenario }: { scenario?: ScenarioContext } = {}
       // 2 Compare acquisition sources and ROAS
       seen('acquisition') || !!ans(1, 'channel') || !!ans(1, 'sourceMedium')
         || !!ans(2, 'channel') || !!ans(2, 'roas'),
-      // 3 Open funnel exploration, find biggest drop (Explore renders the
-      // funnel with its biggest drop; the seeded steps alone don't count)
-      seen('explore') || !!ans(5, 'step') || !!ans(5, 'drop'),
+      // 3 Build the funnel in Explore (3+ steps) and read its biggest drop
+      (seen('explore') && funnelSteps.length >= 3)
+        || !!ans(5, 'step') || !!ans(5, 'drop'),
       // 4 Compare mobile vs desktop conversion
       seen('demographics') || exploration?.dimension === 'Device category'
         || !!ans(6, 'device') || !!ans(6, 'share')
@@ -498,9 +500,9 @@ export default function Ga4Lab({ scenario }: { scenario?: ScenarioContext } = {}
       stepsDone,
       detail: `${stepsDone.filter(Boolean).length}/5 steps done · `
         + `views visited: ${visited.join(', ')} · `
-        + `insight ${summaryLen}/40 chars · UTM ${utmFilled}/3 filled`,
+        + `funnel ${funnelSteps.length}/3 steps · insight ${summaryLen}/40 chars · UTM ${utmFilled}/3 filled`,
     });
-  }, [scenario, mode, visited, answers, exploration, realtimeVerified, segment]);
+  }, [scenario, mode, visited, answers, exploration, realtimeVerified, segment, funnelSteps]);
 
   async function grade(task: TaskDef) {
     const a = answers[task.id] || {};
@@ -630,7 +632,7 @@ function HomeView(p: any) {
     { tag: 'Insight', cls: 'blue', title: 'Email is small but mighty', body: 'Just 1,931 sessions, yet 3.57% purchase rate. Grow the list with a first-order offer.', view: 'acquisition' as View },
   ];
   return <>
-    <PageHead title="Home" sub={`Snapshot · last ${p.days} days · Kavya Clothing (simulated)`} />
+    <PageHead title="Home" sub={`Seeded data to analyse — not your results · Snapshot · last ${p.days} days · Kavya Clothing (simulated)`} />
     <div className="gl-kpis">
       <Kpi label="Users" value={num(p.totalUsers)} delta={p.compare ? 11.2 : undefined} />
       <Kpi label="Sessions" value={num(p.totalSessions)} delta={p.compare ? 12.4 : undefined} />
@@ -882,8 +884,8 @@ const EXPLORE_DIMS: Record<string, { name: string; sessions: number; purchases: 
 };
 
 function ExploreView(p: any) {
-  const [dim, setDim] = useState(p.actual ? '' : 'Device category');
-  const [metric, setMetric] = useState(p.actual ? '' : 'Purchase conversion rate');
+  const [dim, setDim] = useState('');
+  const [metric, setMetric] = useState('');
   const steps: string[] = p.funnelSteps;
   const counts = steps.map(eventCount);
   const metricVal = (r: { sessions: number; purchases: number }) =>
@@ -907,8 +909,8 @@ function ExploreView(p: any) {
             </select></label>
         ))}
         <button className="gl-btn small" disabled={steps.length >= 5}
-          onClick={() => p.setFunnelSteps([...steps, p.actual ? 'page_view' : 'purchase'])}>+ Add step</button>
-        <button className="gl-btn small" disabled={steps.length <= 2}
+          onClick={() => p.setFunnelSteps([...steps, 'page_view'])}>+ Add step</button>
+        <button className="gl-btn small" disabled={steps.length === 0}
           onClick={() => p.setFunnelSteps(steps.slice(0, -1))}>− Remove step</button>
       </div>
       {steps.map((s, i) => {
@@ -922,14 +924,16 @@ function ExploreView(p: any) {
             {worst ? ' ← biggest drop' : ''}</small>
         </div>;
       })}
-      {!p.actual && <p className="gl-muted">Default funnel: view_item → add_to_cart → begin_checkout → purchase. The add_to_cart → begin_checkout step loses 75%.</p>}</div>
+      {!p.actual && <p className="gl-muted">{steps.length < 3
+        ? 'Build the funnel yourself: add steps in order (e.g. view_item → add_to_cart → begin_checkout → purchase) and read where users drop.'
+        : 'Read the drop % on each step — the red row is your biggest drop.'}</p>}</div>
 
     <div className="gl-card"><h3>Custom exploration (free-form)</h3>
       <div className="gl-formgrid">
         <label>Dimension<select value={dim} onChange={e => setDim(e.target.value)}>
-          {p.actual && <option value="">Select…</option>}{Object.keys(EXPLORE_DIMS).map(d => <option key={d}>{d}</option>)}</select></label>
+          <option value="">Select…</option>{Object.keys(EXPLORE_DIMS).map(d => <option key={d}>{d}</option>)}</select></label>
         <label>Metric<select value={metric} onChange={e => setMetric(e.target.value)}>
-          {p.actual && <option value="">Select…</option>}{['Sessions', 'Purchases', 'Purchase conversion rate', 'Revenue'].map(m => <option key={m}>{m}</option>)}</select></label>
+          <option value="">Select…</option>{['Sessions', 'Purchases', 'Purchase conversion rate', 'Revenue'].map(m => <option key={m}>{m}</option>)}</select></label>
         <div className="gl-formaction"><button className="gl-btn primary"
           onClick={() => { p.setExploration({ dimension: dim, metric }); p.onBuilt(dim, metric); }}>Build exploration</button></div>
       </div>
@@ -976,9 +980,9 @@ function DebugView() {
 }
 
 function AdminView(p: any) {
-  const [audName, setAudName] = useState(p.actual ? '' : 'Cart abandoners — 30 days');
-  const [include, setInclude] = useState(p.actual ? 'page_view' : 'add_to_cart');
-  const [exclude, setExclude] = useState(p.actual ? '—' : 'purchase');
+  const [audName, setAudName] = useState('');
+  const [include, setInclude] = useState('page_view');
+  const [exclude, setExclude] = useState('—');
   const [audDays, setAudDays] = useState(30);
   const [dims, setDims] = useState<{ name: string; scope: string; param: string }[]>([
     { name: 'Product category', scope: 'Event', param: 'item_category' },
@@ -1011,7 +1015,7 @@ function AdminView(p: any) {
         {!p.actual && <p className="gl-muted">Marking purchase as a key event completes the action part of Task 3.</p>}</div>
 
       <div className="gl-card"><h3>Audience builder</h3>
-        <label>Audience name<input value={audName} onChange={e => setAudName(e.target.value)} /></label>
+        <label>Audience name<input placeholder="e.g. Cart abandoners — 30 days" value={audName} onChange={e => setAudName(e.target.value)} /></label>
         <div className="gl-formgrid">
           <label>Include users who did<select value={include} onChange={e => setInclude(e.target.value)}>
             {EVENTS.map(e => <option key={e.name}>{e.name}</option>)}</select></label>

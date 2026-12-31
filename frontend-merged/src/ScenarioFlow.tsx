@@ -810,8 +810,10 @@ function newAttemptId(): string {
 export default function ScenarioFlow({ id, userId, children, onHome }: { id: string; userId: number; children: ReactNode; onHome: () => void }) {
   const sim = SIMULATORS.find(s => s.id === id);
   const [stage, setStage] = useState<Stage>('practice-brief');
-  const [step, setStep] = useState(0);
-  const [checked, setChecked] = useState<boolean[]>([]);
+  // Guided progress comes ONLY from the tool's emitScenarioProgress
+  // auto-detection. There is no manual/checkbox fallback: if a tool
+  // emits nothing, the student cannot complete practice (detection is
+  // fixed in the tool, never bypassed here).
   const [autoDone, setAutoDone] = useState<boolean[] | null>(null);
   const [autoDetail, setAutoDetail] = useState('');
   const [attemptId, setAttemptId] = useState('');
@@ -821,12 +823,6 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [failVisible, setFailVisible] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const [manualReady, setManualReady] = useState(false);
-  useEffect(() => {
-    if (stage !== 'guided') { setManualReady(false); return; }
-    const t = window.setTimeout(() => setManualReady(true), 3000);
-    return () => window.clearTimeout(t);
-  }, [stage, attemptId]);
 
   const report = useCallback((r: ScenarioReport) => {
     latestReportRef.current = r;
@@ -861,22 +857,26 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
     };
   }, [sim, stage, attemptId, userId, report]);
 
-  if (!sim) return <>{children}</>;
-  const steps = sim.steps;
-  const teachingOnly = !!sim.teachingOnly;
+  const steps = sim?.steps ?? [];
+  const teachingOnly = !!sim?.teachingOnly;
   const autoGuide = autoDone !== null;
-  const effectiveDone = autoGuide ? autoDone : checked;
+  // Auto-detection only: nothing emitted yet = nothing done.
+  const effectiveDone = steps.map((_, i) => !!(autoDone && autoDone[i]));
   const allChecked = steps.length > 0 && steps.every((_, i) => !!effectiveDone[i]);
-  const checkedCount = steps.filter((_, i) => !!effectiveDone[i]).length;
-  const autoStep = autoGuide
-    ? Math.min(steps.length - 1, Math.max(0, effectiveDone.findIndex(d => !d) === -1 ? steps.length - 1 : effectiveDone.findIndex(d => !d)))
-    : step;
+  const detectedCount = steps.filter((_, i) => !!effectiveDone[i]).length;
+  const firstOpen = effectiveDone.findIndex(d => !d);
+  const autoStep = Math.min(
+    Math.max(0, steps.length - 1),
+    Math.max(0, firstOpen === -1 ? steps.length - 1 : firstOpen),
+  );
 
-  const missions = useMemo(() => missionsFor(sim), [sim]);
-  const highlightCandidates = sim.id === 'brandlab'
+  const missions = useMemo(() => (sim ? missionsFor(sim) : []), [sim]);
+  const highlightCandidates = sim?.id === 'brandlab'
     ? (BRANDLAB_HIGHLIGHTS[autoStep] ?? GENERIC_HIGHLIGHTS)
     : GENERIC_HIGHLIGHTS;
-  const highlightSelector = useHighlightSelector(highlightCandidates, stage === 'guided' && !allChecked);
+  const highlightSelector = useHighlightSelector(highlightCandidates, !!sim && stage === 'guided' && !allChecked);
+
+  if (!sim) return <>{children}</>;
 
   function resetReport() {
     latestReportRef.current = null;
@@ -886,7 +886,7 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   function enterGuided() {
     resetReport();
     setResult(null); setFailVisible(false); setSubmitError('');
-    setStep(0); setChecked(steps.map(() => false)); setAutoDone(null); setAutoDetail('');
+    setAutoDone(null); setAutoDetail('');
     setAttemptId(newAttemptId());
     setStage('guided');
   }
@@ -901,7 +901,7 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   function restart() {
     resetReport();
     setResult(null); setFailVisible(false); setSubmitError('');
-    setStep(0); setChecked([]); setAutoDone(null); setAutoDetail('');
+    setAutoDone(null); setAutoDetail('');
     setStage('practice-brief');
   }
 
@@ -960,12 +960,17 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
           </div>
         </div>
         {practice && (
-          <GameGuide
-            moduleLabel={`${sim.module} · ${sim.label}`}
-            missions={missions}
-            stepsDone={steps.map(() => false)}
-            detail="Tap Next and Milo will guide you mission by mission."
-          />
+          /* Milo welcome lives in its own reserved block BELOW the brief
+             card — it never overlays the brief or the Next button. */
+          <div className="sf-brief-guide">
+            <GameGuide
+              variant="brief"
+              moduleLabel={`${sim.module} · ${sim.label}`}
+              missions={missions}
+              stepsDone={steps.map(() => false)}
+              detail="Tap Next and Milo will guide you mission by mission."
+            />
+          </div>
         )}
       </div>
     );
@@ -1019,12 +1024,13 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
       <div className="sf-topbar">
         <strong>{guided ? (teachingOnly ? '📘 Teaching (Guided)' : '📘 Practice (Guided)') : '🎯 Actual Scenario (No Guide)'} · {sim.label}</strong>
         <span>{guided ? sim.practice : sim.actual}
+          {guided ? <> · <strong>{detectedCount}/{steps.length} missions auto-detected</strong></> : null}
           {guided && latestReport?.score != null ? <> · Practice score: <strong>{latestReport.score}</strong></> : null}
         </span>
         {guided
           ? (teachingOnly
-            ? <button className="sf-primary" disabled={!allChecked} title={allChecked ? '' : 'Check all guide steps first'} onClick={() => setStage('done')}>Finish teaching</button>
-            : <button className="sf-primary" disabled={!allChecked} title={allChecked ? '' : 'Check all guide steps first'} onClick={() => setStage('actual-brief')}>Complete Practice → Actual Scenario</button>)
+            ? <button className="sf-primary" disabled={!allChecked} title={allChecked ? '' : 'Finish every mission in the tool — Milo auto-detects your work'} onClick={() => setStage('done')}>Finish teaching</button>
+            : <button className="sf-primary" disabled={!allChecked} title={allChecked ? '' : 'Finish every mission in the tool — Milo auto-detects your work'} onClick={() => setStage('actual-brief')}>Complete Practice → Actual Scenario</button>)
           : <button className="sf-primary" disabled={submitting} onClick={submitActual}>{submitting ? 'Submitting…' : 'Submit Actual Scenario ✓'}</button>}
       </div>
 
@@ -1062,26 +1068,30 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
         </div>
       )}
 
-      <div className="sf-tool" key={`${stage}:${attemptId}`}>{toolChild}</div>
-      {guided && (
-        <>
-          <GameGuide
-            moduleLabel={`${sim.module} · ${sim.label}`}
-            missions={missions}
-            stepsDone={effectiveDone}
-            currentMissionIndex={autoStep}
-            detail={autoGuide ? autoDetail : undefined}
-            highlightSelector={highlightSelector}
-          />
-          {!autoGuide && manualReady && !allChecked && (
-            <button
-              className="sf-manual-done"
-              onClick={() => { const c = [...checked]; c[autoStep] = true; setChecked(c); if (step < steps.length - 1) setStep(step + 1); }}
-            >
-              ✓ I performed this mission
-            </button>
-          )}
-        </>
+      {guided ? (
+        /* Reserved-space dock: workspace + Milo side by side on desktop
+           (workspace/right menu shrink, never covered); workspace over a
+           compact expandable Milo strip on mobile. No manual completion
+           button exists — progress is auto-detection only. */
+        <div className="sf-guided-body">
+          <div className="sf-tool" key={`${stage}:${attemptId}`}>{toolChild}</div>
+          <aside className="sf-milo-dock" aria-label="Milo guide panel">
+            <GameGuide
+              variant="dock"
+              moduleLabel={`${sim.module} · ${sim.label}`}
+              missions={missions}
+              stepsDone={effectiveDone}
+              currentMissionIndex={autoStep}
+              detail={autoGuide
+                ? (autoDetail || `${detectedCount}/${steps.length} missions auto-detected`)
+                : 'Milo is watching the tool and will auto-detect each mission as you do it.'}
+              highlightSelector={highlightSelector}
+            />
+          </aside>
+        </div>
+      ) : (
+        /* Actual scenario: unguided — no Milo, full-width workspace. */
+        <div className="sf-tool" key={`${stage}:${attemptId}`}>{toolChild}</div>
       )}
     </div>
   );

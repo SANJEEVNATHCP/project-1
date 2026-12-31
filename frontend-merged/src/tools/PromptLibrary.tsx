@@ -43,7 +43,7 @@ type Grade = { passed: boolean; xp: number; quality_score: number;
 
 const MODULES = ['M03 SEO', 'M04 Content', 'M05 Social', 'M06 Google Ads',
   'M07 Meta Ads', 'M08 Email/WhatsApp', 'M09 GA4 Analytics',
-  'M11 Prompt Engineering', 'M16 CRM', 'M18 Capstone'];
+  'M11 Prompt Engineering', 'M12 Agents', 'M13 Automation', 'M14B CRM', 'M14C Security', 'M15 Capstone'];
 const uid = () => Math.random().toString(36).slice(2, 9);
 const vars = (b: string) =>
   [...new Set([...(b || '').matchAll(/\{\{\s*([a-zA-Z]\w*)\s*\}\}/g)].map(m => m[1]))];
@@ -161,11 +161,16 @@ export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext
     ? { mode: 'independent', folders: STARTER.folders, prompts: [],
         export: { format: 'markdown', portfolio_title: '', bio: '',
           include_versions: true, include_examples: true, selected_ids: [] } }
-    : STARTER;
+    : { mode: 'guided', folders: [], prompts: [],
+        export: { format: 'markdown', portfolio_title: '', bio: '',
+          include_versions: true, include_examples: true, selected_ids: [] } };
   const [ws, setWs] = useState<Workspace>(() => {
     try {
       const saved = localStorage.getItem(scenario ? scenario.storageKey('draft') : 'promptlibrary-ws');
-      return saved ? JSON.parse(saved) : freshWs();
+      if (saved) { const d = JSON.parse(saved);
+        if (!actual && JSON.stringify(d) === JSON.stringify(STARTER)) return freshWs();
+        return d; }
+      return freshWs();
     } catch { return freshWs(); }
   });
   const [folderFilter, setFolderFilter] = useState('all');
@@ -199,7 +204,7 @@ export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext
 
   useEffect(() => { try { localStorage.setItem(scenario ? scenario.storageKey('draft') : 'promptlibrary-ws', JSON.stringify(ws)); } catch { /* ignore */ } }, [ws]); // eslint-disable-line react-hooks/exhaustive-deps
   const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
-  useEffect(() => { reportRef.current?.({ workspace: ws, score: grade?.quality_score ?? localGrade(5, ws).quality_score }); }, [ws, grade]);
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: grade?.quality_score ?? (!actual && !ws.prompts.length ? null : localGrade(5, ws).quality_score) }); }, [ws, grade, actual]);
   useEffect(() => {
     api('/simulators/promptlibrary/tasks/').then(d => {
       if (d?.tasks?.length) {
@@ -234,10 +239,10 @@ export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext
     const maxVersions = ws.prompts.length
       ? Math.max(...ws.prompts.map(p => p.versions.length)) : 0;
     const favourites = ws.prompts.filter(p => p.favorite).length;
-    const stepsDone = [
+    const rawSteps = [
       // 1 Create folders and tags: own folder added + tags edited on a
       // prompt that still carries 2+ tags (seeded ones don't count).
-      guide.createdFolder && ws.folders.length > STARTER.folders.length && tagged,
+      guide.createdFolder && ws.folders.length >= 1 && tagged,
       // 2 Add prompt with quality check: a student-added prompt whose
       // live quality score passes 60/100.
       added.length > 0 && bestQuality >= 60,
@@ -248,6 +253,7 @@ export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext
       // 5 Export portfolio: portfolio downloaded/copied with prompts in it.
       guide.exported && ws.prompts.length > 0,
     ];
+    const stepsDone = rawSteps.map((d, i) => d && rawSteps.slice(0, i).every(Boolean));
     const progress = { toolId: 'promptlibrary', stepsDone,
       detail: `${stepsDone.filter(Boolean).length}/5 · `
         + `folder ${guide.createdFolder ? 'created' : 'create one'} · `
@@ -266,11 +272,10 @@ export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext
       p.id === id ? { ...p, ...part } : p) }));
 
   const addPrompt = () => {
-    const p: Prompt = { id: uid(), title: 'New prompt', folder_id: actual ? '' : 'social',
+    const p: Prompt = { id: uid(), title: 'New prompt', folder_id: '',
       tags: [], favorite: false, module: 'M11 Prompt Engineering',
       purpose: '', example_output: '', rating: 0, use_count: 0,
-      body: actual ? '' : 'You are an expert digital marketer. Context: {{brand}} serves {{audience}}. Write ... Format: bullet list. Tone: clear. Do not invent facts.',
-      versions: [] };
+      body: '', versions: [] };
     p.versions = [{ version: 1, body: p.body, note: 'First saved version' }];
     setWs(w => ({ ...w, prompts: [p, ...w.prompts] }));
     markGuideId('addedPromptIds', p.id);
@@ -353,7 +358,7 @@ export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext
         </div>
         <div className="pl-head-actions">
           {!actual && <span className="pl-xp">{xp} XP</span>}
-          {!scenario && <button onClick={() => setWs({ ...STARTER,
+          {!scenario && <button onClick={() => setWs({ ...freshWs(),
             mode: ws.mode === 'guided' ? 'independent' : 'guided' })}>
             {ws.mode === 'guided' ? 'Guided' : 'Independent'} mode</button>}
           <button className="pl-primary" onClick={addPrompt}>+ New prompt</button>
@@ -407,7 +412,7 @@ export default function PromptLibrary({ scenario }: { scenario?: ScenarioContext
 
           <section className="pl-list">
             {visible.length === 0 && <p className="pl-empty">
-              No prompts match. Clear search/filters or add a new prompt.</p>}
+              Empty library — create a folder, then + New prompt and write it yourself (role, context, {'{{variables}}'}, format).</p>}
             {visible.map(p => (
               <article key={p.id}
                 className={`pl-card ${selected?.id === p.id ? 'sel' : ''}`}

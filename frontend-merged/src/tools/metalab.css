@@ -81,3 +81,5 @@
 /* wiring fix: global shell main/aside rules must not squeeze MetaLab */
 .metalab .mt-main{max-width:none;width:auto;flex:none;order:0}
 .metalab .mt-side{width:auto;flex:none}
+
+@media(max-width:900px){.mt-layout{display:flex;flex-direction:column}.mt-main{order:-1;width:100%}.mt-side{width:100%}}

@@ -297,7 +297,7 @@ function loadDraft(mode: Mode, s: TagScenario): Container {
     const raw = localStorage.getItem(`taglab-draft-${mode}-v1`);
     if (raw) return normalizeContainer(JSON.parse(raw), mode, s);
   } catch { /* ignore */ }
-  return mode === 'guided' ? guidedStarter(s) : cleanContainer('independent', s);
+  return cleanContainer(mode, s); // guided also starts empty
 }
 
 /* ---------- client-side health + task checklists (simple checks only) ---------- */
@@ -484,7 +484,7 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
         mode: actual ? 'independent' as Mode : 'guided' as Mode };
     } catch { /* fresh */ }
     return actual ? actualContainer(scenario.business, FALLBACK_SCENARIO)
-      : guidedStarter(FALLBACK_SCENARIO);
+      : cleanContainer('guided', FALLBACK_SCENARIO);
   });
   const [view, setView] = useState<View>('overview');
   const [toast, setToast] = useState('');
@@ -540,6 +540,9 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
   const [gradeResult, setGradeResult] = useState<any>(null);
 
   const health = useMemo(() => healthScore(container), [container]);
+  const hasWork = container.tags.length > 0 || container.triggers.length > 0
+    || container.variables.length > 0 || container.previewed
+    || Boolean(container.published_version);
   const varOptions = useMemo(() => [...new Set([
     ...container.variables.map(v => v.name), ...container.builtin_variables])], [container]);
   const activeTask = tasks.find(t => t.id === activeTaskId) || null;
@@ -598,17 +601,17 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
   const reportRef = useRef(scenario?.report);
   reportRef.current = scenario?.report;
   useEffect(() => {
-    reportRef.current?.({ workspace: { ...container, events }, score: health });
+    reportRef.current?.({ workspace: { ...container, events },
+      score: actual || hasWork ? health : null });
   }, [container, events]); // eslint-disable-line
 
   /* ----- auto-guide progress: read real work, no manual checkboxes -----
      Guide steps: 1 GA4 configuration tag · 2 cart + purchase triggers ·
      3 dataLayer variables · 4 Preview verifies tags fire ·
      5 publish version with consent settings.
-     The guided starter prebuilds the GA4 tag, so step 1 additionally needs
-     a student action: opening that tag in the editor, or a GA4 tag that
-     differs from the seed template (built/edited by the student, incl. in
-     a restored draft). Steps 2/3/5 are absent from the seed, so real
+     Guided starts with an empty container, so every step is proven by
+     real student-built state (incl. a restored draft). Steps 2/3/5 are
+     likewise absent from the starter, so real
      container state (incl. restored student work) proves them. Step 4
      needs a successful Preview this session where a tag actually fired;
      any later edit clears container.previewed, so it un-ticks until the
@@ -628,7 +631,7 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
         t.fields.destination_id === tagScenario.ga4_id ||
         t.fields.destination_id === FALLBACK_SCENARIO.ga4_id) &&
       t.firing_triggers.length === 1 && triggerType(t.firing_triggers[0]) === 'init';
-    const step1 = ga4Tags.some(t => visitedTagIds.includes(t.id) || !isSeedGa4Tag(t));
+    const step1 = ga4Tags.length > 0;
     const cartTrigger = c.triggers.some(t => t.type === 'custom_event' && t.event_name === 'add_to_cart');
     const purchaseTrigger = c.triggers.some(t => t.type === 'custom_event' && t.event_name === 'purchase');
     const dlvCount = c.variables.filter(v => v.type === 'data_layer' && v.key.trim() !== '').length;
@@ -672,17 +675,17 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
     setMode(m); setContainer(next); setConsent({ ...next.consent.defaults });
     setSelTag(null); setSelTrigger(null); setSelVar(null); setSubmitResult(null);
     setToast(m === 'guided'
-      ? 'Guided mode: starter container with Google tag + Conversion Linker prebuilt. Follow the hints.'
+      ? 'Guided mode: empty container, hints on. Build the GA4 tag yourself.'
       : 'Independent mode: clean container, brief only. Publishing without Preview is a critical failure.');
   }
   function resetDraft() {
     const fresh = actual && scenario
       ? actualContainer(scenario.business, tagScenario)
-      : mode === 'guided' ? guidedStarter(tagScenario)
+      : mode === 'guided' ? cleanContainer('guided', tagScenario)
       : cleanContainer('independent', tagScenario);
     setContainer(fresh); setConsent({ ...fresh.consent.defaults });
     setSelTag(null); setSelTrigger(null); setSelVar(null); setSubmitResult(null);
-    setToast(mode === 'guided' ? 'Guided starter restored.' : 'Container cleared.');
+    setToast('Container cleared to empty.');
   }
 
   /* ----- simulated store events ----- */
@@ -877,21 +880,21 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
           ? `${scenario.business.city} · ${scenario.business.category}` : tagScenario.brand}</p>
       </div>
       <div className="al-head-actions">
-        <button className="al-btn" onClick={resetDraft}>{mode === 'guided' ? 'Restore guided starter' : 'Clear container'}</button>
+        <button className="al-btn" onClick={resetDraft}>{mode === 'guided' ? 'Reset to empty container' : 'Clear container'}</button>
       </div></div>
 
       {!actual && <div className="al-banner info">
         <strong>Tag = DO. Trigger = WHEN. Variable = WHAT.</strong> dataLayer = the website tells
         TagLab something happened. <strong>Preview = prove it before publish.</strong>
-        {mode === 'guided' && <> Guided starter: Google tag + Conversion Linker are prebuilt — open
-        Tags to see how they are wired, then build the next piece yourself.</>}
+        {mode === 'guided' && <> Guided, empty container: first create an Initialization
+        trigger, then the GA4 Google tag on it — build every piece yourself, hints on.</>}
       </div>}
       {!tagScenarioLive && <div className="al-banner warn">Scenario service not reachable — using built-in
         simulated IDs ({FALLBACK_SCENARIO.container_id}, {FALLBACK_SCENARIO.ga4_id}). Everything still works locally.</div>}
 
       <div className="al-kpis">
-        {!actual && <div className="al-kpi"><span>Tracking health</span><strong>{health}/100</strong>
-          <small>{health >= 80 ? 'Healthy' : health >= 50 ? 'Needs work' : 'Broken / empty'}</small></div>}
+        {!actual && <div className="al-kpi"><span>Tracking health</span><strong>{hasWork ? `${health}/100` : '—'}</strong>
+          <small>{hasWork ? (health >= 80 ? 'Healthy' : health >= 50 ? 'Needs work' : 'Broken / empty') : 'build a tag first'}</small></div>}
         <div className="al-kpi"><span>Tags</span><strong>{container.tags.length}</strong>
           <small>{container.tags.filter(t => t.paused).length} paused</small></div>
         <div className="al-kpi"><span>Triggers</span><strong>{container.triggers.length}</strong></div>
@@ -935,7 +938,7 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
           {healthChecks(container).map(ch => (
             <li key={ch.label} className={ch.ok ? 'met' : 'unmet'}>
               <span>{ch.ok ? '✓' : '○'}</span>
-              <div><strong>{ch.label}</strong><small>{ch.points} pts</small></div>
+              <div><strong>{ch.label}</strong><small>{hasWork ? `${ch.points} pts` : 'not checked yet'}</small></div>
             </li>))}
         </ul>
       </div>}
@@ -964,7 +967,7 @@ export default function TagLab({ scenario }: { scenario?: ScenarioContext } = {}
       <div className="al-card">
         <h3>Workspace changes</h3>
         {container.tags.length + container.triggers.length + container.variables.length === 0
-          ? <p className="al-empty">Empty workspace. {mode === 'guided' ? 'Restore the guided starter above.' : 'Create your first trigger, then a tag.'}</p>
+          ? <p className="al-empty">Empty workspace. 'Create your first trigger, then a tag.'</p>
           : <ul className="tl-changes">
               {container.tags.map(t => <li key={t.id}>Tag — <strong>{t.name}</strong> ({tagTypeLabel(t.type)}){t.paused ? ' · paused' : ''}</li>)}
               {container.triggers.map(t => <li key={t.id}>Trigger — <strong>{t.name}</strong> ({triggerLabel(t.type)})</li>)}

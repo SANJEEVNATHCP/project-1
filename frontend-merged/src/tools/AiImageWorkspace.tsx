@@ -68,9 +68,12 @@ const EMPTY_WS: WS = {
 
 export default function AiImageWorkspace({ scenario }: { scenario?: ScenarioContext } = {}) {
   const actual = scenario?.mode === 'actual';
-  const base = actual ? EMPTY_WS : GUIDED;
+  const base = actual ? EMPTY_WS : { ...EMPTY_WS, mode: 'guided' };
   const [ws, setWs] = useState<WS>(() => {
-    try { return { ...base, ...JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('draft') : 'aiimage-draft') || '{}') }; }
+    try { const d = JSON.parse(localStorage.getItem(scenario ? scenario.storageKey('draft') : 'aiimage-draft') || '{}');
+      // Discard an untouched old guided starter saved as a draft.
+      if (!actual && d.prompt === GUIDED.prompt && d.subject === GUIDED.subject && !(d.gallery || []).length) return base;
+      return { ...base, ...d }; }
     catch { return base; }
   });
   const [generated, setGenerated] = useState(false);
@@ -108,7 +111,7 @@ export default function AiImageWorkspace({ scenario }: { scenario?: ScenarioCont
   }, [ws]);
   const copyrightHit = /mickey|disney|marvel|pokemon|harry potter|nike logo|celebrity face/i.test(ws.prompt);
   const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
-  useEffect(() => { reportRef.current?.({ workspace: ws, score }); }, [ws, score]);
+  useEffect(() => { reportRef.current?.({ workspace: ws, score: !actual && touched.size === 0 && !generated ? null : score }); }, [ws, score, actual, touched, generated]);
 
   // Auto-guide progress, read from real work — never a timer or checkbox.
   // Steps tick in order (each requires the previous), so the guide always
@@ -179,7 +182,7 @@ export default function AiImageWorkspace({ scenario }: { scenario?: ScenarioCont
     <div className="aiimage">
       <header className="topbar">
         <div className="brand"><span className="orb" /> ImageLab <span className="sim">SIMULATED · Module 10{scenario ? ` · ${scenario.business.name} (${scenario.business.category}, ${scenario.business.city})` : ''}</span></div>
-        {!actual && <div className="scorepill">Prompt score <strong>{score}</strong>/100</div>}
+        {!actual && <div className="scorepill">{touched.size || generated ? <>Prompt score <strong>{score}</strong>/100</> : 'No score yet — write your prompt first'}</div>}
       </header>
       <p className="sub">Imagine → grid → upscale / vary → gallery. Art is simulated SVG from prompt + seed, not a real image model.</p>
       <div className="warn">Copyright: never prompt copyrighted characters, brand logos, or a real person's face. Label saved images “AI-generated illustration”.
@@ -188,8 +191,9 @@ export default function AiImageWorkspace({ scenario }: { scenario?: ScenarioCont
       <div className="ai-layout"><div className="ai-main">
       {view === 'create' && <section id="ai-create" className="feed">
         <div className="feedhead"><span className="avatar">You</span><p><strong>/imagine</strong> {ws.prompt} <span className="params">--ar {ws.aspect} --seed {ws.seed} --style {ws.style || 'raw'} --v {ws.variations}</span></p></div>
+        {!actual && !generated && <p className="hint">Empty workspace — no images yet. Write subject, style, composition and aspect in Parameters below, then press ↑ Generate. Reference styles are in the Parameters menu.</p>}
         <div className="vars">
-          {Array.from({ length: ws.variations }, (_, i) => (
+          {(actual || generated ? Array.from({ length: ws.variations }, (_, i) => i) : []).map((i) => (
             <figure key={i} className={`var ${ws.selected_variation === i ? 'sel' : ''}`} onClick={() => set({ selected_variation: i })}>
               <SimulatedArt ws={ws} index={i} />
               <div className="actions">
@@ -241,7 +245,7 @@ export default function AiImageWorkspace({ scenario }: { scenario?: ScenarioCont
         <select aria-label="Active task" value={taskId} onChange={e => { setTaskId(Number(e.target.value)); setView('tasks'); }}>
           {TASKS.map(t => <option key={t.id} value={t.id}>{t.id}. {t.title} · {t.xp} XP{passed.includes(t.id) ? ' ✅' : ''}</option>)}
         </select></>}
-        {!actual && <div className="rail-stat">Prompt score <strong>{score}</strong>/100</div>}
+        {!actual && <div className="rail-stat">{touched.size || generated ? <>Prompt score <strong>{score}</strong>/100</> : 'Prompt score — after you write'}</div>}
         <div className="rail-stat">Gallery <strong>{ws.gallery.length}</strong> saved</div>
         <button className="primary" onClick={generate}>↑ Generate</button>
         <button className="ghost" onClick={saveToGallery}>Save selected</button>
@@ -278,7 +282,7 @@ export default function AiImageWorkspace({ scenario }: { scenario?: ScenarioCont
           </select>
           <button className="generate" onClick={generate} title="Generate variations">↑</button>
         </div>
-        <div className="chips"><span>--ar {ws.aspect}</span><span>--seed {ws.seed}</span><span>--style {ws.style || 'raw'}</span>{!actual && <span>{score >= 70 ? 'mastery prompt' : 'add detail / style / negative'}</span>}</div>
+        <div className="chips"><span>--ar {ws.aspect}</span><span>--seed {ws.seed}</span><span>--style {ws.style || 'raw'}</span>{!actual && touched.size > 0 && <span>{score >= 70 ? 'mastery prompt' : 'add detail / style / negative'}</span>}</div>
       </div>
     </div>
   );

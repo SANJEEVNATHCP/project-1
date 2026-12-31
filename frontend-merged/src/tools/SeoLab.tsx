@@ -88,8 +88,11 @@ const flawed = (): Record<string, PageState> => ({
   'size-guide': { title: 'Size Guide', meta: 'Size chart.', h1: 'Size Guide', target_keyword: 'how to choose kurti size', words: 320, internal_links: 1, image_alt: true, schema: false, faq: false },
   'coimbatore-store': { title: 'Store', meta: 'Visit us.', h1: 'Our Store', target_keyword: 'kurti shop in coimbatore', words: 120, internal_links: 1, image_alt: false, schema: false, faq: false },
 });
+// Guided: no keywords pre-selected and no fixes done. The flawed pages +
+// rankings are the existing site's data to analyse and fix — labelled as
+// such in the UI — not student work and not a practice score.
 const starter = (mode: 'guided' | 'independent'): Workspace => ({
-  mode, selected_keywords: ['kw-kavya', 'kw-kurti-coimbatore'], pages: flawed(),
+  mode, selected_keywords: [], pages: flawed(),
   technical: Object.fromEntries(TECHNICAL.map(t => [t.id, false])),
   aeo: Object.fromEntries(AEO.map(a => [a.id, false])),
   blackhat: Object.fromEntries(BLACKHAT.map(b => [b.id, false])), published: false,
@@ -199,6 +202,9 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
   const [toast, setToast] = useState('');
   const [auditRun, setAuditRun] = useState(false);
   const c = useMemo(() => compute(ws), [ws]);
+  const hasWork = ws.selected_keywords.length > 0 || ws.published
+    || c.techDone > 0 || c.aeoDone > 0
+    || JSON.stringify(ws.pages) !== JSON.stringify(flawed());
 
   useEffect(() => { localStorage.setItem(
     scenario ? scenario.storageKey('draft') : `seolab-${mode}`,
@@ -207,7 +213,7 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
   reportRef.current = scenario?.report;
   useEffect(() => { reportRef.current?.({
       workspace: scenario ? { ...ws, business: scenario.business } : ws,
-      score: c.score }); },
+      score: actual || hasWork ? c.score : null }); },
     [ws]); // eslint-disable-line
   // Auto-detect guide: tick from REAL state + sections actually visited.
   const [guideVisited, setGuideVisited] = useState<string[]>(['performance']);
@@ -221,7 +227,7 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
       auditRun && c.techDone >= 5,
       ws.published && guideVisited.includes('rankings')];
     emitScenarioProgress({ toolId: 'seolab', stepsDone: done,
-      detail: `${done.filter(Boolean).length}/5 done · keywords ${c.kws.length} · gap ${c.gap} · page score ${c.avgPage}/100 · technical ${c.techDone}/${TECHNICAL.length} · ${ws.published ? `published, ${c.top10} in top 10` : 'not published'}` });
+      detail: `${done.filter(Boolean).length}/5 done · keywords ${c.kws.length} · gap ${c.gap} · technical ${c.techDone}/${TECHNICAL.length} · ${ws.published ? `published, ${c.top10} in top 10` : 'not published'}` });
   }, [ws, guideVisited, auditRun, actual]); // eslint-disable-line
   useEffect(() => {
     if (!actual) api('/simulators/seolab/tasks/').then((d: any) => { if (d?.tasks) setTasks(d.tasks); }).catch(() => { /* local */ });
@@ -335,13 +341,13 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
 
           {section === 'performance' && <>
             <h1>Performance</h1>
-            <p className="seo-sub">Search results · Last 28 days · {scenario ? scenario.business.name : 'kavyaclothing.example'} (simulated)</p>
+            <p className="seo-sub">Existing site data to analyse — not your work yet · Search results · Last 28 days · {scenario ? scenario.business.name : 'kavyaclothing.example'} (simulated)</p>
             <div className="seo-kpis">
               <div className="kpi blue"><span>Total clicks</span><b>{c.clicks.toLocaleString('en-IN')}</b></div>
               <div className="kpi purple"><span>Total impressions</span><b>{impressions.toLocaleString('en-IN')}</b></div>
               <div className="kpi green"><span>Average CTR</span><b>{impressions ? (100 * c.clicks / impressions).toFixed(1) : 0}%</b></div>
               <div className="kpi orange"><span>Average position</span><b>{avgPos}</b></div>
-              {!actual && <div className="kpi"><span>SEO quality</span><b>{c.score}/100</b></div>}
+              {!actual && hasWork && <div className="kpi"><span>SEO quality</span><b>{c.score}/100</b></div>}
             </div>
             <div className="seo-card">
               <h3>Clicks trend {ws.published ? '(after publish)' : '(publish to grow)'}</h3>
@@ -398,9 +404,10 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
 
           {section === 'onpage' && <>
             <h1>On-Page SEO Editor</h1>
+            {!actual && <p className="seo-sub">These are the existing pages as found — data to fix, not work already done. Your edits start from here.</p>}
             <div className="seo-filters">{PAGES.map(pg =>
               <button key={pg.id} className={pageId === pg.id ? 'on' : ''} onClick={() => setPageId(pg.id)}>
-                {pg.label}{actual ? '' : ` · ${c.pageScores[pg.id]}`}</button>)}</div>
+                {pg.label}{actual || !hasWork ? '' : ` · ${c.pageScores[pg.id]}`}</button>)}</div>
             <div className="seo-grid2">
               <div className="seo-card">
                 <label>Target keyword
@@ -432,7 +439,7 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
                   <div className="serp-title">{page.title || 'Untitled page'}</div>
                   <div className="serp-meta">{page.meta || 'No meta description — Google will pick random text.'}</div>
                 </div>
-                {!actual && <div className="seo-card"><h3>Page score {c.pageScores[pageId]}/100</h3>
+                {!actual && <div className="seo-card"><h3>{hasWork ? `Page score ${c.pageScores[pageId]}/100` : 'Page checks — fix these'}</h3>
                   <ul className="seo-checks">{checks.map(x =>
                     <li key={x.label} className={x.ok ? 'ok' : 'bad'}>{x.ok ? '✅' : '❌'} {x.label}
                       {!x.ok && <span> — {x.hint}</span>}</li>)}</ul></div>}
@@ -493,7 +500,7 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
               <div className="kpi blue"><span>Est. clicks/month</span><b>{c.clicks.toLocaleString('en-IN')}</b></div>
               <div className="kpi green"><span>Keywords top 10</span><b>{c.top10}</b></div>
               <div className="kpi purple"><span>Keywords tracked</span><b>{c.rankings.length}</b></div>
-              {!actual && <div className="kpi orange"><span>SEO quality</span><b>{c.score}/100</b></div>}
+              {!actual && hasWork && <div className="kpi orange"><span>SEO quality</span><b>{c.score}/100</b></div>}
             </div>
             <div className="seo-card"><table className="seo-table">
               <thead><tr><th>Keyword</th><th>Volume</th><th>Old pos</th><th>New pos</th><th>Competitor</th><th>Est. clicks/mo</th></tr></thead>
@@ -542,8 +549,9 @@ export default function SeoLab({ scenario }: { scenario?: ScenarioContext } = {}
             <select value={mode} onChange={e => switchMode(e.target.value as any)}>
               <option value="guided">Guided</option><option value="independent">Independent</option>
             </select></>}
-            {!actual && <div className="score-ring">{c.score}<small>/100 SEO quality</small></div>}
-            {!actual && ([['Keywords', c.parts.keywords, 20], ['On-page', c.parts.on_page, 30],
+            {!actual && hasWork && <div className="score-ring">{c.score}<small>/100 SEO quality</small></div>}
+            {!actual && !hasWork && <p className="seo-sub">No score yet — select keywords and fix pages first.</p>}
+            {!actual && hasWork && ([['Keywords', c.parts.keywords, 20], ['On-page', c.parts.on_page, 30],
                ['Technical', c.parts.technical, 25], ['AEO/GEO', c.parts.aeo_geo, 15],
                ['Console', c.parts.console, 10]] as const).map(([label, v, max]) =>
               <div className="rubric" key={label}><span>{label} {v}/{max}</span>

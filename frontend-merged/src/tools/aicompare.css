@@ -72,7 +72,7 @@
 .aicompare .cmp-rail select{width:100%}
 .aicompare .rail-stat{background:#fff;border:1px solid #eef0f4;border-radius:12px;padding:10px 12px;font-size:13px;color:#4b5563}
 .aicompare .rail-msg{color:#6d28d9;font-weight:700;font-size:13px;margin:0}
-@media(max-width:900px){.aicompare .cmp-layout{grid-template-columns:1fr}.aicompare .cmp-rail{position:static;order:-1;margin:16px 20px 0}}
+@media(max-width:900px){.aicompare .cmp-layout{grid-template-columns:1fr}.aicompare .cmp-rail{position:static;order:1;margin:16px 20px 0}}
 .aicompare .cmp-menu-label{font-size:12px;font-weight:700;color:#6d6785}
 .aicompare .cmp-menu{display:flex;flex-direction:column;gap:4px}
 .aicompare .cmp-menu button{width:100%;text-align:left;background:transparent;color:#211d33;border:0;border-radius:10px;padding:10px 12px;font:inherit;cursor:pointer}

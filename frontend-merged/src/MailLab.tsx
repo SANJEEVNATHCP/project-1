@@ -100,6 +100,11 @@ function emptyWorkspace(mode: Mode): Workspace {
     whatsapp: { template_name: '', category: 'marketing', body: '', segment_id: 'engaged_30d', opt_in_confirmed: false, approval_requested: false, greeting: '', away_message: '', quick_replies: [] },
   };
 }
+function guidedFresh(): Workspace {
+  const ws = emptyWorkspace('guided');
+  ws.campaign.from_name = 'Kavya Clothing'; // brief identity only
+  return ws;
+}
 function guidedWorkspace(): Workspace {
   const ws = emptyWorkspace('guided');
   ws.form = { lead_magnet: 'Free Festive Kurti Style Guide (PDF)', fields: ['email', 'first_name'], double_opt_in: true, consent_text: 'Yes, email me offers and style tips. Unsubscribe anytime.', consent_checkbox_preticked: false };
@@ -187,7 +192,7 @@ function simulateCampaign(ws: Workspace, subjectOverride?: string) {
   const camp = ws.campaign;
   const seg = resolveSegment(camp.segment_id, ws.segments);
   const sq = subjectQuality(subjectOverride ?? camp.subject, camp.preheader);
-  let sent = seg.size;
+  let sent = (subjectOverride ?? camp.subject).trim() ? seg.size : 0;
   if (ws.audience.sunset_inactive && seg.id === 'all') sent = Math.round(sent * 0.72);
   let bounceRate = ws.audience.hygiene_cleaned ? 0.008 : 0.035;
   if (ws.audience.imported_bought_list) bounceRate = 0.12;
@@ -493,7 +498,7 @@ export default function MailLab({ scenario }: { scenario?: ScenarioContext } = {
   const [view, setView] = useState<View>('dashboard');
   const [mode, setMode] = useState<Mode>(actual ? 'independent' : 'guided');
   const freshWs = (): Workspace => {
-    if (!actual) return guidedWorkspace();
+    if (!actual) return guidedFresh();
     const w = emptyWorkspace('independent');
     w.campaign.from_name = scenario!.business.name;
     return w;
@@ -515,6 +520,10 @@ export default function MailLab({ scenario }: { scenario?: ScenarioContext } = {
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('mobile');
   const [serverSim, setServerSim] = useState<any>(null);
   const sim = useMemo(() => simulate(ws), [ws]);
+  const hasWork = !!ws.campaign.subject.trim() || ws.campaign.blocks.length > 0
+    || ws.segments.length > 0 || ws.flows.length > 0
+    || !!ws.form.lead_magnet.trim() || ws.deliverability.spf
+    || ws.deliverability.dkim || ws.deliverability.dmarc;
   /* Auto-guide interaction proof: the guided starter pre-fills the form,
      subject, blocks and send time, so state alone must not tick a step.
      We record which areas the student actually touched/visited (persisted
@@ -553,7 +562,8 @@ export default function MailLab({ scenario }: { scenario?: ScenarioContext } = {
     try { localStorage.setItem(scenario ? scenario.storageKey('draft') : `maillab-draft-${mode}`, JSON.stringify(ws)); } catch { /* ignore */ }
   }, [ws, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const reportRef = useRef(scenario?.report); reportRef.current = scenario?.report;
-  useEffect(() => { reportRef.current?.({ workspace: ws, score: sim.rub.total }); }, [ws, sim.rub.total]);
+  useEffect(() => { reportRef.current?.({ workspace: ws,
+    score: actual || hasWork ? sim.rub.total : null }); }, [ws, sim.rub.total]);
   // Auto-detect guide (guided only): the student performs each step, this
   // reads the real workspace + touched areas, ticks it and the guide shows
   // the next step. Starter pre-fills alone tick nothing: step 1 needs a
@@ -634,8 +644,8 @@ export default function MailLab({ scenario }: { scenario?: ScenarioContext } = {
     setMode(m); setActiveTask(null); setGrade(null);
     try {
       const saved = localStorage.getItem(`maillab-draft-${m}`);
-      setWs(saved ? JSON.parse(saved) : m === 'guided' ? guidedWorkspace() : emptyWorkspace('independent'));
-    } catch { setWs(m === 'guided' ? guidedWorkspace() : emptyWorkspace('independent')); }
+      setWs(saved ? JSON.parse(saved) : m === 'guided' ? guidedFresh() : emptyWorkspace('independent'));
+    } catch { setWs(m === 'guided' ? guidedFresh() : emptyWorkspace('independent')); }
   };
   const isPassed = (t: TaskDef) => !!(t.passed || passedLocal[t.id]);
   const isUnlocked = (t: TaskDef) => t.id === 1 || isPassed(tasks.find(x => x.id === t.id - 1) || LOCAL_TASKS[t.id - 2]);
@@ -737,8 +747,8 @@ export default function MailLab({ scenario }: { scenario?: ScenarioContext } = {
             </ul>
           </div>
           {!actual && <div className="ml-nav-score">
-            <small>Rubric score</small><strong>{sim.rub.total}/100</strong>
-            <div className="ml-bar"><i style={{ width: `${sim.rub.total}%` }} /></div>
+            <small>Rubric score</small><strong>{hasWork ? `${sim.rub.total}/100` : '—'}</strong>
+            <div className="ml-bar"><i style={{ width: `${hasWork ? sim.rub.total : 0}%` }} /></div>
             <small>{sim.crit.length ? `${sim.crit.length} critical failure(s)` : sim.mastery ? 'Mastery ✓' : 'Mastery needs 70+ & zero criticals'}</small>
           </div>}
         </nav>

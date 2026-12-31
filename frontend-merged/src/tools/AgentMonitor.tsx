@@ -3,7 +3,7 @@ import { api, post } from '../api';
 import './agentmonitor.css';
 import { emitScenarioProgress, type ScenarioContext } from '../scenario-contract';
 
-/* AgentMonitor — Module 17, tool 27. LangSmith-style observability:
+/* AgentMonitor — Module 14C, tool 27. LangSmith-style observability:
    runs, traces, latency, cost, errors, retries, alerts. SIMULATED. */
 type Run = any; type Task = any;
 const AGENTS = [
@@ -62,12 +62,12 @@ export default function AgentMonitor({ scenario }: { scenario?: ScenarioContext 
   const [verifyMsg, setVerifyMsg] = useState('');
   const markGuide = (patch: Partial<typeof guide>) => setGuide(g => ({ ...g, ...patch }));
   const [ws, setWs] = useState<any>(() => {
-    const fresh = actual
-      ? { answers: {}, alerts: { error_rate_pct: 0, latency_p95_ms: 0, daily_cost_inr: 0, channel: '' },
-          retry: { max_retries: 0, backoff: 'none' }, incident_note: '' }
-      : { answers: {}, alerts: { error_rate_pct: 5, latency_p95_ms: 8000, daily_cost_inr: 500, channel: 'whatsapp' },
-          retry: { max_retries: 3, backoff: 'exponential' }, incident_note: '' };
-    try { return JSON.parse(localStorage.getItem(draftKey || 'agentmonitor-ws') || '') || fresh; }
+    const fresh = { answers: {}, alerts: { error_rate_pct: 0, latency_p95_ms: 0, daily_cost_inr: 0, channel: '' },
+          retry: { max_retries: 0, backoff: actual ? 'none' : '' }, incident_note: '' };
+    try { const d = JSON.parse(localStorage.getItem(draftKey || 'agentmonitor-ws') || '');
+      if (!actual && d && !Object.keys(d.answers || {}).length && d.alerts?.error_rate_pct === 5
+        && d.alerts?.latency_p95_ms === 8000 && !d.incident_note) return fresh;
+      return d || fresh; }
     catch { return fresh; }
   });
   useEffect(() => { localStorage.setItem(draftKey || 'agentmonitor-ws', JSON.stringify(ws)); }, [ws, draftKey]);
@@ -180,7 +180,7 @@ export default function AgentMonitor({ scenario }: { scenario?: ScenarioContext 
         <label>Daily cost alert ₹<input type="number" value={ws.alerts.daily_cost_inr} onChange={e => setAlert('daily_cost_inr', +e.target.value)} /></label>
         <label>Escalation channel<select value={ws.alerts.channel} onChange={e => setAlert('channel', e.target.value)}><option value="">Select…</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option><option value="slack">Slack</option></select></label>
         <label>Max retries<input type="number" value={ws.retry.max_retries} onChange={e => setRetry('max_retries', +e.target.value)} /></label>
-        <label>Backoff<select value={ws.retry.backoff} onChange={e => setRetry('backoff', e.target.value)}><option value="exponential">Exponential</option><option value="fixed">Fixed</option><option value="none">None</option></select></label>
+        <label>Backoff<select value={ws.retry.backoff} onChange={e => setRetry('backoff', e.target.value)}>{!ws.retry.backoff&&<option value="">Select…</option>}<option value="exponential">Exponential</option><option value="fixed">Fixed</option><option value="none">None</option></select></label>
         <label className="am-wide">Incident note<textarea value={ws.incident_note} onChange={e => setNote(e.target.value)} placeholder="Cause + action + owner…" /></label></>}
     </div>
   );
@@ -188,7 +188,7 @@ export default function AgentMonitor({ scenario }: { scenario?: ScenarioContext 
   return (
     <div className="am-root">
       <header className="am-head">
-        <div><h2>◈ AgentMonitor</h2><p>Module 17 · Tool 27 · AI Agent Monitoring & Execution Logs · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing'}</p></div>
+        <div><h2>◈ AgentMonitor</h2><p>Module 14C · Tool 27 · AI Agent Monitoring & Execution Logs · {scenario ? `${scenario.business.name} · ${scenario.business.city} · ${scenario.business.category}` : 'Kavya Clothing'}</p></div>
         <span className="am-badge">SIMULATED</span>
       </header>
       <div className="am-layout">
@@ -200,7 +200,7 @@ export default function AgentMonitor({ scenario }: { scenario?: ScenarioContext 
               <div><b>₹{totalCost}</b><span>Total cost</span></div>
               <div><b>{runs.reduce((s, r) => s + r.retries, 0)}</b><span>Retries</span></div>
             </div>
-            <h3>Agents — error rate / p95 latency / cost</h3>
+            <p className="am-note">Reference run data to analyse (simulated). Your answers, alert thresholds and recovery plan start empty.</p><h3>Agents — error rate / p95 latency / cost</h3>
             <table className="am-table"><thead><tr><th>Agent</th><th>Model</th><th>Runs</th><th>Error %</th><th>p95</th><th>Tokens</th><th>Cost ₹</th><th>Retries</th></tr></thead>
               <tbody>{agg.map(a => <tr key={a.id} className={a.error_rate > 20 ? 'am-rowbad' : ''}><td>{a.name}</td><td className="am-mono">{a.model}</td><td>{a.runs}</td><td>{a.error_rate}%</td><td>{a.p95}ms</td><td>{a.tokens.toLocaleString()}</td><td>{a.cost}</td><td>{a.retries}</td></tr>)}</tbody></table>
             {agg.map(a => <div key={a.id} className="am-bar"><span>{a.name}</span><div><i style={{ width: `${Math.min(100, a.error_rate * 2)}%` }} /></div><b>{a.error_rate}% err</b></div>)}
@@ -238,14 +238,15 @@ export default function AgentMonitor({ scenario }: { scenario?: ScenarioContext 
               <label>Daily cost &gt; ₹<input type="number" value={ws.alerts.daily_cost_inr} onChange={e => setAlert('daily_cost_inr', +e.target.value)} /></label>
             </div>
             <h3>Triggered now</h3>
-            {agg.filter(a => a.error_rate > ws.alerts.error_rate_pct || a.p95 > ws.alerts.latency_p95_ms)
+            {!actual && !alertsValid && <p className="am-note">Set your three thresholds above first — triggered agents appear after that.</p>}
+            {(actual || alertsValid) && agg.filter(a => a.error_rate > ws.alerts.error_rate_pct || a.p95 > ws.alerts.latency_p95_ms)
               .map(a => <p key={a.id} className="am-alert">⚠ {a.name}: {a.error_rate}% errors, p95 {a.p95}ms</p>)}
-            {totalCost > ws.alerts.daily_cost_inr && <p className="am-alert">⚠ Cost ₹{totalCost} exceeds ₹{ws.alerts.daily_cost_inr}/day</p>}
+            {(actual || alertsValid) && totalCost > ws.alerts.daily_cost_inr && <p className="am-alert">⚠ Cost ₹{totalCost} exceeds ₹{ws.alerts.daily_cost_inr}/day</p>}
             <h3>Recovery plan — verify</h3>
             <div className="am-form">
               <label>Escalation channel<select value={ws.alerts.channel} onChange={e => setAlert('channel', e.target.value)}><option value="">Select…</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option><option value="slack">Slack</option></select></label>
               <label>Max retries<input type="number" value={ws.retry.max_retries} onChange={e => setRetry('max_retries', +e.target.value)} /></label>
-              <label>Backoff<select value={ws.retry.backoff} onChange={e => setRetry('backoff', e.target.value)}><option value="exponential">Exponential</option><option value="fixed">Fixed</option><option value="none">None</option></select></label>
+              <label>Backoff<select value={ws.retry.backoff} onChange={e => setRetry('backoff', e.target.value)}>{!ws.retry.backoff&&<option value="">Select…</option>}<option value="exponential">Exponential</option><option value="fixed">Fixed</option><option value="none">None</option></select></label>
               <label className="am-wide">Incident note<textarea value={ws.incident_note} onChange={e => setNote(e.target.value)} placeholder="Cause + action + owner…" /></label>
             </div>
             <button className="am-primary" onClick={verifyRecovery}>Verify recovery</button>

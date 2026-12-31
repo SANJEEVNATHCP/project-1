@@ -199,7 +199,7 @@ export default function PosterTeach({ scenario }: { scenario?: ScenarioContext }
     emitScenarioProgress({
       toolId: 'posterteach',
       stepsDone,
-      detail: `${stepsDone.filter(Boolean).length}/5 steps · elements tapped ${Math.min(elementsTapped.size, 2)}/2 · rule of thirds ${thirdsSeen ? 'seen' : 'not yet'} · sliders moved ${Math.min(slidersTouched.size, 2)}/2 · contrast ${ratio.toFixed(2)}:1 · sizes ${visited.has('sizes') ? 'seen' : 'not yet'} · checklist ${doneCount}/${CHECKLIST.length}`,
+      detail: `${stepsDone.filter(Boolean).length}/5 steps · elements tapped ${Math.min(elementsTapped.size, 2)}/2 · rule of thirds ${thirdsSeen ? 'seen' : 'not yet'} · sliders moved ${Math.min(slidersTouched.size, 2)}/2 · contrast ${contrastTouched ? ratio.toFixed(2) + ':1' : 'not checked yet'} · sizes ${visited.has('sizes') ? 'seen' : 'not yet'} · checklist ${doneCount}/${CHECKLIST.length}`,
     });
   }, [scenario?.mode, visited, notesTouched, thirdsSeen, elementsTapped,
     slidersTouched, headSize, headWeight, contrastTouched, ratio, doneCount]);

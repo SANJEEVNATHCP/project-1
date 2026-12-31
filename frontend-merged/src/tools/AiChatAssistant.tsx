@@ -64,15 +64,18 @@ export default function AiChatAssistant({ scenario }: { scenario?: ScenarioConte
   const draft0 = (() => { try { return scenario ? JSON.parse(localStorage.getItem(scenario.storageKey('draft')) || 'null') : null; } catch { return null; } })();
   const defaultSystem = actual
     ? `You are an expert digital marketer for ${scenario!.business.name}, a ${scenario!.business.category} business in ${scenario!.business.city}. Write clear, honest copy. Never invent prices or statistics.`
-    : DEFAULT_SYSTEM;
-  const [model, setModel] = useState(draft0?.model || 'balanced');
+    : '';
+  // Guided starts empty: no model picked, no system prompt written.
+  // A restored draft only counts where it differs from the old starter.
+  const draftMessages: Msg[] = draft0?.messages || [];
+  const [model, setModel] = useState(draftMessages.length ? (draft0?.model || '') : (draft0?.model && draft0.model !== 'balanced' ? draft0.model : ''));
   const [temperature, setTemperature] = useState(draft0?.temperature ?? 0.7);
-  const [systemPrompt, setSystemPrompt] = useState(draft0?.system_prompt ?? defaultSystem);
+  const [systemPrompt, setSystemPrompt] = useState(draft0?.system_prompt && draft0.system_prompt !== DEFAULT_SYSTEM ? draft0.system_prompt : defaultSystem);
   // Auto-guide interaction flags: starter defaults (balanced model +
   // prefilled system prompt) must NOT pre-complete step 1. A restored
   // draft that differs from the defaults is evidence of earlier work.
   const [modelTouched, setModelTouched] = useState(!!(draft0?.model && draft0.model !== 'balanced'));
-  const [systemTouched, setSystemTouched] = useState(!!(draft0?.system_prompt && draft0.system_prompt !== defaultSystem));
+  const [systemTouched, setSystemTouched] = useState(!!(draft0?.system_prompt && draft0.system_prompt !== defaultSystem && draft0.system_prompt !== DEFAULT_SYSTEM));
   const [templateUsed, setTemplateUsed] = useState(!actual && !!draft0?.last_template_id);
   const [refinedDone, setRefinedDone] = useState(() => {
     const m: Msg[] = draft0?.messages || [];
@@ -139,13 +142,14 @@ export default function AiChatAssistant({ scenario }: { scenario?: ScenarioConte
   // refined (2nd send + 2nd reply)  4 fact-checked an existing reply
   // 5 best version saved/exported after a reply existed.
   useEffect(() => {
-    const stepsDone = [
+    const raw = [
       modelTouched && systemTouched && !!model && systemPrompt.trim().length >= 20,
       templateUsed,
       refinedDone || (userCount >= 2 && replyCount >= 2),
       factCheckedDone,
       savedBest,
     ];
+    const stepsDone = raw.map((d, i) => d && raw.slice(0, i).every(Boolean));
     const progress = {
       toolId: 'aichat',
       stepsDone,
@@ -247,7 +251,7 @@ export default function AiChatAssistant({ scenario }: { scenario?: ScenarioConte
   const task = tasks.find(t => t.id === activeTask) || tasks[0];
   const checks = checklist(activeTask);
 
-  const modelName = MODELS.find(m => m.id === model)?.name || model;
+  const modelName = MODELS.find(m => m.id === model)?.name || 'no model picked yet';
   return (
     <div className={`aichat ${theme} ${sidebarOpen ? '' : 'collapsed'}`}>
       <aside className="cg-sidebar">
@@ -260,7 +264,7 @@ export default function AiChatAssistant({ scenario }: { scenario?: ScenarioConte
         </button>
         {!actual && <button className="cg-nav" onClick={() => setPanel(panel === 'tasks' ? 'none' : 'tasks')}><span>🎓</span> Mini tasks (5)</button>}
         <button className="cg-nav" onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}><span>⚙</span> Settings</button>
-        {!actual && <><div className="cg-side-label">Templates</div>
+        {!actual && <><div className="cg-side-label">Reference templates — pick one to use</div>
         {TEMPLATES.map(t => (
           <button key={t.id} className={`cg-nav small ${templateId === t.id ? 'active' : ''}`} onClick={() => useTemplate(t)}>{t.name}</button>
         ))}</>}
@@ -284,6 +288,7 @@ export default function AiChatAssistant({ scenario }: { scenario?: ScenarioConte
         <header className="cg-topbar">
           <div className="cg-model-wrap">
             <select aria-label="Model" value={model} onChange={e => pickModel(e.target.value)}>
+              {!model && <option value="">Pick a model…</option>}
               {MODELS.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
             <span className="cg-model-sub">{MODELS.find(m => m.id === model)?.best_for}</span>
@@ -357,6 +362,7 @@ export default function AiChatAssistant({ scenario }: { scenario?: ScenarioConte
             <div>
               <label>Model</label>
               <select value={model} onChange={e => pickModel(e.target.value)}>
+                {!model && <option value="">Pick a model…</option>}
                 {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} — {m.best_for}</option>)}
               </select>
               {!actual && <><label>Template</label>
@@ -371,13 +377,14 @@ export default function AiChatAssistant({ scenario }: { scenario?: ScenarioConte
             <div>
               <label>Model</label>
               <select value={model} onChange={e => pickModel(e.target.value)}>
+                {!model && <option value="">Pick a model…</option>}
                 {MODELS.map(m => <option key={m.id} value={m.id}>{m.name} — {m.best_for}</option>)}
               </select>
               <label>Temperature: {temperature.toFixed(1)} {temperature <= 0.3 ? '(focused)' : temperature >= 1.1 ? '(creative/risky)' : '(balanced)'}</label>
               <input type="range" min={0} max={1.5} step={0.1} value={temperature}
                 onChange={e => setTemperature(Number(e.target.value))} style={{ width: '100%' }} />
               <label>System prompt (role + brand + rules)</label>
-              <textarea rows={6} value={systemPrompt} onChange={e => editSystemPrompt(e.target.value)} />
+              <textarea rows={6} value={systemPrompt} placeholder={actual ? '' : 'Write it yourself: You are a … for Kavya Clothing. Rules: …'} onChange={e => editSystemPrompt(e.target.value)} />
               <p className="stat">Tokens used: <b>{tokens}</b> · Est. cost: <b>₹{cost.toFixed(4)}</b></p>
               <div className="warn">⚠ <b>Responsible AI:</b> AI can invent facts — fact-check before use. No fake reviews or copied copyrighted text.</div>
             </div>
