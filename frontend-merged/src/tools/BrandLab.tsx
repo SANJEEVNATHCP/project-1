@@ -241,7 +241,8 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
             onClick={() => go('dashboard')}>🏠 Module Dashboard</button>
           <p className="bl-side-title">Practical stages</p>
           {STAGES.map((s, i) => (
-            <button key={s.id} type="button"
+            <button key={s.id} type="button" data-guide={`brandlab-stage-${s.id}`}
+              data-guide-label={`Open stage ${s.id}`}
               className={stage === s.id ? 'bl-menu on' : 'bl-menu'}
               onClick={() => go(s.id)}>
               <span>{!actual && (completed.includes(s.id) || progress[i] >= 80) ? '✅ ' : ''}{s.label}</span>
@@ -274,7 +275,8 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
                 feedback and a new retry scenario. 80%+ unlocks Module 2:
                 Website &amp; Landing Page Development.</p></>}
               <div className="bl-actions">
-                <button type="button" className="bl-primary"
+                <button type="button" className="bl-primary" data-guide="brandlab-start"
+                  data-guide-label="Start your first mission here"
                   onClick={() => go(completed.length && overall < 100
                     ? (Math.min(5, completed.length + 1) as StageId) : 1)}>
                   {overall > 0 ? '▶ Save & Continue' : '▶ Start Stage 1'}</button>
@@ -344,7 +346,8 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
               <h2>📊 Adaptive Assessment Results</h2>
               {busy && <p>Assessing your practical work…</p>}
               {err && <div className="bl-crit"><p>{err}</p>
-                <button type="button" className="bl-primary" onClick={runAssessment}>
+                <button type="button" className="bl-primary" data-guide="brandlab-start"
+                  data-guide-label="Start your first mission here" onClick={runAssessment}>
                   Retry assessment</button></div>}
               {a && !busy && (<>
                 <div className="bl-kpis">
@@ -389,7 +392,8 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
                     <p>{a.retry_scenario.brief}</p>
                     <p>{a.retry_scenario.instruction}</p>
                     <div className="bl-actions">
-                      <button type="button" className="bl-primary" onClick={startRetry}>
+                      <button type="button" className="bl-primary" data-guide="brandlab-start"
+                  data-guide-label="Start your first mission here" onClick={startRetry}>
                         ↻ Start retry scenario</button>
                       <button type="button" onClick={() => go(1)}>
                         Improve current attempt</button>
@@ -412,7 +416,8 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
         <aside className="bl-side">
           <p className="bl-side-title">Module 1 summary</p>
           {STAGES.map((s, i) => (
-            <button key={s.id} type="button"
+            <button key={s.id} type="button" data-guide={`brandlab-stage-${s.id}`}
+              data-guide-label={`Open stage ${s.id}`}
               className={stage === s.id ? 'bl-menu on' : 'bl-menu'}
               onClick={() => go(s.id)}>{s.label}{actual ? '' : ` — ${progress[i]}%`}</button>))}
           <button type="button"

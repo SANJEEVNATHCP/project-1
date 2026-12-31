@@ -1,5 +1,6 @@
 import { cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import './scenarioflow.css';
+import GameGuide, { type GameMission } from './GameGuide';
 import { post } from './api';
 import { SCENARIO_PROGRESS_EVENT, type ScenarioBusiness, type ScenarioContext, type ScenarioMode, type ScenarioProgress, type ScenarioReport } from './scenario-contract';
 
@@ -738,6 +739,53 @@ export const SIMULATORS: SimInfo[] = [
   }
 ];
 
+
+const BRANDLAB_MISSIONS: GameMission[] = [
+  { title: 'Create Your Business', speech: "Hi! I'm Milo. Let's create your business profile first!", hint: 'Fill the business profile form, then Save.', xp: 50, badge: 'Business Founder' },
+  { title: 'Find Your Competitors', speech: "Now let's discover who your competitors are!", hint: 'Search, open profiles, select 3 competitors and write comparison notes.', xp: 60, badge: 'Competitor Hunter' },
+  { title: 'Discover Your Customers', speech: "Let's ask your customers what they really want!", hint: 'Build the survey, publish it, then read the responses and insights.', xp: 70, badge: 'Customer Listener' },
+  { title: 'Create Your Buyer Persona', speech: 'Time to meet your ideal customer!', hint: 'Generate the persona from your research, edit it, then save.', xp: 80, badge: 'Persona Creator' },
+  { title: 'Set Your Marketing Goals', speech: "Last mission — let's set goals you can measure!", hint: 'One objective, a measurable target, and 2 or more KPIs.', xp: 120, badge: 'Goal Setter' },
+];
+const BRANDLAB_HIGHLIGHTS: string[][] = [
+  ['[data-guide="business-name"]', '[data-guide="brandlab-business-form"]', '[data-guide="brandlab-stage-1"]', '[data-guide="brandlab-start"]'],
+  ['[data-guide="competitor-search-box"]', '[data-guide="brandlab-competitor-search"]', '[data-guide="brandlab-stage-2"]'],
+  ['[data-guide="survey-add-multiple"]', '[data-guide="brandlab-survey"]', '[data-guide="brandlab-stage-3"]'],
+  ['[data-guide="persona-generate"]', '[data-guide="brandlab-persona"]', '[data-guide="brandlab-stage-4"]'],
+  ['[data-guide="objective-text"]', '[data-guide="brandlab-objectives"]', '[data-guide="brandlab-stage-5"]'],
+];
+const GENERIC_HIGHLIGHTS = ['.sf-tool [data-guide]', '.sf-tool input:not([type="hidden"])', '.sf-tool select', '.sf-tool textarea', '.sf-tool button', '.sf-tool'];
+const SPEECH_OPENERS = ["Hi! I'm Milo. Let's start your first mission!", 'Great work! Next mission — you can do this!', 'You are on a roll! Here is the next one.', 'Almost there. Keep going!', 'Final mission — finish strong!'];
+
+function missionsFor(sim: SimInfo): GameMission[] {
+  if (sim.id === 'brandlab') return BRANDLAB_MISSIONS;
+  return sim.steps.map((step, i) => ({
+    title: step.length <= 42 ? step : step.slice(0, 40).trimEnd() + '…',
+    speech: SPEECH_OPENERS[Math.min(i, SPEECH_OPENERS.length - 1)],
+    hint: step,
+    xp: 50,
+    badge: `${sim.label} Mission ${i + 1}`,
+  }));
+}
+
+/** Pick the first highlight candidate that exists in the workspace right now. */
+function useHighlightSelector(candidates: string[], active: boolean): string | undefined {
+  const [selector, setSelector] = useState<string | undefined>(undefined);
+  const key = candidates.join('|');
+  useEffect(() => {
+    if (!active) { setSelector(undefined); return; }
+    const pick = () => {
+      const found = candidates.find(c => document.querySelector(c));
+      setSelector(prev => (prev === found ? prev : found));
+    };
+    pick();
+    const t = window.setInterval(pick, 700);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, active]);
+  return selector;
+}
+
 type Stage = 'practice-brief' | 'guided' | 'actual-brief' | 'actual' | 'done';
 
 interface AttemptResult {
@@ -773,6 +821,12 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [failVisible, setFailVisible] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [manualReady, setManualReady] = useState(false);
+  useEffect(() => {
+    if (stage !== 'guided') { setManualReady(false); return; }
+    const t = window.setTimeout(() => setManualReady(true), 3000);
+    return () => window.clearTimeout(t);
+  }, [stage, attemptId]);
 
   const report = useCallback((r: ScenarioReport) => {
     latestReportRef.current = r;
@@ -817,6 +871,12 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
   const autoStep = autoGuide
     ? Math.min(steps.length - 1, Math.max(0, effectiveDone.findIndex(d => !d) === -1 ? steps.length - 1 : effectiveDone.findIndex(d => !d)))
     : step;
+
+  const missions = useMemo(() => missionsFor(sim), [sim]);
+  const highlightCandidates = sim.id === 'brandlab'
+    ? (BRANDLAB_HIGHLIGHTS[autoStep] ?? GENERIC_HIGHLIGHTS)
+    : GENERIC_HIGHLIGHTS;
+  const highlightSelector = useHighlightSelector(highlightCandidates, stage === 'guided' && !allChecked);
 
   function resetReport() {
     latestReportRef.current = null;
@@ -879,7 +939,7 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
     const practice = stage === 'practice-brief';
     const business = practice ? sim.practiceBusiness : sim.actualBusiness;
     return (
-      <div className="sf-wrap">
+      <div className={`sf-wrap ${practice ? 'sf-wrap-welcome' : ''}`}>
         <div className="sf-card">
           <div className="sf-kicker">{sim.module} · {sim.label} · SIMULATED</div>
           <h2>{teachingOnly ? '📘 Teaching Scenario' : practice ? '📘 Practice Scenario' : '🎯 Actual Scenario'}</h2>
@@ -899,6 +959,14 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
             </button>
           </div>
         </div>
+        {practice && (
+          <GameGuide
+            moduleLabel={`${sim.module} · ${sim.label}`}
+            missions={missions}
+            stepsDone={steps.map(() => false)}
+            detail="Tap Next and Milo will guide you mission by mission."
+          />
+        )}
       </div>
     );
   }
@@ -996,37 +1064,24 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
 
       <div className="sf-tool" key={`${stage}:${attemptId}`}>{toolChild}</div>
       {guided && (
-        <aside className="sf-guide" aria-live="polite">
-          <h3>🧭 Guide — Step {autoStep + 1} of {steps.length}</h3>
-          {allChecked
-            ? <p className="sf-step sf-step-done">✅ All steps done. Now press “Complete Practice” above.</p>
-            : <p className="sf-step">👉 Now do this: {steps[autoStep]}</p>}
-          {autoGuide
-            ? <p className="sf-guidehint sf-waiting">{allChecked
-                ? 'Guide detected every step from your work.'
-                : '⏳ Waiting for you to perform it — the guide reads your work and moves to the next step automatically. No checkbox to tick.'}
-                {autoDetail ? <><br />{autoDetail}</> : null}</p>
-            : <p className="sf-guidehint">Perform the step in the tool, then tick it below.</p>}
-          {latestReport?.score != null && <p className="sf-score">Latest practice score: <strong>{latestReport.score}</strong></p>}
-          <ol className="sf-steplist">
-            {steps.map((s, i) => (
-              <li key={i} className={`${i === autoStep && !allChecked ? 'active' : ''} ${effectiveDone[i] ? 'done' : ''}`}>
-                {autoGuide
-                  ? <span className="sf-steprow"><span className="sf-stepmark">{effectiveDone[i] ? '✅' : i === autoStep ? '👉' : '○'}</span><span>{s}</span></span>
-                  : <label><input type="checkbox" checked={!!checked[i]} onChange={() => { const c = [...checked]; c[i] = !c[i]; setChecked(c); }} /> <span>{s}</span></label>}
-              </li>))}
-          </ol>
-          <p className="sf-guidehint">{checkedCount}/{steps.length} steps {autoGuide ? 'detected done' : 'checked'}{allChecked ? ' — ready to continue.' : '.'}</p>
-          {!autoGuide && (
-          <div className="sf-actions">
-            <button disabled={step === 0} onClick={() => setStep(step - 1)}>← Back</button>
-            {step < steps.length - 1
-              ? <button className="sf-primary" onClick={() => { const c = [...checked]; c[step] = true; setChecked(c); setStep(step + 1); }}>Done, Next Step →</button>
-              : (teachingOnly
-                ? <button className="sf-primary" disabled={!allChecked} onClick={() => setStage('done')}>Finish teaching</button>
-                : <button className="sf-primary" disabled={!allChecked} onClick={() => setStage('actual-brief')}>Finish Practice →</button>)}
-          </div>)}
-        </aside>
+        <>
+          <GameGuide
+            moduleLabel={`${sim.module} · ${sim.label}`}
+            missions={missions}
+            stepsDone={effectiveDone}
+            currentMissionIndex={autoStep}
+            detail={autoGuide ? autoDetail : undefined}
+            highlightSelector={highlightSelector}
+          />
+          {!autoGuide && manualReady && !allChecked && (
+            <button
+              className="sf-manual-done"
+              onClick={() => { const c = [...checked]; c[autoStep] = true; setChecked(c); if (step < steps.length - 1) setStep(step + 1); }}
+            >
+              ✓ I performed this mission
+            </button>
+          )}
+        </>
       )}
     </div>
   );

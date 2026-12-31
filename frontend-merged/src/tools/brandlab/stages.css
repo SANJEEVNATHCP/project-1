@@ -12,3 +12,6 @@
 .bl-msg{max-width:82%;padding:13px 16px;border-radius:18px;margin:10px 0;white-space:pre-wrap;line-height:1.55}.bl-msg.user{background:#303030;margin-left:auto}.bl-msg.ai{background:#2a2a2a}
 .bl-persona{background:#fff;color:#172033;border-radius:14px;padding:16px}
 .bl-kpi{display:flex;gap:8px;align-items:end}.bl-kpi>*{flex:1}
+/* BrandLab guide targets: keep highlighted fields fully usable/visible */
+.bl-stage [data-guide]{scroll-margin:120px 24px}
+.bl-stage .guide-highlight,.bl-stage [data-guide-active="true"]{background:#fffdf2}

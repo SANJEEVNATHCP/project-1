@@ -56,3 +56,60 @@
 .sf-guide .sf-score{color:#2c7a3f!important}
 .sf-guide button{color:#16213d!important;background:#fff!important}
 .sf-guide button.sf-primary{color:#fff!important;background:#5b5bd6!important}
+
+/* === Game guide highlight targets (Parallel B) ===
+   Contract: mascot/guide adds .guide-highlight (alias .sf-guide-highlight)
+   or data-guide-active="true" to the element with data-guide="...".
+   Tooltip text comes from data-guide-label. */
+[data-guide]{scroll-margin:120px 24px}
+.guide-highlight,.sf-guide-highlight,[data-guide-active="true"]{
+  position:relative!important;z-index:45!important;outline:none!important;
+  border-radius:12px;
+  box-shadow:0 0 0 3px #f2c94c,0 0 0 7px rgba(242,201,76,.35),0 0 28px 6px rgba(242,201,76,.75)!important;
+  animation:sf-guide-pulse 1.1s ease-in-out infinite;
+}
+@keyframes sf-guide-pulse{
+  0%,100%{box-shadow:0 0 0 3px #f2c94c,0 0 0 6px rgba(242,201,76,.30),0 0 18px 3px rgba(242,201,76,.55)}
+  50%{box-shadow:0 0 0 4px #ffd93b,0 0 0 11px rgba(242,201,76,.18),0 0 36px 10px rgba(242,201,76,.9)}
+}
+/* Bouncing pointing arrow on the left of the target */
+.guide-highlight::before,.sf-guide-highlight::before,[data-guide-active="true"]::before{
+  content:"👉";position:absolute;left:-46px;top:50%;transform:translateY(-50%);
+  font-size:30px;line-height:1;z-index:46;pointer-events:none;
+  filter:drop-shadow(0 3px 5px rgba(0,0,0,.35));
+  animation:sf-guide-point .7s ease-in-out infinite alternate;
+}
+@keyframes sf-guide-point{from{transform:translate(-6px,-50%)}to{transform:translate(6px,-50%)}}
+/* Speech-bubble tooltip above the target */
+.guide-highlight[data-guide-label]::after,.sf-guide-highlight[data-guide-label]::after,[data-guide-active="true"][data-guide-label]::after{
+  content:attr(data-guide-label);position:absolute;left:50%;bottom:calc(100% + 14px);
+  transform:translateX(-50%);width:max-content;max-width:min(280px,80vw);
+  background:#16213d;color:#fff;font-size:14px;font-weight:700;line-height:1.35;
+  padding:9px 13px;border-radius:12px;text-align:center;z-index:47;pointer-events:none;
+  box-shadow:0 10px 26px rgba(10,20,60,.4);white-space:normal;
+  animation:sf-guide-bob 1.6s ease-in-out infinite;
+}
+@keyframes sf-guide-bob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,-5px)}}
+/* Tooltip below when target is near top (guide adds .guide-tooltip-below) */
+.guide-highlight.guide-tooltip-below[data-guide-label]::after{bottom:auto;top:calc(100% + 14px)}
+/* Arrow on right when no left room (guide adds .guide-arrow-right) */
+.guide-highlight.guide-arrow-right::before{left:auto;right:-46px;content:"👈"}
+/* Celebration flash when a mission target completes */
+.guide-celebrate{animation:sf-guide-celebrate .9s ease-out!important;
+  box-shadow:0 0 0 4px #2c7a3f,0 0 34px 10px rgba(44,122,63,.65)!important}
+@keyframes sf-guide-celebrate{0%{transform:scale(1)}35%{transform:scale(1.03)}100%{transform:scale(1)}}
+/* Optional dimming of non-target guide areas */
+.sf-guide-dim [data-guide]:not(.guide-highlight):not([data-guide-active="true"]){opacity:.55;transition:opacity .3s}
+@media (max-width:700px){
+  .guide-highlight::before,.sf-guide-highlight::before,[data-guide-active="true"]::before{left:-8px;top:-34px;font-size:24px;transform:none;animation:sf-guide-point-m .7s ease-in-out infinite alternate}
+  @keyframes sf-guide-point-m{from{transform:translateY(-4px) rotate(90deg)}to{transform:translateY(4px) rotate(90deg)}}
+  .guide-highlight[data-guide-label]::after{max-width:72vw;font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .guide-highlight,.sf-guide-highlight,[data-guide-active="true"],
+  .guide-highlight::before,.guide-highlight[data-guide-label]::after{animation:none!important}
+}
+.sf-manual-done{position:fixed;right:18px;bottom:18px;z-index:61;background:#5b5bd6;color:#fff;border:0;border-radius:99px;padding:12px 20px;font-weight:700;cursor:pointer;box-shadow:0 10px 28px rgba(20,30,80,.35)}
+/* GameGuide sits bottom-right; manual fallback floats above it */
+.sf-manual-done{bottom:auto;top:64px}
+.sf-wrap-welcome{padding-bottom:540px}
