@@ -1,0 +1,32 @@
+.sl{font-family:Inter,system-ui,sans-serif;background:#f3f4f6;color:#111827;min-height:100%;width:100%}
+.sl *{box-sizing:border-box}.st-top{display:flex;align-items:center;gap:12px;background:#111827;color:#fff;padding:10px 16px;flex-wrap:wrap}
+.st-top b{font-size:17px}.st-badge{background:#f59e0b;color:#111;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:800}
+.st-top .sp{flex:1}.st-btn{background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer}
+.st-btn.ghost{background:#fff;color:#111;border:1px solid #d1d5db}.st-btn:disabled{opacity:.5}
+.st-wrap{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:0;align-items:start}
+.st-main{padding:16px;min-width:0}.st-side{background:#fff;border-left:1px solid #e5e7eb;padding:14px;position:sticky;top:0;min-height:100vh}
+.st-side h4{margin:0 0 8px;font-size:12px;letter-spacing:.08em;color:#6b7280}
+.st-menu{display:flex;flex-direction:column;gap:6px}.st-menu button{text-align:left;padding:10px 12px;border:1px solid #e5e7eb;background:#fff;border-radius:9px;cursor:pointer;font-weight:600}
+.st-menu button.on{background:#7c3aed;color:#fff;border-color:#7c3aed}
+.st-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:16px;margin-bottom:14px}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.sl label{display:block;font-size:12px;font-weight:700;color:#374151;margin:10px 0 4px}
+.sl input,.sl select,.sl textarea{width:100%;padding:9px;border:1px solid #d1d5db;border-radius:8px}
+.st-check{display:flex;gap:8px;align-items:center;margin:8px 0;font-weight:600}.st-check input{width:auto}
+.st-browser{border:1px solid #d1d5db;border-radius:14px;overflow:hidden;background:#fff;margin:0 auto;transition:max-width .25s}
+.st-url{background:#e5e7eb;padding:8px 12px;font-size:13px;display:flex;gap:8px}
+.st-site{padding:0}.st-nav{display:flex;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #eee;font-weight:800}
+.st-hero{padding:44px 24px;text-align:center;color:#fff}.st-hero h1{font-size:34px;margin:0 0 10px;line-height:1.15}
+.st-cta{display:inline-block;background:#fff;color:#111;padding:13px 26px;border-radius:99px;font-weight:900;border:0;cursor:pointer;margin-top:14px}
+.st-sec{padding:22px;text-align:center;border-top:1px solid #f3f4f6}.st-sec h3{margin:0 0 6px;text-transform:capitalize}
+.st-form{max-width:380px;margin:14px auto;text-align:left;background:#fafafa;border:1px solid #eee;border-radius:12px;padding:16px}
+.st-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.st-kpi{background:#f9fafb;border-radius:10px;padding:12px}.st-kpi b{font-size:22px;display:block}
+.st-meter{height:10px;background:#e5e7eb;border-radius:99px;overflow:hidden}.st-meter i{display:block;height:100%;background:#22c55e}
+.st-crit{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px;margin:8px 0}
+.st-ok{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;margin:8px 0}
+.st-chip{display:inline-block;background:#ede9fe;color:#5b21b6;border-radius:99px;padding:3px 10px;margin:2px;font-size:12px;font-weight:700}
+.st-page-row{display:flex;gap:8px;align-items:center;border:1px solid #e5e7eb;border-radius:10px;padding:10px;margin:8px 0;flex-wrap:wrap}
+@media(max-width:900px){.st-wrap{grid-template-columns:1fr}.st-side{position:static;min-height:0}}
+/* wiring fix: global shell main/aside rules must not squeeze SiteLab */
+.sitelab .st-main{max-width:none;width:auto;flex:none;order:0}
+.sitelab .st-side{width:auto;flex:none}

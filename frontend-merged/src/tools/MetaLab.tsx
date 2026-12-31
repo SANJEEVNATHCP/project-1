@@ -1,0 +1,486 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, post } from '../api';
+import './metalab.css';
+
+/* MetaLab — Module 7 Meta Ads simulator. Actual Ads Manager workflow:
+   Campaign -> Ad sets (interest / lookalike / retargeting) -> Ads,
+   budget, placements, A/B test, publish, results. Own MetaLab branding,
+   SIMULATED, no real ad account or spend. API-first, local mirror. */
+
+type Adset = { name: string; audience_type: string; location: string;
+  age_min: number; age_max: number; gender: string; interests: string[];
+  lookalike_source: string; lookalike_percent: number; retarget_days: number;
+  placements: string[]; optimization_event: string; pixel: boolean };
+type Ad = { name: string; primary_text: string; headline: string;
+  description: string; cta: string; format: string; url: string; utm: boolean };
+type WS = { mode: 'guided' | 'independent'; published: boolean;
+  campaign: { name: string; objective: string; budget_type: string;
+    budget: number; days: number; cbo: boolean };
+  adsets: Adset[]; ads: Ad[];
+  ab_test: { enabled: boolean; variable: string; split: number; winner_metric: string } };
+type Task = { id: number; title: string; xp: number; brief: string;
+  criteria: string[]; status?: string };
+type Grade = { passed: boolean; xp: number; quality_score: number;
+  criteria: { label: string; target: string; achieved: any; met: boolean; hint: string }[];
+  critical_failures: { code: string; detail: string }[]; feedback: string[] };
+
+const INTERESTS = ['Online shopping', 'Fashion', 'Ethnic wear', 'Sarees', 'Kurtis',
+  'College students', 'Working women', 'Festivals', 'Instagram shopping',
+  'Budget fashion', 'Premium brands', 'Coimbatore local'];
+const PLACEMENTS = ['Facebook Feed', 'Instagram Feed', 'Instagram Reels', 'Stories',
+  'Audience Network', 'Search results'];
+const CTAS = ['Shop Now', 'Learn More', 'Send WhatsApp Message', 'Sign Up', 'Get Offer', 'Book Now'];
+const OBJECTIVES = [
+  { id: 'sales', title: 'Sales', detail: 'Find people likely to purchase' },
+  { id: 'leads', title: 'Leads', detail: 'Collect leads via forms / WhatsApp' },
+  { id: 'traffic', title: 'Traffic', detail: 'Send people to website / profile' },
+  { id: 'engagement', title: 'Engagement', detail: 'Messages, views, post engagement' },
+];
+const STARTER: WS = { mode: 'guided', published: false,
+  campaign: { name: 'Kavya Festival Sale — Sales', objective: 'sales',
+    budget_type: 'daily', budget: 500, days: 7, cbo: true },
+  adsets: [{ name: 'Women 22-40 Interest', audience_type: 'interest',
+    location: 'Coimbatore + Tamil Nadu', age_min: 22, age_max: 40, gender: 'women',
+    interests: ['Fashion', 'Ethnic wear', 'Online shopping'], lookalike_source: '',
+    lookalike_percent: 1, retarget_days: 30,
+    placements: ['Instagram Feed', 'Instagram Reels', 'Facebook Feed'],
+    optimization_event: 'purchase', pixel: true }],
+  ads: [{ name: 'Festival Kurtis Video',
+    primary_text: 'Festival kurtis from ₹999 — soft cotton, sizes S to 3XL, COD available in Coimbatore.',
+    headline: 'Festival Kurtis ₹999 Onwards', description: 'Free delivery over ₹1,499',
+    cta: 'Shop Now', format: 'video', url: 'https://kavyaclothing.example/festival', utm: true }],
+  ab_test: { enabled: false, variable: 'creative', split: 50, winner_metric: 'cpa' } };
+const LOCAL_TASKS: Task[] = [
+  { id: 1, xp: 50, title: 'Launch first Sales campaign', brief: 'Sales objective, pixel on, ₹500+/day, interest ad set, Shop Now ad. Publish.', criteria: ['Sales + published', 'Pixel on', 'Conversions 10+'] },
+  { id: 2, xp: 60, title: 'Interest audience that converts', brief: 'Women 22–40, Coimbatore + Tamil Nadu, 3+ fashion interests, Feed + Reels.', criteria: ['3+ interests', 'Audience 50k+', 'CTR 1%+'] },
+  { id: 3, xp: 80, title: 'Lookalike + retargeting funnel', brief: 'Add 1% lookalike of purchasers and 30-day website retargeting.', criteria: ['Lookalike + source', 'Retargeting + pixel', '2+ ad sets'] },
+  { id: 4, xp: 80, title: 'A/B test the creative', brief: 'Two ads, A/B test on creative, winner by CPA, UTM on both.', criteria: ['2+ ads', 'A/B creative', 'UTM all'] },
+  { id: 5, xp: 120, title: 'Profitable campaign capstone', brief: 'Quality 85+, ROAS 2.5x+, CPA ≤ ₹650, zero criticals, ₹20,000 cap.', criteria: ['Quality 85+', 'ROAS 2.5x+', 'CPA ≤ ₹650', 'Zero criticals'] },
+];
+const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
+
+function audienceSize(a: Adset) {
+  const base: Record<string, number> = { interest: 420000, lookalike: 680000, retargeting: 18500, broad: 2400000 };
+  let size = (base[a.audience_type] || 300000) * Math.min(1.4, Math.max(1, a.age_max - a.age_min + 1) / 28);
+  if (a.gender !== 'all') size *= 0.52;
+  const loc = a.location.toLowerCase();
+  if (loc.includes('tamil')) size *= 0.55; else if (loc.includes('coimbatore')) size *= 0.16;
+  if (a.audience_type === 'interest') size *= Math.max(0.25, 1 - 0.11 * Math.max(0, a.interests.length - 2));
+  if (a.audience_type === 'lookalike') size *= Math.max(0.4, a.lookalike_percent);
+  return Math.round(size);
+}
+function creativeQuality(ad: Ad) {
+  let s = ad.primary_text.length >= 40 ? 30 : ad.primary_text.length >= 15 ? 18 : 0;
+  s += ad.headline.length >= 8 && ad.headline.length <= 40 ? 25 : ad.headline ? 12 : 0;
+  s += CTAS.includes(ad.cta) ? 15 : 0;
+  s += ad.format === 'video' || ad.format === 'carousel' ? 15 : ad.format === 'image' ? 10 : 0;
+  s += ad.utm ? 15 : 0;
+  return s;
+}
+function compute(ws: WS) {
+  const c = ws.campaign;
+  const totalBudget = Math.min(20000, c.budget_type === 'lifetime' ? c.budget : c.budget * c.days);
+  const cq = Math.max(0, ...ws.ads.map(creativeQuality));
+  const per = totalBudget / Math.max(1, ws.adsets.length);
+  const rows = ws.adsets.map(a => {
+    const match: Record<string, number> = { interest: 1, lookalike: 1.15, retargeting: 1.45, broad: 0.75 };
+    const m = match[a.audience_type] || 0.9;
+    const cpm = 145 / m * (a.location.toLowerCase().includes('coimbatore') ? 1.25 : 1);
+    const impressions = Math.round(per / cpm * 1000 * (1 + 0.06 * Math.max(0, a.placements.length - 2)));
+    const reach = Math.round(Math.min(audienceSize(a), impressions * 0.72));
+    const ctr = (0.62 + cq / 100 * 1.15) * m;
+    const clicks = Math.round(impressions * ctr / 100);
+    let convRate = ({ purchase: 2.6, lead: 6.5, link_click: 0 } as any)[a.optimization_event] ?? 2;
+    convRate *= m; if (c.objective === 'sales' && !a.pixel) convRate *= 0.25;
+    const conversions = Math.round(clicks * convRate / 100 * 10) / 10;
+    return { name: a.name, audience_type: a.audience_type, audience_size: audienceSize(a),
+      reach, impressions, frequency: +(impressions / Math.max(1, reach)).toFixed(2),
+      ctr: +ctr.toFixed(2), clicks, cpc: clicks ? +(per / clicks).toFixed(2) : 0,
+      spend: Math.round(per), conversions,
+      cpa: conversions ? Math.round(per / conversions) : 0,
+      revenue: Math.round(conversions * 1499), roas: per ? +(conversions * 1499 / per).toFixed(2) : 0,
+      learning: conversions >= 50 / Math.max(1, c.days) * 7 ? 'Active' : 'Learning limited' };
+  });
+  const sum = (k: string) => rows.reduce((s: number, r: any) => s + r[k], 0);
+  const agg: any = { reach: sum('reach'), impressions: sum('impressions'), clicks: sum('clicks'),
+    spend: sum('spend'), conversions: Math.round(sum('conversions') * 10) / 10, revenue: sum('revenue') };
+  agg.ctr = agg.impressions ? +(agg.clicks / agg.impressions * 100).toFixed(2) : 0;
+  agg.cpc = agg.clicks ? +(agg.spend / agg.clicks).toFixed(2) : 0;
+  agg.cpa = agg.conversions ? Math.round(agg.spend / agg.conversions) : 0;
+  agg.roas = agg.spend ? +(agg.revenue / agg.spend).toFixed(2) : 0;
+  agg.frequency = +(agg.impressions / Math.max(1, agg.reach)).toFixed(2);
+  const types = new Set(ws.adsets.map(a => a.audience_type));
+  const parts = { objective: OBJECTIVES.some(o => o.id === c.objective) ? 15 : 0,
+    audience: (ws.adsets.length ? 8 : 0) + (types.has('interest') ? 6 : 0)
+      + (types.has('lookalike') || types.has('retargeting') ? 6 : 0)
+      + (ws.adsets.every(a => audienceSize(a) >= 50000 || a.audience_type === 'retargeting') ? 5 : 2),
+    creative: Math.min(25, Math.round(25 * cq / 100) + (ws.ads.length >= 2 ? 3 : 0)),
+    budget: totalBudget >= 3000 && totalBudget <= 20000 ? 15 : totalBudget >= 1000 ? 8 : totalBudget ? 3 : 0,
+    tracking_ab: (ws.adsets.length && ws.adsets.every(a => a.pixel) ? 10 : ws.adsets.some(a => a.pixel) ? 5 : 0)
+      + (ws.ab_test.enabled ? 10 : 0) };
+  const score = Math.min(100, Object.values(parts).reduce((a, b) => a + b, 0));
+  const crit: { code: string; detail: string }[] = [];
+  if (c.budget < 100) crit.push({ code: 'budget_too_low', detail: 'Budget below ₹100/day cannot exit learning. Set at least ₹300/day.' });
+  if ((c.budget_type === 'lifetime' ? c.budget : c.budget * c.days) > 20000)
+    crit.push({ code: 'budget_over_cap', detail: 'Total budget exceeds ₹20,000 scenario cap.' });
+  ws.adsets.forEach(a => {
+    if (a.audience_type === 'interest' && !a.interests.length)
+      crit.push({ code: 'interest_empty', detail: `${a.name}: interest audience needs at least 2 interests.` });
+    if (a.audience_type === 'lookalike' && !a.lookalike_source)
+      crit.push({ code: 'lookalike_no_source', detail: `${a.name}: lookalike needs a source audience.` });
+    if (a.audience_type === 'retargeting' && !a.pixel)
+      crit.push({ code: 'retargeting_no_pixel', detail: `${a.name}: retargeting needs pixel installed.` });
+    if (c.objective === 'sales' && !a.pixel)
+      crit.push({ code: 'sales_no_pixel', detail: `${a.name}: Sales without pixel cannot optimise purchases.` });
+    if (!a.placements.length)
+      crit.push({ code: 'no_placements', detail: `${a.name}: select at least one placement.` });
+  });
+  ws.ads.forEach(ad => {
+    const blob = (ad.primary_text + ' ' + ad.headline).toLowerCase();
+    if (['guaranteed', 'miracle', 'free money'].some(p => blob.includes(p)))
+      crit.push({ code: 'policy_claim', detail: 'Ad may be rejected: prohibited guarantee/miracle claim.' });
+    if (!ad.primary_text.trim())
+      crit.push({ code: 'empty_primary_text', detail: 'Primary text empty — hook in first line.' });
+  });
+  return { rows, agg, parts, score, crit, totalBudget };
+}
+
+export default function MetaLab() {
+  const [section, setSection] = useState('campaigns');
+  const [ws, setWs] = useState<WS>(() => {
+    try { return { ...STARTER, ...JSON.parse(localStorage.getItem('metalab-ws') || '{}') }; }
+    catch { return STARTER; }
+  });
+  const [tasks, setTasks] = useState<Task[]>(LOCAL_TASKS);
+  const [passed, setPassed] = useState<number[]>(() => {
+    try { return JSON.parse(localStorage.getItem('metalab-passed') || '[]'); } catch { return []; }
+  });
+  const [grade, setGrade] = useState<Grade | null>(null);
+  const [notice, setNotice] = useState('');
+  const [interestSearch, setInterestSearch] = useState('');
+  const [selAdset, setSelAdset] = useState(0);
+  const [selAd, setSelAd] = useState(0);
+  const sim = useMemo(() => compute(ws), [ws]);
+  useEffect(() => { localStorage.setItem('metalab-ws', JSON.stringify(ws)); }, [ws]);
+  useEffect(() => { localStorage.setItem('metalab-passed', JSON.stringify(passed)); }, [passed]);
+  useEffect(() => {
+    api('/simulators/metalab/tasks/').then((d: any) => {
+      if (d?.tasks?.length) { setTasks(d.tasks);
+        setPassed(d.tasks.filter((t: Task) => t.status === 'passed').map((t: Task) => t.id)); }
+    }).catch(() => {});
+  }, []);
+  const upd = (fn: (w: WS) => WS) => { setWs(w => fn(structuredClone(w))); setGrade(null); };
+  const adset = ws.adsets[Math.min(selAdset, ws.adsets.length - 1)];
+  const ad = ws.ads[Math.min(selAd, ws.ads.length - 1)];
+
+  const publish = async () => {
+    upd(w => { w.published = true; return w; });
+    setSection('results');
+    try { await post('/simulators/metalab/simulate/', { workspace: { ...ws, published: true } }); } catch {}
+    setNotice(sim.crit.length ? 'Published in simulation — fix criticals to improve delivery.'
+      : 'Campaign published (SIMULATED). Learning phase started.');
+  };
+  const gradeTask = async (t: Task) => {
+    try {
+      const g: Grade = await post('/simulators/metalab/tasks/grade/',
+        { task_id: t.id, workspace: ws, attempt_id: `metalab-${t.id}-${Date.now()}` });
+      setGrade(g);
+      if (g.passed) setPassed(p => [...new Set([...p, t.id])]);
+    } catch (e: any) { setNotice(e.message || 'Grade failed — backend offline?'); }
+  };
+  const menu = [['campaigns', 'Campaigns'], ['create', '1 · Campaign'],
+    ['audiences', '2 · Ad Sets & Audiences'], ['creative', '3 · Ads & Creative'],
+    ['abtest', 'A/B Test'], ['results', 'Results'], ['tasks', 'Student Tasks']];
+  const statusOf = (t: Task) => passed.includes(t.id) ? 'passed'
+    : t.id === 1 || passed.includes(t.id - 1) ? 'available' : 'locked';
+
+  return <div className="metalab">
+    <header className="mt-top">
+      <div><strong>MetaLab</strong> Ads Manager <span className="mt-sim">SIMULATED</span>
+        <div className="mt-sub">Module 7 · Meta Ads & Social Media Advertising · Kavya Clothing (fictional)</div></div>
+      <div className="mt-top-r">
+        <select value={ws.mode} onChange={e => upd(w => { w.mode = e.target.value as any; return w; })}>
+          <option value="guided">Guided</option><option value="independent">Independent</option></select>
+        <button className="mt-create" onClick={() => setSection('create')}>+ Create</button>
+        <button className="mt-publish" onClick={publish}>Publish</button>
+      </div>
+    </header>
+    {notice && <div className="mt-notice">{notice}</div>}
+    <div className="mt-layout">
+      <main className="mt-main">
+        {section === 'campaigns' && <>
+          <div className="mt-kpis">
+            {[['Amount spent', inr(sim.agg.spend)], ['Reach', sim.agg.reach.toLocaleString('en-IN')],
+              ['Impressions', sim.agg.impressions.toLocaleString('en-IN')],
+              ['Results (purchases)', sim.agg.conversions], ['Cost / result', inr(sim.agg.cpa)],
+              ['ROAS', sim.agg.roas + 'x'], ['CTR', sim.agg.ctr + '%'], ['Quality', sim.score + '/100']]
+              .map(([k, v]) => <div key={k} className="mt-kpi"><span>{k}</span><strong>{v}</strong></div>)}
+          </div>
+          <div className="mt-card"><div className="mt-card-h"><h3>Campaigns</h3>
+            <span>{ws.published ? '● Active (simulated)' : '○ Draft — not published'}</span></div>
+            <table className="mt-table"><thead><tr><th>On/Off</th><th>Campaign</th><th>Objective</th>
+              <th>Budget</th><th>Results</th><th>Reach</th><th>Impressions</th><th>CTR</th>
+              <th>CPC</th><th>Amount spent</th></tr></thead>
+              <tbody><tr>
+                <td><button className={ws.published ? 'mt-toggle on' : 'mt-toggle'}
+                  onClick={() => upd(w => { w.published = !w.published; return w; })}>
+                  {ws.published ? 'ON' : 'OFF'}</button></td>
+                <td><button className="mt-link" onClick={() => setSection('create')}>{ws.campaign.name}</button></td>
+                <td>{ws.campaign.objective}</td>
+                <td>{inr(ws.campaign.budget)}/{ws.campaign.budget_type === 'daily' ? 'day' : 'lifetime'}</td>
+                <td>{sim.agg.conversions}</td><td>{sim.agg.reach.toLocaleString('en-IN')}</td>
+                <td>{sim.agg.impressions.toLocaleString('en-IN')}</td><td>{sim.agg.ctr}%</td>
+                <td>{inr(sim.agg.cpc)}</td><td>{inr(sim.agg.spend)}</td></tr></tbody></table>
+            <p className="mt-hint">Like real Ads Manager: Campaign → Ad set → Ad. Click + Create, build each level, Publish, read Results. Optimise by cost per result, not clicks.</p>
+          </div>
+          {sim.crit.length > 0 && <div className="mt-crit"><strong>Critical — fix before scaling</strong>
+            {sim.crit.map(c => <div key={c.code}>• {c.detail}</div>)}</div>}
+        </>}
+
+        {section === 'create' && <div className="mt-card"><h3>1 · Campaign — choose objective</h3>
+          <div className="mt-objectives">{OBJECTIVES.map(o =>
+            <button key={o.id} className={ws.campaign.objective === o.id ? 'mt-obj sel' : 'mt-obj'}
+              onClick={() => upd(w => { w.campaign.objective = o.id; return w; })}>
+              <strong>{o.title}</strong><span>{o.detail}</span></button>)}</div>
+          <label>Campaign name<input value={ws.campaign.name}
+            onChange={e => upd(w => { w.campaign.name = e.target.value; return w; })} /></label>
+          <div className="mt-grid2">
+            <label>Budget type<select value={ws.campaign.budget_type}
+              onChange={e => upd(w => { w.campaign.budget_type = e.target.value; return w; })}>
+              <option value="daily">Daily budget</option><option value="lifetime">Lifetime budget</option></select></label>
+            <label>Budget ₹<input type="number" value={ws.campaign.budget}
+              onChange={e => upd(w => { w.campaign.budget = +e.target.value; return w; })} /></label>
+            <label>Days<input type="number" min={1} max={30} value={ws.campaign.days}
+              onChange={e => upd(w => { w.campaign.days = +e.target.value; return w; })} /></label>
+            <label className="mt-check"><input type="checkbox" checked={ws.campaign.cbo}
+              onChange={e => upd(w => { w.campaign.cbo = e.target.checked; return w; })} />
+              Advantage campaign budget (CBO)</label>
+          </div>
+          <p className="mt-hint">Total simulated spend: <strong>{inr(sim.totalBudget)}</strong> (cap ₹20,000).
+            Sales objective needs pixel + purchase event in the ad set.</p>
+          <button className="mt-next" onClick={() => setSection('audiences')}>Next: Ad set & audience →</button>
+        </div>}
+
+        {section === 'audiences' && adset && <div className="mt-card">
+          <h3>2 · Ad sets & audiences</h3>
+          <div className="mt-chips">{ws.adsets.map((a, i) =>
+            <button key={i} className={i === selAdset ? 'mt-chip sel' : 'mt-chip'}
+              onClick={() => setSelAdset(i)}>{a.name}</button>)}
+            <button className="mt-chip" onClick={() => { upd(w => { w.adsets.push({
+              name: 'Lookalike Purchasers 1%', audience_type: 'lookalike', location: 'Tamil Nadu',
+              age_min: 22, age_max: 45, gender: 'women', interests: [],
+              lookalike_source: 'Purchasers 180 days', lookalike_percent: 1, retarget_days: 30,
+              placements: ['Instagram Feed', 'Instagram Reels', 'Stories'],
+              optimization_event: 'purchase', pixel: true }); return w; });
+              setSelAdset(ws.adsets.length); }}>+ Lookalike</button>
+            <button className="mt-chip" onClick={() => { upd(w => { w.adsets.push({
+              name: 'Website Visitors 30d', audience_type: 'retargeting', location: 'Tamil Nadu',
+              age_min: 18, age_max: 55, gender: 'all', interests: [], lookalike_source: '',
+              lookalike_percent: 1, retarget_days: 30,
+              placements: ['Instagram Feed', 'Facebook Feed', 'Stories'],
+              optimization_event: 'purchase', pixel: true }); return w; });
+              setSelAdset(ws.adsets.length); }}>+ Retargeting</button>
+          </div>
+          <div className="mt-grid2">
+            <label>Ad set name<input value={adset.name} onChange={e => upd(w => {
+              w.adsets[selAdset].name = e.target.value; return w; })} /></label>
+            <label>Audience type<select value={adset.audience_type} onChange={e => upd(w => {
+              w.adsets[selAdset].audience_type = e.target.value; return w; })}>
+              <option value="interest">Interest targeting</option>
+              <option value="lookalike">Lookalike audience</option>
+              <option value="retargeting">Retargeting (custom audience)</option>
+              <option value="broad">Broad / Advantage+</option></select></label>
+            <label>Location<input value={adset.location} onChange={e => upd(w => {
+              w.adsets[selAdset].location = e.target.value; return w; })} /></label>
+            <label>Gender<select value={adset.gender} onChange={e => upd(w => {
+              w.adsets[selAdset].gender = e.target.value; return w; })}>
+              <option value="women">Women</option><option value="men">Men</option>
+              <option value="all">All</option></select></label>
+            <label>Age min<input type="number" value={adset.age_min} onChange={e => upd(w => {
+              w.adsets[selAdset].age_min = +e.target.value; return w; })} /></label>
+            <label>Age max<input type="number" value={adset.age_max} onChange={e => upd(w => {
+              w.adsets[selAdset].age_max = +e.target.value; return w; })} /></label>
+          </div>
+          {adset.audience_type === 'interest' && <>
+            <label>Detailed targeting — search interests<input value={interestSearch}
+              placeholder="Search interests…" onChange={e => setInterestSearch(e.target.value)} /></label>
+            <div className="mt-chips">{INTERESTS.filter(i =>
+              i.toLowerCase().includes(interestSearch.toLowerCase())).map(i =>
+              <button key={i} className={adset.interests.includes(i) ? 'mt-chip sel' : 'mt-chip'}
+                onClick={() => upd(w => { const a = w.adsets[selAdset];
+                  a.interests = a.interests.includes(i)
+                    ? a.interests.filter(x => x !== i) : [...a.interests, i]; return w; })}>
+                {adset.interests.includes(i) ? '✓ ' : '+ '}{i}</button>)}</div></>}
+          {adset.audience_type === 'lookalike' && <div className="mt-grid2">
+            <label>Source audience<select value={adset.lookalike_source} onChange={e => upd(w => {
+              w.adsets[selAdset].lookalike_source = e.target.value; return w; })}>
+              <option value="">Select source…</option><option>Purchasers 180 days</option>
+              <option>Instagram engagers 365 days</option><option>Website visitors 180 days</option></select></label>
+            <label>Lookalike % ({adset.lookalike_percent}%)
+              <input type="range" min={1} max={5} value={adset.lookalike_percent}
+                onChange={e => upd(w => { w.adsets[selAdset].lookalike_percent = +e.target.value; return w; })} />
+              <span className="mt-hint">1% = most similar, best quality</span></label></div>}
+          {adset.audience_type === 'retargeting' && <label>Website visitors — last days
+            <select value={adset.retarget_days} onChange={e => upd(w => {
+              w.adsets[selAdset].retarget_days = +e.target.value; return w; })}>
+              <option value={7}>7 days (hottest)</option><option value={30}>30 days</option>
+              <option value={60}>60 days</option><option value={180}>180 days</option></select></label>}
+          <label>Placements</label>
+          <div className="mt-chips">{PLACEMENTS.map(p =>
+            <button key={p} className={adset.placements.includes(p) ? 'mt-chip sel' : 'mt-chip'}
+              onClick={() => upd(w => { const a = w.adsets[selAdset];
+                a.placements = a.placements.includes(p)
+                  ? a.placements.filter(x => x !== p) : [...a.placements, p]; return w; })}>
+              {adset.placements.includes(p) ? '✓ ' : ''}{p}</button>)}</div>
+          <div className="mt-grid2">
+            <label>Optimisation event<select value={adset.optimization_event}
+              onChange={e => upd(w => { w.adsets[selAdset].optimization_event = e.target.value; return w; })}>
+              <option value="purchase">Purchase</option><option value="lead">Lead</option>
+              <option value="link_click">Link click</option></select></label>
+            <label className="mt-check"><input type="checkbox" checked={adset.pixel}
+              onChange={e => upd(w => { w.adsets[selAdset].pixel = e.target.checked; return w; })} />
+              Pixel installed (website events)</label>
+          </div>
+          <div className="mt-gauge"><span>Audience definition</span>
+            <div className="mt-gauge-bar"><div style={{ width:
+              Math.min(100, audienceSize(adset) / 10000) + '%' }} /></div>
+            <strong>{audienceSize(adset).toLocaleString('en-IN')} people</strong>
+            <span className="mt-hint">{audienceSize(adset) < 50000 && adset.audience_type !== 'retargeting'
+              ? 'Too narrow — widen age/location' : 'Broad enough to deliver'}</span></div>
+          <button className="mt-next" onClick={() => setSection('creative')}>Next: Ad creative →</button>
+        </div>}
+
+        {section === 'creative' && ad && <div className="mt-creative-wrap">
+          <div className="mt-card"><h3>3 · Ads & creative</h3>
+            <div className="mt-chips">{ws.ads.map((a, i) =>
+              <button key={i} className={i === selAd ? 'mt-chip sel' : 'mt-chip'}
+                onClick={() => setSelAd(i)}>{a.name}</button>)}
+              <button className="mt-chip" onClick={() => { upd(w => { w.ads.push({
+                name: 'Carousel Bestsellers',
+                primary_text: 'Our 5 best-selling kurtis this month — real customer photos, easy 7-day exchange.',
+                headline: 'Bestsellers, COD Available', description: 'Sizes S to 3XL',
+                cta: 'Shop Now', format: 'carousel',
+                url: 'https://kavyaclothing.example/bestsellers', utm: true }); return w; });
+                setSelAd(ws.ads.length); }}>+ Duplicate variant</button></div>
+            <label>Ad name<input value={ad.name} onChange={e => upd(w => {
+              w.ads[selAd].name = e.target.value; return w; })} /></label>
+            <label>Format<select value={ad.format} onChange={e => upd(w => {
+              w.ads[selAd].format = e.target.value; return w; })}>
+              <option value="image">Single image</option><option value="video">Video / Reel</option>
+              <option value="carousel">Carousel</option></select></label>
+            <label>Primary text (hook first line)<textarea rows={3} value={ad.primary_text}
+              onChange={e => upd(w => { w.ads[selAd].primary_text = e.target.value; return w; })} /></label>
+            <label>Headline<input value={ad.headline} onChange={e => upd(w => {
+              w.ads[selAd].headline = e.target.value; return w; })} /></label>
+            <label>Description<input value={ad.description} onChange={e => upd(w => {
+              w.ads[selAd].description = e.target.value; return w; })} /></label>
+            <div className="mt-grid2">
+              <label>Call to action<select value={ad.cta} onChange={e => upd(w => {
+                w.ads[selAd].cta = e.target.value; return w; })}>
+                {CTAS.map(c => <option key={c}>{c}</option>)}</select></label>
+              <label>Destination URL<input value={ad.url} onChange={e => upd(w => {
+                w.ads[selAd].url = e.target.value; return w; })} /></label>
+            </div>
+            <label className="mt-check"><input type="checkbox" checked={ad.utm}
+              onChange={e => upd(w => { w.ads[selAd].utm = e.target.checked; return w; })} />
+              Add UTM parameters (verify in GA4)</label>
+            <p className="mt-hint">Creative quality {creativeQuality(ad)}/100. No guaranteed/miracle claims — real ads get rejected.</p>
+            <button className="mt-next" onClick={() => setSection('abtest')}>Next: A/B test →</button>
+          </div>
+          <div className="mt-phone"><div className="mt-phone-h">kavya.clothing · Sponsored</div>
+            <div className="mt-phone-text">{ad.primary_text || 'Primary text…'}</div>
+            <div className={'mt-phone-media ' + ad.format}>
+              {ad.format === 'video' ? '▶ Reel creative' : ad.format === 'carousel'
+                ? '▦ Carousel · 5 cards' : '▣ Image creative'}</div>
+            <div className="mt-phone-foot"><div><strong>{ad.headline || 'Headline'}</strong>
+              <span>{ad.description}</span></div>
+              <button>{ad.cta}</button></div>
+            <div className="mt-phone-actions">♡ Like&nbsp;&nbsp;💬 Comment&nbsp;&nbsp;↗ Share</div>
+          </div>
+        </div>}
+
+        {section === 'abtest' && <div className="mt-card"><h3>A/B test</h3>
+          <label className="mt-check"><input type="checkbox" checked={ws.ab_test.enabled}
+            onChange={e => upd(w => { w.ab_test.enabled = e.target.checked; return w; })} />
+            Run A/B test</label>
+          <div className="mt-grid2">
+            <label>Variable (one only)<select value={ws.ab_test.variable}
+              onChange={e => upd(w => { w.ab_test.variable = e.target.value; return w; })}>
+              <option value="creative">Creative</option><option value="audience">Audience</option></select></label>
+            <label>Winner metric<select value={ws.ab_test.winner_metric}
+              onChange={e => upd(w => { w.ab_test.winner_metric = e.target.value; return w; })}>
+              <option value="cpa">Cost per result (CPA)</option><option value="ctr">CTR</option>
+              <option value="roas">ROAS</option></select></label>
+            <label>Split A/B ({ws.ab_test.split}/{100 - ws.ab_test.split})
+              <input type="range" min={20} max={80} step={10} value={ws.ab_test.split}
+                onChange={e => upd(w => { w.ab_test.split = +e.target.value; return w; })} /></label>
+          </div>
+          {ws.ab_test.enabled && <div className="mt-ab">
+            <div><strong>Variant A</strong><span>CTR {sim.agg.ctr}% · CPA {inr(sim.agg.cpa)}</span></div>
+            <div className="win"><strong>Variant B ★ Winner</strong>
+              <span>CTR {(sim.agg.ctr * 1.28).toFixed(2)}% · CPA {inr(sim.agg.cpa * 0.82)}</span></div>
+            <p className="mt-hint">After publishing: move budget to B, keep A record. Test one variable at a time.</p></div>}
+          <button className="mt-publish big" onClick={publish}>Publish campaign</button>
+        </div>}
+
+        {section === 'results' && <>
+          <div className="mt-kpis">
+            {[['Results', sim.agg.conversions + ' purchases'], ['Cost / result', inr(sim.agg.cpa)],
+              ['ROAS', sim.agg.roas + 'x'], ['Revenue', inr(sim.agg.revenue)],
+              ['Reach', sim.agg.reach.toLocaleString('en-IN')], ['Frequency', sim.agg.frequency],
+              ['CTR', sim.agg.ctr + '%'], ['CPC', inr(sim.agg.cpc)]]
+              .map(([k, v]) => <div key={k} className="mt-kpi"><span>{k}</span><strong>{v}</strong></div>)}
+          </div>
+          <div className="mt-card"><h3>Ad set breakdown</h3>
+            <table className="mt-table"><thead><tr><th>Ad set</th><th>Audience</th><th>Delivery</th>
+              <th>Reach</th><th>Impressions</th><th>CTR</th><th>Results</th><th>CPA</th>
+              <th>ROAS</th><th>Spent</th></tr></thead><tbody>
+              {sim.rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{r.audience_type}</td>
+                <td>{r.learning}</td><td>{r.reach.toLocaleString('en-IN')}</td>
+                <td>{r.impressions.toLocaleString('en-IN')}</td><td>{r.ctr}%</td>
+                <td>{r.conversions}</td><td>{inr(r.cpa)}</td><td>{r.roas}x</td>
+                <td>{inr(r.spend)}</td></tr>)}</tbody></table>
+            <h4>Daily conversions (learning curve)</h4>
+            <div className="mt-bars">{Array.from({ length: ws.campaign.days }, (_, d) => {
+              const v = sim.agg.conversions / ws.campaign.days * (0.75 + 0.5 * (1 - Math.exp(-(d + 1) / 3)));
+              return <div key={d} className="mt-bar-wrap">
+                <div className="mt-bar" style={{ height: Math.max(6, v * 4) + 'px' }} />
+                <span>D{d + 1}</span></div>; })}</div>
+            <p className="mt-hint">Retargeting usually lowest CPA, lookalike scales, interest finds new buyers.
+              Frequency above 3 = refresh creative. Scale winner 20% steps.</p>
+          </div>
+          {sim.crit.length > 0 && <div className="mt-crit"><strong>Critical</strong>
+            {sim.crit.map(c => <div key={c.code}>• {c.detail}</div>)}</div>}
+        </>}
+
+        {section === 'tasks' && <div className="mt-card"><h3>Student tasks — Module 7</h3>
+          {tasks.map(t => { const st = statusOf(t); return <div key={t.id} className="mt-task">
+            <div><strong>{t.id}. {t.title}</strong> <span className="mt-xp">{t.xp} XP</span>
+              <span className={'mt-status ' + st}>{st}</span>
+              <p>{t.brief}</p><p className="mt-hint">{t.criteria.join(' · ')}</p></div>
+            <button disabled={st === 'locked'} onClick={() => gradeTask(t)}>Check my work</button>
+          </div>; })}
+          {grade && <div className={grade.passed ? 'mt-grade pass' : 'mt-grade'}>
+            <strong>{grade.passed ? `Passed +${grade.xp} XP` : 'Not yet'} · Quality {grade.quality_score}/100</strong>
+            {grade.criteria.map(c => <div key={c.label}>{c.met ? '✓' : '✗'} {c.label}:
+              target {c.target}, achieved {String(c.achieved)} {!c.met && <em>— {c.hint}</em>}</div>)}
+            {grade.critical_failures.map(c => <div key={c.code}>⚠ {c.detail}</div>)}
+            {grade.feedback.map((f, i) => <p key={i} className="mt-hint">{f}</p>)}
+          </div>}
+        </div>}
+      </main>
+
+      <aside className="mt-side">
+        <div className="mt-side-title">Ads Manager</div>
+        {menu.map(([id, label]) =>
+          <button key={id} className={section === id ? 'mt-menu sel' : 'mt-menu'}
+            onClick={() => setSection(id)}>{label}</button>)}
+        <div className="mt-score"><span>Quality score</span><strong>{sim.score}/100</strong>
+          {Object.entries(sim.parts).map(([k, v]) =>
+            <div key={k} className="mt-part"><span>{k.replace('_', ' ')}</span><b>{v}</b></div>)}
+          <span>ROAS {sim.agg.roas}x · CPA {inr(sim.agg.cpa)}</span>
+          <span>{sim.crit.length} critical failure(s)</span></div>
+      </aside>
+    </div>
+  </div>;
+}

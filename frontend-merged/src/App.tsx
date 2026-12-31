@@ -25,8 +25,13 @@ import AgentMonitor from './tools/AgentMonitor';
 import AgentSecurity from './tools/AgentSecurity';
 import CertPath from './tools/CertPath';
 import CertExam from './tools/CertExam';
+import BrandLab from './tools/BrandLab';
+import SiteLab from './tools/SiteLab';
+import SeoLab from './tools/SeoLab';
+import MetaLab from './tools/MetaLab';
+import CapstoneLab from './tools/CapstoneLab';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'certpath' | 'certexam' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'certpath' | 'certexam' | 'brandlab' | 'sitelab' | 'seolab' | 'metalab' | 'capstonelab' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -57,6 +62,9 @@ export default function App() {
         <p className="sub">Digital Marketing<br />with AI Agents</p>
         <nav>
           <button className={page === 'dashboard' ? 'active' : ''} onClick={() => setPage('dashboard')}>Dashboard</button>
+          <button className={page === 'brandlab' ? 'active' : ''} onClick={() => setPage('brandlab')}>M01 · BrandLab Simulator</button>
+          <button className={page === 'sitelab' ? 'active' : ''} onClick={() => setPage('sitelab')}>M02 · SiteLab Simulator</button>
+          <button className={page === 'seolab' ? 'active' : ''} onClick={() => setPage('seolab')}>M03 · SeoLab Simulator</button>
           <button className={page === 'simulator' ? 'active' : ''} onClick={() => setPage('simulator')}>AdLab Simulator</button>
           <button className={page === 'taglab' ? 'active' : ''} onClick={() => setPage('taglab')}>TagLab Simulator</button>
           <button className={page === 'ga4lab' ? 'active' : ''} onClick={() => setPage('ga4lab')}>GA4 Lab Simulator</button>
@@ -65,6 +73,7 @@ export default function App() {
           <button className={page === 'whatslab' ? 'active' : ''} onClick={() => setPage('whatslab')}>WhatsLab Simulator</button>
           <button className={page === 'crmlab' ? 'active' : ''} onClick={() => setPage('crmlab')}>CrmLab Simulator</button>
           <button className={page === 'sociallab' ? 'active' : ''} onClick={() => setPage('sociallab')}>SocialLab Simulator</button>
+          <button className={page === 'metalab' ? 'active' : ''} onClick={() => setPage('metalab')}>M07 · MetaLab Simulator</button>
           <button className={page === 'aichat' ? 'active' : ''} onClick={() => setPage('aichat')}>M10 · AI Chat Assistant</button>
           <button className={page === 'aiimage' ? 'active' : ''} onClick={() => setPage('aiimage')}>M10 · AI Image Workspace</button>
           <button className={page === 'aicompare' ? 'active' : ''} onClick={() => setPage('aicompare')}>M10 · AI Tool Comparison</button>
@@ -80,6 +89,7 @@ export default function App() {
           <button className={page === 'crmagent' ? 'active' : ''} onClick={() => setPage('crmagent')}>M14B · AI CRM Agent</button>
           <button className={page === 'agentmonitor' ? 'active' : ''} onClick={() => setPage('agentmonitor')}>M14C · Agent Monitoring & Logs</button>
           <button className={page === 'agentsecurity' ? 'active' : ''} onClick={() => setPage('agentsecurity')}>M14C · Agent Security & Approvals</button>
+          <button className={page === 'capstonelab' ? 'active' : ''} onClick={() => setPage('capstonelab')}>M15 · Capstone Workspace</button>
           <div className="nav-section">CERTIFICATION</div>
           <button className={page === 'certpath' ? 'active' : ''} onClick={() => setPage('certpath')}>Certification Path & Badges</button>
           <button className={page === 'certexam' ? 'active' : ''} onClick={() => setPage('certexam')}>Certification Practice Exam</button>
@@ -121,6 +131,11 @@ export default function App() {
         {page === 'agentsecurity' && <AgentSecurity />}
         {page === 'certpath' && <CertPath />}
         {page === 'certexam' && <CertExam />}
+        {page === 'brandlab' && <BrandLab />}
+        {page === 'sitelab' && <SiteLab />}
+        {page === 'seolab' && <SeoLab />}
+        {page === 'metalab' && <MetaLab />}
+        {page === 'capstonelab' && <CapstoneLab />}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
       </main>
