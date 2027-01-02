@@ -37,7 +37,7 @@ class CertificateBossTests(APITestCase):
 
     # ---------------------------------------------------------- boss
     def test_every_module_boss_has_at_least_8_questions(self):
-        self.assertEqual(Module.objects.count(), 15)
+        self.assertEqual(Module.objects.count(), 18)
         for module in Module.objects.all():
             questions = list(module.questions.all())
             self.assertGreaterEqual(len(questions), 8, module.number)
@@ -56,10 +56,10 @@ class CertificateBossTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         self.assertGreaterEqual(len(r.data), 8)
         self.assertTrue(all("correct_index" not in q for q in r.data))
-        self.assertEqual(r.headers["X-Boss-Pass-Score"], "70")
+        self.assertEqual(r.headers["X-Boss-Pass-Score"], "80")
         self.assertEqual(int(r.headers["X-Boss-Question-Count"]), len(r.data))
         detail = self.client.get("/api/v1/curriculum/modules/1/")
-        self.assertEqual(detail.data["boss_pass_score"], 70)
+        self.assertEqual(detail.data["boss_pass_score"], 80)
         self.assertEqual(detail.data["boss_question_count"], len(r.data))
 
     def test_boss_scoring_pass_and_fail(self):
@@ -74,7 +74,7 @@ class CertificateBossTests(APITestCase):
                               "idempotency_key": "boss-fail-1"}, format="json")
         self.assertEqual((r.data["score"], r.data["passed"],
                           r.data["pass_score"], r.data["correct_count"]),
-                         (0, False, 70, 0))
+                         (0, False, 80, 0))
         self.assertEqual(r.data["question_count"], len(questions))
         self.assertFalse(ModuleProgress.objects.filter(
             user=u, module=module, status="mastered").exists())
@@ -128,7 +128,7 @@ class CertificateBossTests(APITestCase):
         self.assertIsNone(r.data["issued_date"])
         self.assertEqual(r.data["simulator_best"], {})
         self.assertTrue(all(not b["earned"] for b in r.data["badges"]))
-        self.assertIn("0/15", r.data["career_summary"])
+        self.assertIn("0/18", r.data["career_summary"])
 
     def test_certificate_xp_and_badges_from_real_progress(self):
         u = self.make_user("partial@test.com")
@@ -165,15 +165,15 @@ class CertificateBossTests(APITestCase):
         s = self.client.get("/api/v1/progress/summary/")
         self.assertEqual(s.data["xp"], 580)
 
-    def test_certificate_eligible_at_15_of_15_with_ledger_xp(self):
+    def test_certificate_eligible_at_18_of_18_with_ledger_xp(self):
         u = self.make_user("done@test.com", college_name="Test College")
-        self.master(u, range(1, 16), score=95)
+        self.master(u, range(1, 19), score=95)
         for topic in Topic.objects.all():
             StepCompletion.objects.create(user=u, topic=topic, step="learn")
             XPLedger.objects.create(
                 user=u, amount=10, reason="step",
                 idempotency_key=f"step:{u.id}:{topic.id}:learn")
-        for n in range(1, 16):
+        for n in range(1, 19):
             XPLedger.objects.create(
                 user=u, amount=100, reason="mastery",
                 idempotency_key=f"mastery:{u.id}:{n}")
@@ -188,14 +188,14 @@ class CertificateBossTests(APITestCase):
         self.client.force_authenticate(u)
         r = self.client.get("/api/v1/progress/certificate/")
         self.assertTrue(r.data["eligible"])
-        self.assertEqual(r.data["modules_mastered"], 15)
-        self.assertEqual(r.data["chapters_completed"], 124)
-        # Ledger 124x10 + 15x100 = 2740 (= floor), + 5 passed sims x50.
-        self.assertEqual(r.data["xp"], 2740 + 250)
+        self.assertEqual(r.data["modules_mastered"], 18)
+        self.assertEqual(r.data["chapters_completed"], 108)
+        # Ledger 108x10 + 18x100 = 2880 (= floor), + 5 passed sims x50.
+        self.assertEqual(r.data["xp"], 2880 + 250)
         self.assertTrue(all(b["earned"] for b in r.data["badges"]))
         self.assertIsNotNone(r.data["issued_date"])
-        self.assertIn("Completed all 15 modules", r.data["career_summary"])
-        self.assertEqual(len(r.data["career_skills"]), 15)
+        self.assertIn("Completed all 18 modules", r.data["career_summary"])
+        self.assertEqual(len(r.data["career_skills"]), 18)
         self.assertEqual(r.data["simulator_best"]["capstonelab"], 90)
 
     def test_passed_boss_attempt_counts_toward_mastery(self):
@@ -217,7 +217,7 @@ class CertificateBossTests(APITestCase):
         me = self.make_user("me@test.com", leaderboard_opt_in=True)
         self.master(me, [1])                 # floor XP 100
         hidden = self.make_user("hidden@test.com")  # not opted in
-        self.master(hidden, range(1, 16))
+        self.master(hidden, range(1, 19))
         self.client.force_authenticate(me)
         r = self.client.get("/api/v1/progress/leaderboard/")
         self.assertEqual([row["username"] for row in r.data],
@@ -233,5 +233,5 @@ class CertificateBossTests(APITestCase):
         r = self.client.get("/api/v1/progress/leaderboard/")
         self.assertNotIn("hidden", [row["username"] for row in r.data])
         self.assertEqual(r.headers["X-Own-Rank"], "")
-        self.assertEqual(r.headers["X-Own-XP"], "1500")
+        self.assertEqual(r.headers["X-Own-XP"], "1800")
         self.assertEqual(r.headers["X-Own-Opted-In"], "false")

@@ -12,14 +12,14 @@ from .models import Badge, ModuleProgress, StepCompletion, UserBadge, XPLedger
 #   module mastery = 100 XP, both idempotency-keyed).
 # - A computed floor (chapters x10 + mastered modules x100) covers
 #   students whose progress rows exist without ledger entries, so a
-#   15/15 student never shows 0 XP. xp = max(ledger, floor) + sim XP,
+#   18/18 student never shows 0 XP. xp = max(ledger, floor) + sim XP,
 #   never ledger + floor (that would double-count the same work).
 # - Simulator scenario attempts never award ledger XP, so each distinct
 #   passed simulator tool adds a flat 50 XP on top.
 XP_PER_CHAPTER = 10
 XP_PER_MODULE = 100
 XP_PER_PASSED_SIMULATOR = 50
-COURSE_MODULES = 15
+COURSE_MODULES = 18
 
 def is_unlocked(user, module_number):
     if module_number <= 1:
@@ -92,7 +92,7 @@ def _sim_tool_and_score(run):
     passed = result.get("passed")
     if not isinstance(passed, bool):
         criticals = result.get("critical_failures") or result.get("criticals")
-        passed = bool(score is not None and score >= 70 and not criticals)
+        passed = bool(score is not None and score >= 80 and not criticals)
     return tool, score, passed
 
 
@@ -100,7 +100,7 @@ def progress_stats(user_ids):
     """Bulk real-progress stats per user id (certificate + leaderboard).
 
     Mastery = ModuleProgress mastered OR a passed boss attempt
-    (server-scored proof), modules 1-15 only. Chapters = distinct
+    (server-scored proof), modules 1-18 only. Chapters = distinct
     topics with a completed step. No invented numbers.
     """
     from apps.assessments.models import AssessmentAttempt
@@ -165,24 +165,27 @@ _BADGES = [
     ("ai-agent-builder", "AI Agent Builder",
      lambda m, sims: 12 in m),
     ("automation-builder", "Automation Builder",
-     lambda m, sims: 13 in m),
+     lambda m, sims: 14 in m),
     ("simulator-star", "Simulator Star",
      lambda m, sims: len(sims) >= 5),
     ("capstone-complete", "Capstone Complete",
-     lambda m, sims: 15 in m),
+     lambda m, sims: 18 in m),
     ("course-complete", "Course Complete",
      lambda m, sims: len(m) >= COURSE_MODULES),
 ]
 
 _SKILLS = [
-    (1, "Brand setup & market research"), (2, "Websites & landing pages"),
+    (1, "Digital marketing fundamentals"), (2, "Website & landing page marketing"),
     (3, "SEO"), (4, "Content marketing"), (5, "Social media marketing"),
-    (6, "Google Ads"), (7, "Meta Ads"), (8, "Email & WhatsApp marketing"),
-    (9, "Marketing analytics & reporting"),
-    (10, "AI marketing tools"), (11, "Prompt development & testing"),
-    (12, "AI agent development"), (13, "Marketing workflow automation"),
-    (14, "AI analytics, CRM & responsible automation"),
-    (15, "Complete AI-powered digital marketing project"),
+    (6, "Google Ads & paid search"), (7, "Meta Ads & social advertising"),
+    (8, "Email, WhatsApp & lead marketing"), (9, "GA4 & marketing analytics"),
+    (10, "AI fundamentals for marketers"), (11, "Prompt engineering for marketing"),
+    (12, "AI agent fundamentals"), (13, "AI agents for digital marketing"),
+    (14, "AI agent workflow automation"),
+    (15, "AI agent for marketing analytics & reporting"),
+    (16, "AI agent for CRM & lead management"),
+    (17, "AI agent security & responsible automation"),
+    (18, "Final capstone: AI-powered digital marketing agent"),
 ]
 
 

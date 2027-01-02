@@ -93,7 +93,7 @@ class ScenarioAttemptTests(TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertGreaterEqual(data["score"], data["pass_score"])
-        self.assertEqual(data["pass_score"], 70)
+        self.assertEqual(data["pass_score"], 80)
         self.assertTrue(data["passed"])
         self.assertEqual(data["graded_by"], "engine")
         self.assertEqual(data["critical_failures"], [])
@@ -163,3 +163,19 @@ class ScenarioAttemptTests(TestCase):
                              workspace={}, client_score=100)
         self.assertEqual(response.json()["score"], 0)
         self.assertFalse(response.json()["passed"])
+
+    def test_failed_resubmit_with_changed_work_regrades(self):
+        first = self.post(tool_id="metalab", attempt_id="retry-1", workspace={})
+        self.assertFalse(first.json()["passed"])
+        second = self.post(tool_id="metalab", attempt_id="retry-1",
+                           workspace=metalab_reference())
+        data = second.json()
+        self.assertFalse(data["duplicate"])
+        self.assertTrue(data["resubmitted"])
+        self.assertTrue(data["passed"], data)
+        self.assertEqual(data["pass_score"], 80)
+        # Same good workspace again is idempotent duplicate of the pass.
+        third = self.post(tool_id="metalab", attempt_id="retry-1",
+                          workspace=metalab_reference())
+        self.assertTrue(third.json()["duplicate"])
+        self.assertTrue(third.json()["passed"])

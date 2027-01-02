@@ -26,7 +26,7 @@ class CertificateView(APIView):
     """GET /api/v1/progress/certificate/ (auth).
 
     Computed from real progress/attempts/simulator runs only.
-    eligible is true only at 15/15 modules mastered; issued_date is
+    eligible is true only at 18/18 modules mastered; issued_date is
     null until then. Same payload serves the home XP/badges summary
     for in-progress students. See services.certificate_payload.
     """

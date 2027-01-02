@@ -9,7 +9,7 @@ class Module(models.Model):
     phase = models.ForeignKey(Phase, on_delete=models.CASCADE, related_name="modules")
     number = models.PositiveSmallIntegerField(unique=True, db_index=True)
     title = models.CharField(max_length=200)
-    boss_pass_score = models.PositiveSmallIntegerField(default=70)
+    boss_pass_score = models.PositiveSmallIntegerField(default=80)
     class Meta: ordering = ["number"]
 
 class Topic(models.Model):

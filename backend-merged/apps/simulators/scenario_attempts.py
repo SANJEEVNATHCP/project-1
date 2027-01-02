@@ -7,7 +7,8 @@ The server grades the submitted workspace with the tool's EXISTING engine
 (no rubric logic is duplicated here); ``client_score`` is recorded for
 reference only and never trusted.  A zero/weak-workspace guard runs first
 so prefilled defaults can never pass.  Every attempt (pass or fail) is
-saved as a SimulationRun, idempotent on (user, attempt_id).
+saved as a SimulationRun. Same workspace resubmit is idempotent;
+changed workspace after a FAIL re-grades as a new run (resubmit fix).
 
 Payload assumptions per tool group
 ----------------------------------
@@ -88,8 +89,8 @@ GRADED_TOOLS = frozenset(_SIMULATE_TOOLS) | {
 
 TEACHING_ONLY_TOOLS = {"posterteach"}
 
-PASS_SCORES = {"brandlab": 80}
-DEFAULT_PASS_SCORE = 70
+PASS_SCORES = {}
+DEFAULT_PASS_SCORE = 80  # mastery threshold, all tools
 
 # Prefilled identity/default fields never count as student work.
 _EXCLUDED_KEYS = {
@@ -402,11 +403,29 @@ class ScenarioAttemptView(APIView):
 
         idempotency_key = f"scenario-attempt:{request.user.id}:{attempt_id}"
         existing = SimulationRun.objects.filter(
-            idempotency_key=idempotency_key).first()
+            idempotency_key=idempotency_key).order_by("-created_at").first()
+        # Also check regraded runs for this attempt.
+        if existing is None:
+            existing = SimulationRun.objects.filter(
+                idempotency_key__startswith=idempotency_key + ":regrade:").order_by("-created_at").first()
+        resubmitted = False
         if existing is not None:
-            payload = dict(existing.result or {})
-            payload["duplicate"] = True
-            return Response(payload)
+            same_workspace = (existing.inputs or {}).get("workspace") == data.get("workspace")
+            if same_workspace or (existing.result or {}).get("passed"):
+                payload = dict(existing.result or {})
+                payload["duplicate"] = True
+                return Response(payload)
+            # Failed attempt + changed work: re-grade, never return old fail.
+            resubmitted = True
+            import hashlib, json as _json
+            digest = hashlib.sha256(_json.dumps(
+                data.get("workspace"), sort_keys=True, default=str).encode()).hexdigest()[:16]
+            idempotency_key = f"{idempotency_key}:regrade:{digest}"
+            prior = SimulationRun.objects.filter(idempotency_key=idempotency_key).first()
+            if prior is not None:
+                payload = dict(prior.result or {})
+                payload["duplicate"] = True
+                return Response(payload)
 
         mode = data.get("mode")
         brief = data.get("brief")
@@ -451,6 +470,7 @@ class ScenarioAttemptView(APIView):
             "saved": True,
             "graded_by": graded_by,
             "duplicate": False,
+            "resubmitted": resubmitted,
         }
         run, created = SimulationRun.objects.get_or_create(
             idempotency_key=idempotency_key,
