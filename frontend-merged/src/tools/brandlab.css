@@ -181,3 +181,37 @@
   .bl-score { margin-left: 0; padding: 4px 14px; }
   .bl-score b { display: inline; font-size: 20px; margin-right: 6px; }
 }
+
+/* ===== Redesign: lasak-edu style (BrandLab reference) ===== */
+.bl-root{background:#edf1f7;color:#1e293b}
+.bl-top{background:#fff;border-bottom:1px solid #e6ebf4;box-shadow:0 4px 18px rgba(30,41,82,.06)}
+.bl-top h1{color:#1e293b;letter-spacing:-.01em}
+.bl-top p{color:#64748b}
+.bl-logo{background:linear-gradient(135deg,#4f46e5,#7c3aed)!important;border-radius:14px;box-shadow:inset -9px -9px 0 rgba(249,115,22,.85)}
+.bl-sim{background:#fff7ed;color:#c2410c;border:1px solid #fed7aa}
+.bl-score{background:linear-gradient(135deg,#4f46e5,#7c3aed);border:none;border-radius:999px;padding:6px 20px;box-shadow:0 8px 20px rgba(99,102,241,.35)}
+.bl-score b{color:#fff}.bl-score span{color:#e0e7ff}
+.bl-card,.bl-kpi,.bl-left,.bl-side{border-radius:20px;border:1px solid #e6ebf4;box-shadow:0 8px 24px rgba(30,41,82,.07)}
+.bl-side-box{background:#f8fafc;border-color:#eef2f7;border-radius:16px}
+.bl-menu{border-radius:999px;color:#475569;font-weight:600}
+.bl-menu:hover{background:#eef2ff;color:#4338ca}
+.bl-menu.on{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;box-shadow:0 6px 16px rgba(99,102,241,.32)}
+.bl-left .bl-menu.on small{color:#e0e7ff}
+.bl-progressbar{background:#e6ebf4}
+.bl-progressbar i,.bl-bar i{background:linear-gradient(90deg,#4f46e5,#7c3aed 75%,#f97316)}
+.bl-grid input,.bl-grid select,.bl-main input,.bl-main select,.bl-main textarea{border:1.5px solid #dbe2f0;border-radius:14px;padding:11px 13px}
+.bl-grid input:focus,.bl-grid select:focus,.bl-main input:focus,.bl-main select:focus,.bl-main textarea:focus{outline:none;border-color:#818cf8;box-shadow:0 0 0 4px rgba(99,102,241,.16)}
+.bl-chip{border:1.5px solid #dbe2f0;border-radius:999px;padding:8px 15px;font-weight:600;color:#475569}
+.bl-chip:hover{border-color:#c7d2fe;background:#eef2ff}
+.bl-chip.on{background:linear-gradient(135deg,#4f46e5,#7c3aed);border-color:transparent;color:#fff;box-shadow:0 6px 14px rgba(99,102,241,.30)}
+.bl-actions button,.bl-table button,.bl-card>button,.bl-assess-row button{border:1.5px solid #dbe2f0;border-radius:999px;padding:10px 18px;font-weight:700;color:#334155;background:#fff}
+.bl-primary{background:linear-gradient(135deg,#4f46e5,#7c3aed)!important;border-color:transparent!important;color:#fff!important;box-shadow:0 8px 20px rgba(99,102,241,.38)}
+.bl-avatar{background:#eef2ff;color:#4f46e5}
+.bl-xp{background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;font-weight:800}
+.bl-status{background:#eef2ff;color:#4338ca;font-weight:700}
+.bl-brand-preview{border-radius:20px;border-color:#e6ebf4}
+.bl-retry{background:#eef2ff;border-color:#e0e7ff;border-radius:20px}
+.bl-slider input{accent-color:#6366f1}
+@media (max-width:820px){.bl-left,.bl-side{border-radius:20px}.bl-shell{padding:14px 12px}}
+.bl-score{display:flex;align-items:baseline;gap:7px;padding:8px 18px}
+.bl-score b{display:inline;font-size:22px}

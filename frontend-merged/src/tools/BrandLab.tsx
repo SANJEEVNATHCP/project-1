@@ -7,7 +7,7 @@ import StageCompetitor, { competitorDataset, competitorScore } from './brandlab/
 import StageSurvey, { type SurveyData } from './brandlab/StageSurvey';
 import StagePersona from './brandlab/StagePersona';
 import StageObjectives from './brandlab/StageObjectives';
-import { businessScore, emptyBusiness, missingBusinessFields, type Module1State, type Persona } from './brandlab/types';
+import { businessScore, emptyBusiness, missingBusinessFields, normalizeBusiness, type Module1State, type Persona } from './brandlab/types';
 import { brandLabMicro } from './brandlab/micro';
 
 /* Module 1 shell: left sidebar 5 practical stages + assessment,
@@ -21,19 +21,19 @@ type Saved = { state: Module1State; stage: StageId; attempt: number;
   competitorSearched?: boolean };
 const KEY = 'brandlab-module1-v2';
 const STAGES = [
-  { id: 1 as const, label: '1 · Business Profile', tool: 'Brand workspace' },
+  { id: 1 as const, label: '1 · Lab 1: Practice Brand', tool: 'Brand workspace' },
   { id: 2 as const, label: '2 · Competitor Research', tool: 'Google Search simulation' },
   { id: 3 as const, label: '3 · Customer Research', tool: 'Google Forms simulation' },
   { id: 4 as const, label: '4 · Buyer Persona', tool: 'ChatGPT simulation' },
   { id: 5 as const, label: '5 · Objectives & KPIs', tool: 'Objective workspace' },
 ];
+export const PRACTICE_BRAND_KEY = 'lasak-practice-brand-v1';
 const starter = (): Module1State => ({
-  // Guided practice: only the name is given — student performs Stage 1.
-  business: { ...emptyBusiness(), name: 'Kavya Clothing',
-    category: '', products: '', location: '', priceRange: '',
-    description: '' },
+  // Lab 1: student chooses the practice brand carried through the
+  // whole course — nothing prefilled, zero work scores 0%.
+  business: emptyBusiness(),
   competitors: [],
-  survey: { title: 'Kavya Clothing Customer Survey', questions: [],
+  survey: { title: 'Customer Survey', questions: [],
     previewed: false, published: false, responses: [],
     insights: ['', '', '', '', ''] },
   persona: null, objective: null,
@@ -52,6 +52,7 @@ function load(scenario?: ScenarioContext): Saved {
   try {
     const raw = localStorage.getItem(scenario ? scenario.storageKey('draft') : KEY);
     if (raw) { const d = JSON.parse(raw); if (d?.state?.business) {
+      d.state.business = normalizeBusiness(d.state.business);
       // Guided opens on the Stage 1 form Milo asks for, not the dashboard,
       // until the business profile is complete.
       if (guided && d.stage === 'dashboard'
@@ -60,7 +61,7 @@ function load(scenario?: ScenarioContext): Saved {
   } catch { /* fresh */ }
   return { state: scenario?.mode === 'actual'
       ? actualStarter(scenario.business) : starter(),
-    stage: guided ? 1 : 'dashboard', attempt: 1, completed: [], savedAt: '' };
+    stage: 1, attempt: 1, completed: [], savedAt: '' }; // guided + actual both open Lab 1 form fresh
 }
 const split = (v: string) => v.split(',').map(s => s.trim()).filter(Boolean);
 
@@ -120,7 +121,11 @@ function extendedWorkspace(s: Module1State, attempt: number, mode = 'guided') {
       products_services: split(s.business.products),
       products: split(s.business.products),
       price_range: s.business.priceRange,
-      description: s.business.description },
+      description: s.business.description,
+      positioning: s.business.positioning || '',
+      positioning_statement: s.business.positioning || '',
+      channels: s.business.channels || [],
+      selected_channels: s.business.channels || [] },
     competitors,
     competitor_research: { selected: competitors },
     survey: { title: s.survey.title, previewed: !!s.survey.previewed,
@@ -238,7 +243,7 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
   const resetAll = () => {
     setResult(null); setPersonaPromptReady(false);
     patch({ state: actual && scenario ? actualStarter(scenario.business) : starter(),
-      stage: actual ? 'dashboard' : 1, attempt: 1, completed: [], unlockedModule2: false,
+      stage: 1, attempt: 1, completed: [], unlockedModule2: false,
       competitorSearched: false });
   };
 
@@ -274,10 +279,10 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
               <span>{!actual && (completed.includes(s.id) || progress[i] >= 80) ? '✅ ' : ''}{s.label}</span>
               <small>{s.tool}{actual ? '' : ` · ${progress[i]}%`}</small>
             </button>))}
-          <p className="bl-side-title">Assessment</p>
+          {!actual && <><p className="bl-side-title">Assessment</p>
           <button type="button" className={stage === 'assessment' ? 'bl-menu on' : 'bl-menu'}
             onClick={() => { setResult(null); go('assessment'); }}>
-            📊 Assessment Results{!actual && <small>Mastery threshold 80%</small>}</button>
+            📊 Assessment Results<small>Mastery threshold 80%</small></button></>}
           <div className="bl-side-box">
             <p>Saved <b>{saved.savedAt || 'auto'}</b></p>
             {!actual && <><p>Overall <b>{overall}%</b></p>
@@ -306,8 +311,8 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
                   onClick={() => go(completed.length && overall < 100
                     ? (Math.min(5, completed.length + 1) as StageId) : 1)}>
                   {overall > 0 ? '▶ Save & Continue' : '▶ Start Stage 1'}</button>
-                <button type="button" onClick={() => { setResult(null); go('assessment'); }}>
-                  View assessment</button>
+                {!actual && <button type="button" onClick={() => { setResult(null); go('assessment'); }}>
+                  View assessment</button>}
               </div>
             </section>
             <div className="bl-kpis">
@@ -331,7 +336,19 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
             <section className="bl-card">
               <StageBusiness value={state.business}
                 onChange={business => setState({ ...state, business })}
-                onSave={() => completeAndGo(1, 2)} />
+                onSave={() => {
+                  if (!actual) {
+                    // Practice brand carried to later modules/capstone.
+                    try { localStorage.setItem(PRACTICE_BRAND_KEY,
+                      JSON.stringify({ ...state.business,
+                        savedAt: new Date().toISOString() })); } catch { /* storage full/blocked */ }
+                    if (!state.survey.title || state.survey.title === 'Customer Survey')
+                      setState({ ...state,
+                        survey: { ...state.survey,
+                          title: `${state.business.name} Customer Survey` } });
+                  }
+                  completeAndGo(1, 2);
+                }} />
             </section>)}
           {stage === 2 && (
             <section className="bl-card">
@@ -450,10 +467,10 @@ export default function BrandLab({ scenario }: { scenario?: ScenarioContext } = 
               data-guide-label={`Open stage ${s.id}`}
               className={stage === s.id ? 'bl-menu on' : 'bl-menu'}
               onClick={() => go(s.id)}>{s.label}{actual ? '' : ` — ${progress[i]}%`}</button>))}
-          <button type="button"
+          {!actual && <button type="button"
             className={stage === 'assessment' ? 'bl-menu on' : 'bl-menu'}
             onClick={() => { setResult(null); go('assessment'); }}>
-            Assessment{actual ? '' : ' — mastery 80%'}</button>
+            Assessment — mastery 80%</button>}
           <div className="bl-side-box">
             <p>Business <b>{state.business.name || '—'}</b></p>
             <p>Competitors <b>{state.competitors.length}/3</b></p>

@@ -516,3 +516,24 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ===== Redesign: lasak-edu style — white card, indigo/violet, orange spark ===== */
+.gg-card{background:#fff;border:1px solid #e6ebf4;border-radius:22px;box-shadow:0 10px 30px rgba(30,41,82,.10);color:#1e293b}
+.gg-variant-dock .gg-card{border-radius:0;border-left:1px solid #e6ebf4;background:linear-gradient(180deg,#fff 0%,#f8faff 100%)}
+.gg-variant-brief .gg-card{border-radius:22px}
+.gg-kicker{color:#6366f1}
+.gg-xp-small{color:#c2410c}
+.gg-expanded .gg-strip{border-bottom:2px dashed #e0e7ff}
+.gg-bubble{border:2px solid #e0e7ff;border-radius:18px;color:#1e293b;box-shadow:0 6px 18px rgba(99,102,241,.10)}
+.gg-brief-card .gg-bubble::before{border-left-color:#e0e7ff;border-bottom-color:#e0e7ff}
+.gg-example-chip{background:#fff7ed;border-color:#fb923c;color:#9a3412}
+.gg-node-done{background:linear-gradient(135deg,#4f46e5,#7c3aed);border-color:#4f46e5}
+.gg-node-current{background:#f97316;border-color:#ea580c;color:#fff}
+.gg-node-label{color:#6366f1}
+.gg-map-path-done{border-top-color:#818cf8}
+.gg-step-text{color:#4f46e5}
+.gg-dot-done{background:#6366f1;border-color:#4f46e5}
+.gg-dot-current{background:#f97316;border-color:#ea580c}
+.gg-micro-bar i{background:linear-gradient(90deg,#4f46e5,#7c3aed 75%,#f97316)!important}
+.gg-card button{border-radius:999px!important}
+@media (max-width:1100px){.gg-variant-dock .gg-card{border-radius:22px 22px 0 0;border-left:none}}

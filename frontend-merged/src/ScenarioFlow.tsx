@@ -21,7 +21,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "brandlab",
     "label": "BrandLab",
     "module": "M01",
-    "practice": "Register Kavya Clothing, research 3 competitors, survey customers, generate a buyer persona and set KPI objectives.",
+    "practice": "PDF M01 Mini Marketing Strategy: Lab 1: choose your practice brand (carried through the whole course), then research 3 competitors, survey customers, generate a buyer persona and set KPI objectives.",
     "actual": "New business: a Coimbatore bakery. Register it, research competitors, build personas and KPIs without help.",
     "steps": [
       "Stage 1: Complete the business profile — name, category, products, location, price range, description — then Save",
@@ -45,7 +45,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "sitelab",
     "label": "SiteLab",
     "module": "M02",
-    "practice": "Build Kavya Clothing website: landing page, one CTA, lead form with consent, publish.",
+    "practice": "PDF M02 Audit & Redesign Landing Page: Build Kavya Clothing website: landing page, one CTA, lead form with consent, publish.",
     "actual": "Build a landing page for a fitness studio offer with lead form and publish it yourself.",
     "steps": [
       "Pick template, set site name and brand colour",
@@ -69,7 +69,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "seolab",
     "label": "SeoLab",
     "module": "M03",
-    "practice": "Rank Kavya Clothing for cotton saree keywords: research, fix on-page, technical audit, publish.",
+    "practice": "PDF M03 Keyword Research & On-Page SEO: Rank Kavya Clothing for cotton saree keywords: research, fix on-page, technical audit, publish.",
     "actual": "A jewellery store page is not ranking. Do keyword research, fix the page and publish.",
     "steps": [
       "Research keywords and select targets",
@@ -90,10 +90,18 @@ export const SIMULATORS: SimInfo[] = [
     }
   },
   {
+    "id": "contentlab", "label": "ContentLab", "module": "M04",
+    "practice": "PDF M04 Content Plan & Lead Magnet: 10 customer questions, TOFU/MOFU/BOFU, 4-week calendar, blog, lead magnet, repurpose 3 formats.",
+    "actual": "New business: build 1-month content plan, blog and lead magnet without guide.",
+    "steps": ["Add customer questions","Build 4-week calendar with funnel stages","Write blog post","Create 1-page lead magnet","Repurpose blog into 3 formats"],
+    "practiceBusiness": {"name":"Kavya Clothing","city":"Coimbatore","category":"clothing"},
+    "actualBusiness": {"name":"FitForge Studio","city":"Coimbatore","category":"fitness studio"}
+  },
+  {
     "id": "simulator",
     "label": "AdLab · Google Ads",
     "module": "M06",
-    "practice": "Launch first Search campaign for Kavya Clothing within ₹20,000/30 days, get purchases.",
+    "practice": "PDF M06 Google Search Campaign ₹20,000: Launch first Search campaign for Kavya Clothing within ₹20,000/30 days, get purchases.",
     "actual": "Launch a Search campaign for a new shoe brand, CPA under ₹650, no guidance.",
     "steps": [
       "Set objective Sales and budget within cap",
@@ -116,7 +124,7 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "taglab",
     "label": "TagLab · Tag Manager",
-    "module": "M06/M09",
+    "module": "M06/M09 support",
     "practice": "Install tags on Kavya store: pageview, add_to_cart and purchase conversion, preview and publish.",
     "actual": "Track generate_lead for a coaching institute form, preview and publish alone.",
     "steps": [
@@ -141,7 +149,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "ga4lab",
     "label": "GA4 Lab",
     "module": "M09",
-    "practice": "Analyse Kavya store GA4: find top source, funnel drop and mobile problem.",
+    "practice": "PDF M09 GA4 Demo Analysis: Analyse Kavya store GA4: find top source, funnel drop and mobile problem.",
     "actual": "Client sales dropped. Find why from GA4 data and give one insight.",
     "steps": [
       "Check Home and Realtime",
@@ -165,7 +173,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "maillab",
     "label": "MailLab",
     "module": "M08",
-    "practice": "Build welcome email flow for Kavya Clothing with segment, A/B subject and deliverability checks.",
+    "practice": "PDF M08 Lead Nurturing Journey: Build welcome email flow for Kavya Clothing with segment, A/B subject and deliverability checks.",
     "actual": "Create cart-recovery email campaign for electronics store without guide.",
     "steps": [
       "Build audience segment with double opt-in",
@@ -188,7 +196,7 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "posterteach",
     "label": "Poster Design Teaching",
-    "module": "M04/M05",
+    "module": "M04 support",
     "practice": "Learn poster placement: fix a bad poster using hierarchy, hook and safe zones.",
     "actual": "Design-check a festival offer poster yourself using the checklist.",
     "steps": [
@@ -214,7 +222,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "whatslab",
     "label": "WhatsLab",
     "module": "M08",
-    "practice": "Set up WhatsApp marketing for Kavya: opt-in list, template, first broadcast within quality limits.",
+    "practice": "PDF M08 Lead Nurturing Journey: Set up WhatsApp marketing for Kavya: opt-in list, template, first broadcast within quality limits.",
     "actual": "Run a WhatsApp offer broadcast for a salon, keep quality green, no guide.",
     "steps": [
       "Check WABA, quality and tier",
@@ -237,7 +245,7 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "crmlab",
     "label": "CrmLab",
-    "module": "M08/M14B",
+    "module": "M08/M16",
     "practice": "Clean Kavya leads: remove duplicates, score, assign owners and fix SLA breaches.",
     "actual": "150 course enquiries arrived. Organise pipeline and follow-ups alone.",
     "steps": [
@@ -262,7 +270,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "sociallab",
     "label": "SocialLab",
     "module": "M05",
-    "practice": "Plan 7-day social calendar for Kavya with pillars, reel hook and best time.",
+    "practice": "PDF M05 Social Media Launch Plan: Plan 7-day social calendar for Kavya with pillars, reel hook and best time.",
     "actual": "Plan a launch week for a cafe on Instagram and LinkedIn without help.",
     "steps": [
       "Audit accounts and pillars",
@@ -286,7 +294,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "metalab",
     "label": "MetaLab · Meta Ads",
     "module": "M07",
-    "practice": "Create Meta Sales campaign for Kavya: interest audience, creative, publish and read ROAS.",
+    "practice": "PDF M07 Meta Lead Campaign ₹15,000: Create Meta Sales campaign for Kavya: interest audience, creative, publish and read ROAS.",
     "actual": "Create Leads campaign for a coaching centre, lookalike + retargeting, no guide.",
     "steps": [
       "Choose objective and budget",
@@ -310,7 +318,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "aichat",
     "label": "AI Chat Assistant",
     "module": "M10",
-    "practice": "Use AI chat to write product descriptions and captions, fact-check output.",
+    "practice": "PDF M10 AI Tools & Fact-Check: Use AI chat to write product descriptions and captions, fact-check output.",
     "actual": "Generate SEO blog outline and ad copies for a travel agency alone.",
     "steps": [
       "Pick model and system prompt",
@@ -334,7 +342,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "aiimage",
     "label": "AI Image Workspace",
     "module": "M10",
-    "practice": "Create poster image for Kavya sale: prompt with style, lighting, headline space.",
+    "practice": "PDF M10 AI Tools & Fact-Check: Create poster image for Kavya sale: prompt with style, lighting, headline space.",
     "actual": "Create product image for headphones launch without guidance.",
     "steps": [
       "Write subject and style prompt",
@@ -358,7 +366,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "aicompare",
     "label": "AI Tool Comparison",
     "module": "M10",
-    "practice": "Compare AI tools for content, image and automation; recommend stack for Kavya.",
+    "practice": "PDF M10 AI Tools & Fact-Check: Compare AI tools for content, image and automation; recommend stack for Kavya.",
     "actual": "Choose AI stack for a small agency budget and justify it.",
     "steps": [
       "Filter tools by category",
@@ -382,7 +390,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "promptstudio",
     "label": "Prompt Studio",
     "module": "M11",
-    "practice": "Build reusable SEO prompt with role, context, format and few-shot example.",
+    "practice": "PDF M11 Marketing Prompt Library: Build reusable SEO prompt with role, context, format and few-shot example.",
     "actual": "Build ad-copy prompt library entry for real estate alone.",
     "steps": [
       "Set role, context and task",
@@ -406,7 +414,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "prompteval",
     "label": "Prompt Testing & Eval",
     "module": "M11",
-    "practice": "Test two prompt variants on 8 cases, find hallucinations, ship the better one.",
+    "practice": "PDF M11 Marketing Prompt Library: Test two prompt variants on 8 cases, find hallucinations, ship the better one.",
     "actual": "Evaluate email prompt variants and decide ship or fix.",
     "steps": [
       "Review test cases",
@@ -430,7 +438,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "promptcatalogue",
     "label": "Prompt Catalogue",
     "module": "M11",
-    "practice": "Find WhatsApp and Google Ads prompts from catalogue, fill variables and use.",
+    "practice": "PDF M11 Marketing Prompt Library: Find WhatsApp and Google Ads prompts from catalogue, fill variables and use.",
     "actual": "Find prompts for SEO, email and analytics for a client project.",
     "steps": [
       "Search and filter by module",
@@ -454,7 +462,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "promptlibrary",
     "label": "My Prompt Library",
     "module": "M11",
-    "practice": "Organise your prompts in folders with tags, versions and export portfolio.",
+    "practice": "PDF M11 Marketing Prompt Library: Organise your prompts in folders with tags, versions and export portfolio.",
     "actual": "Build personal prompt library for freelancing and export it.",
     "steps": [
       "Create folders and tags",
@@ -478,7 +486,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "agentbuilder",
     "label": "AI Agent Builder",
     "module": "M12",
-    "practice": "Build lead-qualification agent: trigger, LLM, tools, memory, human approval.",
+    "practice": "PDF M12 Design First AI Agent: Build lead-qualification agent: trigger, LLM, tools, memory, human approval.",
     "actual": "Build support agent for an institute with guardrails, no guide.",
     "steps": [
       "Add trigger and LLM node",
@@ -502,7 +510,7 @@ export const SIMULATORS: SimInfo[] = [
     "id": "modelconfig",
     "label": "Model Configuration",
     "module": "M12",
-    "practice": "Configure model for marketing agent: temperature, routing, fallback and budget.",
+    "practice": "PDF M12 Design First AI Agent: Configure model for marketing agent: temperature, routing, fallback and budget.",
     "actual": "Configure low-cost high-volume model setup for chat agent.",
     "steps": [
       "Pick model and provider",
@@ -525,8 +533,8 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "workflowbuilder",
     "label": "Workflow Automation Builder",
-    "module": "M13",
-    "practice": "Build lead workflow: form → sheet → AI classify → personalised email → notify.",
+    "module": "M13/M14",
+    "practice": "PDF M13 Manual Agent Simulation + M14 Automated Workflow: Build lead workflow: form → sheet → AI classify → personalised email → notify.",
     "actual": "Build order-notification workflow with error handling alone.",
     "steps": [
       "Add trigger node",
@@ -549,8 +557,8 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "apitester",
     "label": "API & Webhook Tester",
-    "module": "M13",
-    "practice": "Send lead API request, handle 401/422 errors, set webhook with HMAC.",
+    "module": "M14",
+    "practice": "PDF M14 Automated Marketing Workflow: Send lead API request, handle 401/422 errors, set webhook with HMAC.",
     "actual": "Integrate CRM webhook and test retry behaviour yourself.",
     "steps": [
       "Set method, headers and auth",
@@ -573,8 +581,8 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "aianalytics",
     "label": "AI Analytics & Reporting",
-    "module": "M14A",
-    "practice": "Find Meta CPA spike in 12-week data, forecast and build client report.",
+    "module": "M15",
+    "practice": "PDF M15 Weekly Marketing Report Agent: Find Meta CPA spike in 12-week data, forecast and build client report.",
     "actual": "Weekly report for client: anomalies, forecast, recommendations.",
     "steps": [
       "Review channel KPIs",
@@ -597,8 +605,8 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "crmagent",
     "label": "AI CRM Agent",
-    "module": "M14B",
-    "practice": "Qualify 10 leads with AI score, draft replies, approve before sending.",
+    "module": "M16",
+    "practice": "PDF M16 AI Lead Management System: Qualify 10 leads with AI score, draft replies, approve before sending.",
     "actual": "Qualify course leads and set next actions without guidance.",
     "steps": [
       "Review lead scores and reasons",
@@ -621,8 +629,8 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "agentmonitor",
     "label": "Agent Monitoring & Logs",
-    "module": "M14C",
-    "practice": "Investigate failed agent runs from traces, set alert thresholds.",
+    "module": "M17",
+    "practice": "PDF M17 Security & Risk Plan: Investigate failed agent runs from traces, set alert thresholds.",
     "actual": "Find why agent cost spiked and fix alert rules.",
     "steps": [
       "Filter runs by status",
@@ -645,8 +653,8 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "agentsecurity",
     "label": "Agent Security & Approvals",
-    "module": "M14C",
-    "practice": "Set agent permissions, approval policy, PII rules and kill switch test.",
+    "module": "M17",
+    "practice": "PDF M17 Security & Risk Plan: Set agent permissions, approval policy, PII rules and kill switch test.",
     "actual": "Secure a payments-touching agent before launch.",
     "steps": [
       "Review permissions",
@@ -669,8 +677,8 @@ export const SIMULATORS: SimInfo[] = [
   {
     "id": "capstonelab",
     "label": "Capstone Workspace",
-    "module": "M15",
-    "practice": "Complete Kavya project: website, SEO, social, Google+Meta ads, email/WhatsApp, analytics, agent, report.",
+    "module": "M18",
+    "practice": "PDF M18 Final Capstone: Complete Kavya project: website, SEO, social, Google+Meta ads, email/WhatsApp, analytics, agent, report.",
     "actual": "Complete full project for a new business of your choice, no guide.",
     "steps": [
       "Select business and goal",
@@ -998,6 +1006,8 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
     Math.max(0, firstOpen === -1 ? steps.length - 1 : firstOpen),
   );
   const missions = useMemo(() => (sim ? missionsFor(sim) : []), [sim]);
+  const totalXp = missions.reduce((a, m) => a + (m.xp ?? 50), 0);
+  const earnedXp = missions.reduce((a, m, i) => a + (effectiveDone[i] ? (m.xp ?? 50) : 0), 0);
   const microDefs = useMemo(
     () => (sim ? microDefsFor(sim, autoStep) : []),
     [sim, autoStep],
@@ -1266,7 +1276,7 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
     return (
       <div className={`sf-wrap ${practice ? 'sf-wrap-welcome' : ''}`}>
         <div className="sf-card">
-          <div className="sf-kicker">{sim.module} · {sim.label} · SIMULATED</div>
+          <div className="sf-mission-head"><span className="sf-logo-tile">L</span><div className="sf-kicker">{sim.module} · {sim.label} · SIMULATED</div>{!teachingOnly && <span className="sf-xp-pill">⭐ {totalXp} XP</span>}</div>
           <h2>{teachingOnly ? '📘 Teaching Scenario' : practice ? '📘 Practice Scenario' : '🎯 Actual Scenario'}</h2>
           <p className="sf-brief">{practice ? sim.practice : sim.actual}</p>
           <p className="sf-business"><strong>{business.name}</strong> · {business.city} · {business.category}</p>
@@ -1350,6 +1360,7 @@ export default function ScenarioFlow({ id, userId, children, onHome }: { id: str
             is hidden during guided focus). */}
         <button className="sf-home-btn" onClick={onHome} aria-label="Exit to home">← Home</button>
         <strong>{guided ? (teachingOnly ? '📘 Teaching (Guided)' : '📘 Practice (Guided)') : '🎯 Actual Scenario (No Guide)'} · {sim.label} · SIMULATED</strong>
+        {!teachingOnly && <span className="sf-xp-pill">{guided ? `${earnedXp}/${totalXp} XP` : `${totalXp} XP`}</span>}
         <span>{guided ? sim.practice : sim.actual}
           {guided ? <> · <strong>{detectedCount}/{steps.length} missions auto-detected</strong></> : null}
           {guided && latestReport?.score != null ? <> · Practice score: <strong>{latestReport.score}</strong></> : null}

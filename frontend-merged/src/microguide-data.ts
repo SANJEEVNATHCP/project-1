@@ -22,16 +22,25 @@
 export interface MicroStepDef { say: string; example?: string; target?: string; minLength?: number; fix?: string }
 
 export const MICRO_GUIDE: Record<string, MicroStepDef[][]> = {
+  contentlab: [
+    [{say:'Add customer questions your persona asks',example:'How to choose cotton kurti size?',target:'content-question-input'}],
+    [{say:'Fill 4 calendar rows: date, topic, funnel, CTA',target:'content-calendar'}],
+    [{say:'Write your blog post',target:'content-blog'}],
+    [{say:'Write lead magnet checklist points',target:'content-magnet'}],
+    [{say:'Repurpose blog into 3 formats, one per line',target:'content-repurpose'}],
+  ],
   // ── Proof tool: exact counts [7,5,6,4,6], exact targets ──────────────
   brandlab: [
     [
-      { say: 'Check business name: Kavya Clothing', example: 'Kavya Clothing', target: 'business-name' },
+      { say: 'Choose your practice brand — type its business name', example: 'Kavya Clothing (or your own local business idea)', target: 'business-name' },
       { say: 'Select category: Clothing & Fashion', example: 'Clothing & Fashion', target: 'business-category' },
       { say: 'Type your main products', example: 'Cotton kurtis, sarees, leggings', target: 'business-products' },
       { say: 'Type your business city', example: 'Coimbatore', target: 'business-location' },
       { say: 'Select price range: ₹500–₹2,000', example: '₹500–₹2,000', target: 'business-price-range' },
       { say: 'Write a short business description', example: 'Cotton kurtis and sarees for women in Coimbatore — comfortable daily wear at honest prices.', target: 'business-description', minLength: 20, fix: 'Write at least 20 characters — what you sell, for whom, and why customers choose you.' },
-      { say: 'Tap Save Business Profile & Continue', target: 'business-save' },
+      { say: 'Write your one-line positioning statement', example: 'Comfortable cotton daily wear for women in Coimbatore at honest prices.', target: 'business-positioning', minLength: 10, fix: 'Write 10+ characters — for whom, what you offer, why choose you.' },
+      { say: 'Pick 3 digital channels for your customers', example: 'Instagram, WhatsApp, Google Search', target: 'business-channels' },
+      { say: 'Tap Save Business Profile & Continue — this brand carries through the whole course', target: 'business-save' },
     ],
     [
       { say: 'Search for clothing competitors in your city, then tap Search', example: 'clothing store Coimbatore', target: 'competitor-search-box' },

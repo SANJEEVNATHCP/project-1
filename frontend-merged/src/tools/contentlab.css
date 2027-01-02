@@ -1,0 +1,12 @@
+.contentlab{height:100%;overflow:auto;background:#edf1f7;padding:18px;color:#172033}
+.contentlab header{display:flex;justify-content:space-between;gap:16px;background:#fff;border-radius:22px;padding:20px;box-shadow:0 10px 30px rgba(49,46,129,.08)}
+.contentlab h2{margin:6px 0}.cl-chip{background:#fff7ed;color:#c2410c;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.cl-score{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:999px;padding:12px 18px;height:max-content}
+.cl-menu{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.cl-menu span{background:#fff;border-radius:999px;padding:8px 12px}.cl-menu .done{color:#4338ca;font-weight:700}
+.contentlab section{background:#fff;border-radius:22px;padding:18px;margin:14px 0;box-shadow:0 8px 24px rgba(49,46,129,.06)}
+.contentlab input,.contentlab select,.contentlab textarea{width:100%;padding:11px;border:1px solid #dbe2ef;border-radius:14px;box-sizing:border-box}
+.contentlab button{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border:0;border-radius:999px;padding:11px 16px;cursor:pointer}
+.cl-row{display:grid;grid-template-columns:1fr auto;gap:10px}.cl-grid{display:grid;grid-template-columns:150px 1fr 120px 130px 100px 1fr;gap:8px;margin:8px 0}
+@media(max-width:900px){.cl-grid{grid-template-columns:1fr 1fr}.contentlab{padding:10px}}
+.contentlab input,.contentlab select,.contentlab textarea{background:#fff!important;color:#172033!important}
+.contentlab .cl-menu span{display:inline-block}

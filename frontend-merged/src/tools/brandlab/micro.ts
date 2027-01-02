@@ -1,5 +1,5 @@
 // Field-by-field micro-guide detection for BrandLab (guided mode only).
-// Counts MUST match microguide-data definitions: missions [7,5,6,4,6].
+// Counts MUST match microguide-data definitions: missions [9,5,6,4,6].
 // Every boolean is read from REAL workspace state; microFeedback names
 // the exact fix for the current (first incomplete) micro field when it
 // is partially filled. An untouched/empty field yields '' so the guide
@@ -8,7 +8,7 @@ import type { Module1State } from './types';
 import { competitorDataset } from './StageCompetitor';
 
 export interface BrandLabMicro {
-  microStepsDone: boolean[][]; // [7,5,6,4,6]
+  microStepsDone: boolean[][]; // [9,5,6,4,6]
   microFeedback: string;
 }
 
@@ -41,6 +41,8 @@ export function brandLabMicro(
     b.location.trim().length >= 3,        // location
     !!b.priceRange.trim(),                // price range
     b.description.trim().length >= 20,    // description >= 20 chars
+    (b.positioning||'').trim().length >= 10, // positioning statement
+    (b.channels||[]).length >= 3,         // 3 digital channels chosen
     completed.includes(1),                // stage 1 saved/completed
   ];
 
@@ -123,6 +125,10 @@ export function brandLabMicro(
         microFeedback = `Location needs 3+ characters — write your city/area (now ${n(b.location)}/3)`;
       else if (i === 5 && n(b.description) > 0)
         microFeedback = `Description needs 20+ characters — add who it is for (now ${n(b.description)}/20)`;
+      else if (i === 6 && n(b.positioning||'') > 0)
+        microFeedback = `Positioning needs 10+ characters — one line: for whom, what, why you (now ${n(b.positioning||'')}/10)`;
+      else if (i === 7 && (b.channels||[]).length > 0)
+        microFeedback = `Choose ${3-(b.channels||[]).length} more channel(s) — now ${(b.channels||[]).length}/3 selected`;
       // category / price range are selects and save is a tap: no partial.
     } else if (m === 1) {
       if (i === 1 && sel.length > 0) {

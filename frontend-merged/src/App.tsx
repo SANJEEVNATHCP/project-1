@@ -30,9 +30,10 @@ import SiteLab from './tools/SiteLab';
 import SeoLab from './tools/SeoLab';
 import MetaLab from './tools/MetaLab';
 import CapstoneLab from './tools/CapstoneLab';
+import ContentLab from './tools/ContentLab';
 import ScenarioFlow, { SIMULATORS } from './ScenarioFlow';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'certificate' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'certpath' | 'certexam' | 'brandlab' | 'sitelab' | 'seolab' | 'metalab' | 'capstonelab' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'module' | 'assessment' | 'certificate' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'certpath' | 'certexam' | 'brandlab' | 'sitelab' | 'seolab' | 'metalab' | 'capstonelab' | 'contentlab' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -43,7 +44,7 @@ function simModuleNo(module: string): number | null {
   return m ? parseInt(m[1], 10) : null;
 }
 
-/** Simulator cards/nav in module order M01..M15, certification last.
+/** Simulator cards/nav in module order M01..M18, certification last.
  *  Copy only — SIMULATORS itself (ScenarioFlow) is not modified. */
 const SORTED_SIMULATORS = [...SIMULATORS].sort((a, b) =>
   (simModuleNo(a.module) ?? 99) - (simModuleNo(b.module) ?? 99));
@@ -169,6 +170,7 @@ export default function App() {
         {page === 'sitelab' && <ScenarioFlow id="sitelab" userId={user.id} onHome={() => go('dashboard')}><SiteLab /></ScenarioFlow>}
         {page === 'seolab' && <ScenarioFlow id="seolab" userId={user.id} onHome={() => go('dashboard')}><SeoLab /></ScenarioFlow>}
         {page === 'metalab' && <ScenarioFlow id="metalab" userId={user.id} onHome={() => go('dashboard')}><MetaLab /></ScenarioFlow>}
+        {page === 'contentlab' && <ScenarioFlow id="contentlab" userId={user.id} onHome={() => go('dashboard')}><ContentLab /></ScenarioFlow>}
         {page === 'capstonelab' && <ScenarioFlow id="capstonelab" userId={user.id} onHome={() => go('dashboard')}><CapstoneLab /></ScenarioFlow>}
         {page === 'leaderboard' && <LeaderboardPage user={user} setUser={setUser} />}
         {page === 'staff' && <StaffPage />}
@@ -198,7 +200,7 @@ function AuthPage({ health, onLogin }: { health: string; onLogin: (u: User) => v
     <div className="center">
       <form className="card auth" onSubmit={submit}>
         <h1>LASAK EDU</h1>
-        <p>Digital Marketing with AI Agents — 15 modules, simulated practice.</p>
+        <p>Digital Marketing with AI Agents — 18 modules, simulated practice.</p>
         <p className="hint">Learn by doing: short lessons, guided practice in simulated tools,
           then the same task on your own. No real accounts or ad spend.</p>
         {health === 'down' && <p className="error">We can't reach the course right now — please try again in a few minutes.</p>}
@@ -226,6 +228,18 @@ function useCertificate() {
   }, []);
   return { cert, certLoaded };
 }
+
+
+const PDF_MODULES:[number,string,string,string][]=[
+[1,'Brand Setup & Market Research','Mini Marketing Strategy','brandlab'],[2,'Website & Landing Page','Audit & Redesign Landing Page','sitelab'],
+[3,'SEO','Keyword & On-Page SEO Plan','seolab'],[4,'Content Marketing','Content Plan & Lead Magnet','contentlab'],
+[5,'Social Media Marketing','Social Launch Plan','sociallab'],[6,'Google Ads','Search Campaign ₹20,000','simulator'],
+[7,'Meta Ads','Lead Campaign ₹15,000','metalab'],[8,'Email, WhatsApp & Leads','Lead Nurturing Journey','maillab'],
+[9,'GA4 Analytics','GA4 Demo Analysis','ga4lab'],[10,'AI Fundamentals','AI Tools & Fact-Check','aichat'],
+[11,'Prompt Engineering','Marketing Prompt Library','promptlibrary'],[12,'AI Agent Fundamentals','Design First AI Agent','agentbuilder'],
+[13,'AI Agents for Marketing','Manual Agent Simulation','workflowbuilder'],[14,'Workflow Automation','Automated Marketing Workflow','workflowbuilder'],
+[15,'Analytics Agent','Weekly Report Agent','aianalytics'],[16,'CRM Agent','AI Lead Management','crmagent'],
+[17,'Security & Responsible Automation','Security & Risk Plan','agentsecurity'],[18,'Final Capstone','Capstone Submission','capstonelab']];
 
 function Dashboard({ mods, modsErr, onOpen, onOpenSim, onCertificate }: {
   mods: ModuleSummary[] | null; modsErr: string;
@@ -311,6 +325,7 @@ function Dashboard({ mods, modsErr, onOpen, onOpenSim, onCertificate }: {
           </button>))}
       </div></section>))}
 
+    <h2>Original PDF Course Map — 18 Modules</h2><p className="hint">One practice brand carried M01→M18. Each module task opens its simulator lab.</p><div className="sim-cards">{PDF_MODULES.map(([n,title,task,sim])=><button key={n} className="sim-card" onClick={()=>onOpenSim(sim)}><em>M{pad(n)}</em><strong>{title}</strong><span>{task}</span><em>▶ Open lab</em></button>)}</div>
     <h3>Simulators — Practice Scenario → Guided Tool → Actual Scenario (No Guide)</h3>
     <p className="hint">In module order. A simulator opens when its module unlocks; certification tools are always open.</p>
     <div className="sim-cards">
