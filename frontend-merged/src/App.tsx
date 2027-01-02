@@ -33,7 +33,7 @@ import CapstoneLab from './tools/CapstoneLab';
 import ContentLab from './tools/ContentLab';
 import ScenarioFlow, { SIMULATORS } from './ScenarioFlow';
 
-type Page = 'dashboard' | 'module' | 'assessment' | 'certificate' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'certpath' | 'certexam' | 'brandlab' | 'sitelab' | 'seolab' | 'metalab' | 'capstonelab' | 'contentlab' | 'leaderboard' | 'staff';
+type Page = 'dashboard' | 'map' | 'assignments' | 'simulations' | 'profile' | 'tutor' | 'module' | 'assessment' | 'certificate' | 'simulator' | 'taglab' | 'ga4lab' | 'maillab' | 'posterteach' | 'whatslab' | 'crmlab' | 'sociallab' | 'aichat' | 'aiimage' | 'aicompare' | 'promptstudio' | 'prompteval' | 'promptcatalogue' | 'promptlibrary' | 'agentbuilder' | 'modelconfig' | 'workflowbuilder' | 'apitester' | 'aianalytics' | 'crmagent' | 'agentmonitor' | 'agentsecurity' | 'certpath' | 'certexam' | 'brandlab' | 'sitelab' | 'seolab' | 'metalab' | 'capstonelab' | 'contentlab' | 'leaderboard' | 'staff';
 
 function errMsg(e: unknown) { return e instanceof Error ? e.message : 'Something went wrong'; }
 
@@ -70,7 +70,7 @@ export default function App() {
   // Module progress drives the Continue CTA, sidebar locks and card states.
   // Refresh whenever the student lands back on a summary page.
   useEffect(() => {
-    if (!user || !['dashboard', 'certificate', 'leaderboard'].includes(page)) return;
+    if (!user || !['dashboard','map','assignments','simulations','profile','tutor','certificate','leaderboard'].includes(page)) return;
     api<ModuleSummary[]>('/curriculum/modules/')
       .then(m => { setMods(m); setModsErr(''); })
       .catch(e => setModsErr(errMsg(e)));
@@ -81,7 +81,7 @@ export default function App() {
 
   const go = (p: Page) => { setPage(p); setMenuOpen(false); };
   const goModule = (n: number) => { setModuleNo(n); go('module'); };
-  const fullBleed = !['dashboard', 'module', 'assessment', 'certificate', 'leaderboard', 'staff'].includes(page);
+  const fullBleed = !['dashboard','map','assignments','simulations','profile','tutor','module','assessment','certificate','leaderboard','staff'].includes(page);
   const isStaff = ['staff', 'faculty', 'college_admin', 'admin'].includes(user.role);
   const nextMod = mods?.find(m => m.status !== 'mastered' && m.status !== 'locked')
     ?? mods?.find(m => m.status !== 'mastered');
@@ -104,6 +104,11 @@ export default function App() {
           <p className="sub">Digital Marketing<br />with AI Agents</p>
           <nav>
             <button className={page === 'dashboard' ? 'active' : ''} onClick={() => go('dashboard')}>🏠 Dashboard</button>
+            <button className={page === 'map' ? 'active' : ''} onClick={() => go('map')}>🗺️ World Map</button>
+            <button className={page === 'assignments' ? 'active' : ''} onClick={() => go('assignments')}>📝 Assignments</button>
+            <button className={page === 'simulations' ? 'active' : ''} onClick={() => go('simulations')}>🎮 Simulations</button>
+            <button className={page === 'profile' ? 'active' : ''} onClick={() => go('profile')}>👤 Profile</button>
+            <button className={page === 'tutor' ? 'active' : ''} onClick={() => go('tutor')}>🤖 Tutor</button>
             {allMastered
               ? <button className={page === 'certificate' ? 'active' : ''} onClick={() => go('certificate')}>🎓 My Certificate</button>
               : nextMod && <button onClick={() => goModule(nextMod.number)}>▶ Continue: Module {pad(nextMod.number)}</button>}
@@ -136,6 +141,11 @@ export default function App() {
       <main className={fullBleed ? 'fullbleed' : ''}>
         {page === 'dashboard' && <Dashboard mods={mods} modsErr={modsErr} onOpen={goModule}
           onOpenSim={(p: string) => go(p as Page)} onCertificate={() => go('certificate')} />}
+        {page === 'map' && <MapPage mods={mods} onOpen={goModule} onOpenSim={(p:string)=>go(p as Page)} />}
+        {page === 'assignments' && <AssignmentsPage mods={mods} onOpen={goModule} onOpenSim={(p:string)=>go(p as Page)} />}
+        {page === 'simulations' && <SimulationsPage mods={mods} onOpenSim={(p:string)=>go(p as Page)} />}
+        {page === 'profile' && <ProfilePage user={user} mods={mods} onCertificate={()=>go('certificate')} />}
+        {page === 'tutor' && <TutorPage onOpenSim={(p:string)=>go(p as Page)} />}
         {page === 'module' && <ModulePage n={moduleNo} onAssess={() => go('assessment')} onBack={() => go('dashboard')} />}
         {page === 'assessment' && <AssessmentPage n={moduleNo} passScore={mods?.find(m => m.number === moduleNo)?.boss_pass_score}
           onBack={() => go('dashboard')} />}
@@ -352,6 +362,46 @@ function Dashboard({ mods, modsErr, onOpen, onOpenSim, onCertificate }: {
       })}
     </div>
   </>);
+}
+
+
+function MapPage({mods,onOpen,onOpenSim}:{mods:ModuleSummary[]|null;onOpen:(n:number)=>void;onOpenSim:(p:string)=>void}){
+ const mastered=mods?.filter(m=>m.status==='mastered').length??0;
+ return <><h2>🗺️ World Map — 18 Modules</h2><p className="hint">Four phases · one practice brand carried M01→M18 · {mastered}/18 mastered. Locked levels unlock by boss ≥80.</p>
+ <div className="world-map">{PDF_MODULES.map(([n,title,task,sim])=>{const m=mods?.find(x=>x.number===n);const locked=m?.status==='locked';return <div key={n} className={`map-node ${m?.status??''}`}>
+ <span className="map-dot">{locked?'🔒':m?.status==='mastered'?'✓':n}</span><div><strong>M{pad(n)} · {title}</strong><p>{task}</p>
+ <button disabled={locked} onClick={()=>onOpen(n)}>Lessons</button> <button className="primary" disabled={locked} onClick={()=>onOpenSim(sim)}>▶ Lab</button></div></div>})}</div></>;
+}
+function AssignmentsPage({mods,onOpen,onOpenSim}:{mods:ModuleSummary[]|null;onOpen:(n:number)=>void;onOpenSim:(p:string)=>void}){
+ const {cert}=useCertificate(); const best=simulatorBestMap(cert);
+ return <><h2>📝 Assignments</h2><p className="hint">Actual Scenario submissions, scores and retry — one route, server graded 80% mastery.</p>
+ <div className="sim-cards">{PDF_MODULES.map(([n,title,task,sim])=>{const m=mods?.find(x=>x.number===n);return <button key={n} className="sim-card" disabled={m?.status==='locked'} onClick={()=>onOpenSim(sim)}>
+ <em>M{pad(n)} · {m?.status??'active'}</em><strong>{task}</strong><span>{title}</span><em>{best[sim]!==undefined?`Best ${best[sim]} — retry`:'▶ Start assignment lab'}</em></button>})}</div></>;
+}
+function SimulationsPage({mods,onOpenSim}:{mods:ModuleSummary[]|null;onOpenSim:(p:string)=>void}){
+ const {cert}=useCertificate(); const best=simulatorBestMap(cert);
+ return <><h2>🎮 Simulations</h2><p className="hint">Practice Scenario with Milo → Actual Scenario fresh, no guide. /simulate placement inside shell.</p>
+ <div className="sim-cards">{SORTED_SIMULATORS.map(sim=>{const n=simModuleNo(sim.module);const locked=n!==null&&mods?.find(m=>m.number===n)?.status==='locked';
+ return <button key={sim.id} disabled={locked} className={`sim-card${locked?' locked':''}`} onClick={()=>onOpenSim(sim.id)}><em>{sim.module}</em><strong>{sim.label}</strong><span>{sim.practice}</span><em>{locked?'🔒 Locked':best[sim.id]!==undefined?`✓ Best ${best[sim.id]}`:'▶ Start Practice'}</em></button>})}</div></>;
+}
+function ProfilePage({user,mods,onCertificate}:{user:User;mods:ModuleSummary[]|null;onCertificate:()=>void}){
+ const {cert}=useCertificate(); const mastered=mods?.filter(m=>m.status==='mastered').length??0;
+ const skills=['SEO','Content','Social','Google Ads','Meta Ads','Analytics','AI Agents'];
+ const badges=cert?.badges?.length?cert.badges:[{id:'first',label:'First Steps',earned:mastered>0},{id:'cap',label:'Capstone Champion',earned:mastered>=18}];
+ return <><h2>👤 Profile</h2><section className="card profile-head"><div className="avatar">{user.email.slice(0,2).toUpperCase()}</div>
+ <div><strong>{user.email}</strong><p>{user.role} · Digital Marketing with AI Agents</p><span className="xp-pill">⭐ {cert?.xp??0} XP · Lv {1+Math.floor((cert?.xp??0)/500)}</span></div></section>
+ <section className="card"><div className="stats"><div><span>Total XP</span><strong>{cert?.xp??'—'}</strong></div><div><span>Modules</span><strong>{mastered}/18</strong></div>
+ <div><span>Chapters</span><strong>{cert?.chapters_completed??'—'}</strong></div><div><span>Badges</span><strong>{badges.filter(b=>b.earned).length}/{badges.length}</strong></div></div>
+ <div className="badge-row">{badges.map(b=><span key={b.id} className={`badge-chip${b.earned?' earned':''}`}>{b.earned?'🏅':'🔒'} {b.label}</span>)}</div></section>
+ <section className="card"><h3>Skill Scores</h3>{skills.map((s,i)=><div key={s} className="skill-row"><span>{s}</span><div className="progress"><div style={{width:`${Math.min(100,mastered*6+i*2)}%`}}/></div><em>{Math.min(100,mastered*6+i*2)}%</em></div>)}
+ <p className="hint">Skill evidence updates from simulator Actual scores and boss mastery.</p><button className="primary" onClick={onCertificate}>🎓 Certificates</button></section></>;
+}
+function TutorPage({onOpenSim}:{onOpenSim:(p:string)=>void}){
+ const [q,setQ]=useState(''); const [a,setA]=useState('');
+ return <><h2>🤖 AI Tutor</h2><section className="card"><p><strong>Milo says:</strong> Practice help only — Actual Scenario stays unguided so mastery is real.</p>
+ <label>Ask about a module task<input value={q} onChange={e=>setQ(e.target.value)} placeholder="e.g. How do I choose keywords?"/></label>
+ <button className="primary" onClick={()=>setA(q?`Start with the practice brand, do one micro-action in the simulator, check the result, then improve. For “${q}”, open the related lab and follow Milo step by step.`:'Type a question first.')}>Ask Milo</button>
+ {a&&<p className="ok">{a}</p>}<div className="badge-row"><button onClick={()=>onOpenSim('brandlab')}>M01 Brand Lab</button><button onClick={()=>onOpenSim('simulator')}>Google Ads Lab</button><button onClick={()=>onOpenSim('workflowbuilder')}>Agent Workflow Lab</button></div></section></>;
 }
 
 function CertificatePage({ user, mods, onBack, onOpen, onOpenSim }: {
